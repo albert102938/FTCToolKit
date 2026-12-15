@@ -85,9 +85,14 @@ The **Auto Pocket** button then appears in **Solid → Modify**.
    sketch curves that must stay solid, for example where a motor or standoff
    sits or where wires pass.
 5. Choose the **Operation**:
-   * *Cut through plate* for normal lightening pockets.
-   * *Cut to depth* for partial-depth pockets in thick plates.
-   * *Sketch only* to get just the sketch so you can edit it before cutting.
+   * *Sketch only (fastest)*, the default: only the sketch is made. Drawing
+     takes a few seconds; the cut is the slow part in Fusion, so you choose
+     when to do it. To cut: press **E** (Extrude), drag a selection window
+     just inside the plate edge so every pocket profile is selected (the
+     sketch holds only pocket outlines), set **Operation** to *Cut* and
+     **Extent** to *All* (or a distance), then **OK**.
+   * *Sketch + cut through plate* does the cut for you.
+   * *Sketch + cut to depth* for partial-depth pockets in thick plates.
 6. Click **Pocket**. The sketch and the cut are grouped in the timeline as
    *Auto Pocket – <pattern>*, so you can delete them in one step and run the
    tool again.
@@ -127,9 +132,9 @@ It doesn't use Fusion, so it can be tested and previewed anywhere.
    arc.
 6. Only when you press **Pocket** is a sketch created. The pockets are drawn as
    closed sketch loops that share their end points. A pocket Fusion refuses to
-   draw is skipped (you are told how many), not fatal, and if Fusion refuses
-   one cut for all pockets, they are cut in smaller batches. The pockets are
-   then extrude-cut into the selected body only.
+   draw is skipped (you are told how many), not fatal. If a cut was asked
+   for, all pockets are extrude-cut into the selected body only, in one
+   feature; if Fusion refuses it, the sketch stays and you are told.
 
 ## Development
 

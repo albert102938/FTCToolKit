@@ -326,8 +326,21 @@ def test_roundtrip():
                                 corner_radius=0.16, min_pocket=0.5)
             job = bridge.Job(face, [], s)
             assert len(job.res.pockets) > 5, (name, style)
-            sketch, feats, failed = bridge.run(job, 'through', 0.0, 'test')
+            rules = []
+            orig = bridge._arc_swapped
+
+            def spy(rule, *a):
+                if not rules or rules[-1] is not rule:
+                    rules.append(rule)
+                return orig(rule, *a)
+            bridge._arc_swapped = spy
+            try:
+                sketch, feats, failed = bridge.run(job, 'through', 0.0, 'test')
+            finally:
+                bridge._arc_swapped = orig
             assert failed == 0, (name, style, failed)
+            # the CCW arc rule is learnt, so most arcs skip the slow reads
+            assert all(r.get('trusted') and not r.get('broken') for r in rules), rules
             drawn = sketch.curves
             # 1) connectivity, loop by loop
             k = 0

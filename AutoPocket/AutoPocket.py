@@ -29,9 +29,9 @@ RESOURCES = os.path.join(HERE, 'resources')
 SETTINGS_FILE = os.path.join(HERE, 'settings.json')
 
 OPERATIONS = [
-    ('through', 'Cut through plate'),
-    ('depth', 'Cut to depth (partial pockets)'),
-    ('sketch', 'Sketch only (no cut)'),
+    ('sketch', 'Sketch only (fastest)'),
+    ('through', 'Sketch + cut through plate'),
+    ('depth', 'Sketch + cut to depth'),
 ]
 
 # id, label, default (cm), tooltip
@@ -55,7 +55,7 @@ LENGTH_INPUTS = [
 DEFAULTS = {
     'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
     'seed': 1, 'randomness': 0.6, 'relax': 2,
-    'operation': 'through', 'depth': 0.15, 'preview': True,
+    'operation': 'sketch', 'depth': 0.15, 'preview': True,
 }
 for _id, _label, _val, _tip in LENGTH_INPUTS:
     DEFAULTS[_id] = _val
@@ -171,6 +171,11 @@ def build_inputs(inputs, d):
                                              adsk.core.DropDownStyles.TextListDropDownStyle)
     for key, label in OPERATIONS:
         op.listItems.add(label, key == d['operation'], '')
+    op.tooltip = 'Sketch only is the fastest: the cut is the slow part in Fusion.'
+    op.tooltipDescription = (
+        'To cut the pockets yourself: Extrude (E), drag a selection window just '
+        'inside the plate edge so every pocket profile is selected, set the '
+        'operation to Cut and the extent to All (or a depth), then OK.')
     g4.children.addValueInput('depth', 'Pocket depth',
                               _units_mgr().defaultLengthUnits if _units_mgr() else 'mm',
                               adsk.core.ValueInput.createByString(_length_expr(d['depth'])))

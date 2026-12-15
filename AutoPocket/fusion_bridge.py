@@ -340,7 +340,29 @@ def _sanitize(loop):
     return out
 
 
-def _draw_loop(sketch, loop, mp, arcs_as_lines):
+def _arc_swapped(rule, ent, a, m, b):
+    """True when Fusion stored the arc end->start (arcs are kept CCW).
+
+    The first arcs are checked against their real sketch points (slow API
+    reads); once the CCW rule has held for both turning directions it is
+    trusted and no more reads are made."""
+    cw = (m.x - a.x) * (b.y - m.y) - (m.y - a.y) * (b.x - m.x) < 0
+    if rule.get('trusted'):
+        return cw
+    sp = ent.startSketchPoint.geometry
+    ep = ent.endSketchPoint.geometry
+    swapped = sp.distanceTo(a) > ep.distanceTo(a)
+    if swapped == cw:
+        rule[cw] = rule.get(cw, 0) + 1
+        if rule.get(True, 0) >= 3 and rule.get(False, 0) >= 3:
+            rule['trusted'] = True
+    else:
+        rule['broken'] = True
+        rule[True] = rule[False] = -10 ** 9  # never trust it
+    return swapped
+
+
+def _draw_loop(sketch, loop, mp, arcs_as_lines, arc_rule):
     lines = sketch.sketchCurves.sketchLines
     arcs = sketch.sketchCurves.sketchArcs
     made = []
@@ -369,12 +391,12 @@ def _draw_loop(sketch, loop, mp, arcs_as_lines):
                 made.append(l2)
                 s_sp, e_sp = l1.startSketchPoint, l2.endSketchPoint
             else:
-                end = first if (last and first is not None) else mp(*pr.b)
-                ent = arcs.addByThreePoints(start, mp(*pr.mid()), end)
+                a, m, b = mp(*pr.a), mp(*pr.mid()), mp(*pr.b)
+                end = first if (last and first is not None) else b
+                ent = arcs.addByThreePoints(start, m, end)
                 made.append(ent)
                 s_sp, e_sp = ent.startSketchPoint, ent.endSketchPoint
-                a = mp(*pr.a)
-                if (s_sp.geometry.distanceTo(a) > e_sp.geometry.distanceTo(a)):
+                if _arc_swapped(arc_rule, ent, a, m, b):
                     s_sp, e_sp = e_sp, s_sp
             if first is None:
                 first = s_sp
@@ -392,6 +414,7 @@ def _draw_loop(sketch, loop, mp, arcs_as_lines):
 def draw_pockets(sketch, pockets, mp):
     """Draw every pocket; a pocket Fusion refuses is skipped, not fatal."""
     failed = 0
+    arc_rule = {}
     sketch.isComputeDeferred = True
     try:
         for loop in pockets:
@@ -399,8 +422,8 @@ def draw_pockets(sketch, pockets, mp):
             if loop is None:
                 failed += 1
                 continue
-            if not _draw_loop(sketch, loop, mp, False):
-                if not _draw_loop(sketch, loop, mp, True):
+            if not _draw_loop(sketch, loop, mp, False, arc_rule):
+                if not _draw_loop(sketch, loop, mp, True, arc_rule):
                     failed += 1
     finally:
         sketch.isComputeDeferred = False
@@ -423,7 +446,7 @@ def _extrude(comp, profiles, body, through, depth, direction):
 
 
 def cut_pockets(comp, sketch, body, job, through, depth):
-    """One cut for all pockets; if Fusion refuses, cut in smaller batches."""
+    """One cut feature for all pockets ([] if Fusion refuses it)."""
     profiles = [p for p in sketch.profiles if p.profileLoops.count == 1]
     if not profiles:
         return []
@@ -437,21 +460,12 @@ def cut_pockets(comp, sketch, body, job, through, depth):
     except Exception:
         pass
 
-    features = []
-
-    def attempt(batch):
-        try:
-            features.append(_extrude(comp, batch, body, through, depth, direction))
-            return
-        except Exception:
-            if len(batch) == 1:
-                return
-        mid = len(batch) // 2
-        attempt(batch[:mid])
-        attempt(batch[mid:])
-
-    attempt(profiles)
-    return features
+    # a single attempt: splitting a refused cut into batches made Fusion
+    # recompute the cut many times, which could take minutes on big plates
+    try:
+        return [_extrude(comp, profiles, body, through, depth, direction)]
+    except Exception:
+        return []
 
 
 def run(job, operation, depth, name):
