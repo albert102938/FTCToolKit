@@ -572,7 +572,12 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
         cells = [(k, G.dedupe(poly, 1e-7)) for k, poly in cells]
         cells = [c for c in cells if len(c[1]) >= 3 and G.bbox_overlap(G.bbox(c[1]), obb)]
         if axes:
-            cells = SYM.symmetrize(cells, axes, scale, s.rib + mw)
+            cells = SYM.symmetrize(cells, axes, scale, s.rib + mw, s.rib * 0.5)
+        if st == 'truss':
+            # no node inside the plate where two ribs meet at an angle and
+            # nothing else holds them
+            cells = P.fix_kinks(cells, outer_pts, [loop_points(h) for h in all_holes],
+                                math.radians(s.rib_angle), (s.rib + mw) * 0.5, s.rib * 1.5)
         res.cells = len(cells)
 
         # --- pockets per cell ----------------------------------------------

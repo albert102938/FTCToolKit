@@ -1117,3 +1117,180 @@ def extend_to_outline(cells, outer, reach, ext, keep=()):
         else:
             out.append(c)
     return out
+
+
+# ---------------------------------------------------------------------------
+# no loose kinks in a truss
+# ---------------------------------------------------------------------------
+
+def _ray_hit(p, u, poly, skip):
+    """First crossing of the ray p + t u (t > 0) with the edges of ``poly``,
+    as (t, edge index); edges in ``skip`` (indices) are ignored."""
+    best = None
+    n = len(poly)
+    for i in range(n):
+        if i in skip:
+            continue
+        a, b = poly[i], poly[(i + 1) % n]
+        e = G.sub(b, a)
+        den = G.cross(u, e)
+        if abs(den) < 1e-12:
+            continue
+        w = G.sub(a, p)
+        t = G.cross(w, e) / den
+        s = G.cross(w, u) / den
+        if t > 1e-6 and -1e-9 <= s <= 1 + 1e-9 and (best is None or t < best[0]):
+            best = (t, i)
+    return best
+
+
+def _inr(poly):
+    per = sum(G.dist(poly[i - 1], poly[i]) for i in range(len(poly)))
+    return 2.0 * abs(G.signed_area(poly)) / per if per > 0 else 0.0
+
+
+def fix_kinks(cells, outer, holes, min_ang, min_r, snap):
+    """A truss node inside the plate where only two ribs meet at an angle
+    hangs in the air: pushed, it folds. Each such kink gets a third rib,
+    into the cell on its open side along the bisector, to the opposite
+    side of that cell (a node there within ``snap`` is used); where that
+    rib would leave a pocket too thin (inradius below ``min_r``) or an angle
+    below ``min_ang``, the two ribs are removed instead. Holes, outline
+    nodes and straight runs are left alone. ``cells`` are (kind, polygon)."""
+    cells = [(kd, list(c) if G.signed_area(c) > 0 else list(reversed(c))) for kd, c in cells]
+    k = _pkey
+
+    def out_dist(p):
+        if not G.point_in_poly(p, outer):
+            return -1.0
+        return G.poly_boundary_dist(p, outer)
+
+    def in_hole(p):
+        # a hole, or the node of a group of close holes, between them
+        return any(G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < snap for h in holes)
+
+    done = set()
+    for _it in range(4 * len(cells) + 10):
+        owner = {}
+        pos = {}
+        for ci, (_kd, c) in enumerate(cells):
+            for i in range(len(c)):
+                owner[(k(c[i]), k(c[(i + 1) % len(c)]))] = (ci, i)
+                pos[k(c[i])] = c[i]
+        ribs = {}
+        for (a, b) in owner:
+            if (b, a) in owner:
+                ribs.setdefault(a, set()).add(b)
+        kink = None
+        for v in sorted(ribs):
+            nb = ribs[v]
+            if len(nb) != 2 or v in done:
+                continue
+            p = pos[v]
+            if out_dist(p) < 1e-3 or in_hole(p):
+                continue
+            q1, q2 = sorted(nb)
+            u1 = G.norm(G.sub(pos[q1], p))
+            u2 = G.norm(G.sub(pos[q2], p))
+            if G.dot(u1, u2) < -math.cos(math.radians(15)):
+                continue   # (nearly) straight: a rib passing through
+            kink = (v, q1, q2, u1, u2)
+            break
+        if kink is None:
+            break
+        v, q1, q2, u1, u2 = kink
+        done.add(v)
+        p = pos[v]
+        # the cell on the open side: its corner at v is reflex
+        refl = None
+        others = []
+        for ci, (_kd, c) in enumerate(cells):
+            for i in range(len(c)):
+                if k(c[i]) == v:
+                    a, b = c[i - 1], c[(i + 1) % len(c)]
+                    if G.cross(G.sub(p, a), G.sub(b, p)) < 0:
+                        refl = (ci, i)
+                    else:
+                        others.append((ci, i))
+        bis = G.norm(G.mul(G.add(u1, u2), -1.0))
+        new = None
+        if refl is not None and G.length(G.add(u1, u2)) > 1e-9:
+            ci, i = refl
+            c = cells[ci][1]
+            n = len(c)
+            hit = _ray_hit(p, bis, c, {i, (i - 1) % n})
+            if hit is not None:
+                t, ei = hit
+                hp = G.add(p, G.mul(bis, t))
+                a, b = c[ei], c[(ei + 1) % n]
+                # a node of the cell next to the hit point serves as well
+                near = [(G.dist(hp, q), j) for j, q in ((ei, a), ((ei + 1) % n, b))
+                        if G.dist(hp, q) < snap]
+                near.sort()
+                if len(near) == 2 and abs(near[0][0] - near[1][0]) < 1e-6:
+                    near = []      # mirror twins: keep the bisector point
+                if near:
+                    j = near[0][1]
+                    target, insert = c[j], None
+                else:
+                    target, insert = hp, (ei, k(a), k(b))
+                ok = True
+                for uu in (u1, u2):
+                    ang = math.acos(max(-1.0, min(1.0, G.dot(uu, G.norm(G.sub(target, p))))))
+                    if ang < min_ang:
+                        ok = False
+                if ok:
+                    if insert is not None:
+                        ei, ka, kb = insert
+                        c2 = c[:ei + 1] + [target] + c[ei + 1:]
+                        jt = ei + 1
+                    else:
+                        c2 = list(c)
+                        jt = j
+                    iv = [m for m in range(len(c2)) if k(c2[m]) == v][0]
+                    if iv < jt:
+                        A = c2[iv:jt + 1]
+                        Bp = c2[jt:] + c2[:iv + 1]
+                    else:
+                        A = c2[jt:iv + 1]
+                        Bp = c2[iv:] + c2[:jt + 1]
+                    if (len(A) >= 3 and len(Bp) >= 3 and _simple(A) and _simple(Bp)
+                            and G.signed_area(A) > 0 and G.signed_area(Bp) > 0
+                            and min(_inr(A), _inr(Bp)) >= min_r):
+                        new = [(ci, A, Bp, insert, target)]
+        if new:
+            ci, A, Bp, insert, target = new[0]
+            kd = cells[ci][0]
+            cells[ci] = (kd, A)
+            cells.append((kd, Bp))
+            if insert is not None:
+                _ei, ka, kb = insert
+                o = owner.get((kb, ka))
+                if o is not None and o[0] != ci:
+                    oj, oi = o
+                    kd2, oc = cells[oj]
+                    cells[oj] = (kd2, oc[:oi + 1] + [target] + oc[oi + 1:])
+            continue
+        # no clean third rib: take the two ribs away, joining the cells
+        # on both sides of them
+        if refl is None or len(others) != 1:
+            continue
+        ri, rv = refl
+        li, lv = others[0]
+        L, R = cells[li][1], cells[ri][1]
+        if li == ri:
+            continue
+        # L runs ... a, v, b ...; R runs ... b, v, a ...
+        nl, nr = len(L), len(R)
+        a, b = L[lv - 1], L[(lv + 1) % nl]
+        if k(R[(rv + 1) % nr]) != k(a) or k(R[rv - 1]) != k(b):
+            continue
+        lw = [L[(lv + 1 + m) % nl] for m in range(nl - 1)]     # b ... a
+        rw = [R[(rv + 1 + m) % nr] for m in range(nr - 1)]     # a ... b
+        poly = lw + rw[1:-1]
+        poly = G.dedupe(poly, 1e-9)
+        if len(poly) >= 3 and _simple(poly) and G.signed_area(poly) > 0:
+            kd = cells[ri][0]
+            cells[ri] = (kd, poly)
+            cells.pop(li)
+    return cells

@@ -195,6 +195,27 @@ def test_symmetric_parts():
     res = engine.generate(outer, holes, engine.Settings(style='truss', size=3.0))
     assert not res.axes
 
+
+def test_truss_kinks():
+    """A node inside the plate where only two ribs meet at an angle gets a
+    third rib (or the two ribs go): nothing hangs in the air."""
+    from pocketing import patterns as P
+    outer = [(0, 0), (10, 0), (10, 4), (0, 4)]
+    # a ">" from the top and bottom edges to (3, 2): cells left and right
+    left = [(0, 0), (2, 0), (3, 2), (2, 4), (0, 4)]
+    right = [(2, 0), (10, 0), (10, 4), (2, 4), (3, 2)]
+    out = P.fix_kinks([('poly', left), ('poly', right)], outer, [], math.radians(35), 0.3, 0.45)
+    assert len(out) == 3, out
+    # the new rib runs from the kink into the open side, along the bisector
+    keys = [{P._pkey(p) for p in c} for _, c in out]
+    assert all(P._pkey((3, 2)) in kk for kk in keys)
+    assert sum(P._pkey((10, 2)) in kk for kk in keys) == 2
+    # with no room for a third rib the two ribs go
+    right = [(2, 0), (3.2, 0), (3.2, 4), (2, 4), (3, 2)]
+    outer2 = [(0, 0), (3.2, 0), (3.2, 4), (0, 4)]
+    out = P.fix_kinks([('poly', left), ('poly', right)], outer2, [], math.radians(35), 0.6, 0.45)
+    assert len(out) == 1 and abs(G.signed_area(out[0][1]) - 12.8) < 1e-9, out
+
 if __name__ == '__main__':
     test_ribs_meet_in_bearing_centres()
     print('centres ok')
@@ -208,5 +229,7 @@ if __name__ == '__main__':
     print('small ok')
     test_symmetric_parts()
     print('mirror ok')
+    test_truss_kinks()
+    print('kinks ok')
     test_random_sweep()
     print('sweep ok')

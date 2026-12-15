@@ -172,12 +172,22 @@ def _join(part, m, n, min_len=0.0):
     return out if len(out) >= 3 and G.signed_area(out) > 0 else None
 
 
-def symmetrize(cells, axes, scale, min_len=0.0):
+def symmetrize(cells, axes, scale, min_len=0.0, snap=0.0):
     """Cells (kind, polygon) made symmetric about each of ``axes`` in turn:
     the part on one side is kept and mirrored. A cell the line cuts
     through becomes one cell with its mirror image, so no rib runs along
-    the line, where the two halves meet over at least ``min_len``."""
+    the line, where the two halves meet over at least ``min_len``. Nodes
+    closer than ``snap`` to a line are moved onto it first."""
     for m, n in axes:
+        if snap > 0:
+            # nodes a hair off the line (a truss node relaxed near it) go
+            # onto it, or one node would become two close twins
+            def on(p):
+                d = G.dot(G.sub(p, m), n)
+                return (p[0] - d * n[0], p[1] - d * n[1]) if 0 < abs(d) < snap else p
+            cells = [(kind, G.dedupe([on(p) for p in poly], 1e-9)) for kind, poly in cells]
+            cells = [(kind, poly) for kind, poly in cells
+                     if len(poly) >= 3 and abs(G.signed_area(poly)) > 1e-12]
         out = []
         for kind, poly in cells:
             if G.signed_area(poly) < 0:

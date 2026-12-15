@@ -64,6 +64,12 @@ any outline, and keeps the holes that are already in it.
   With wider ribs there may be no room left for it (the two ribs would run
   into each other): the truss is then worked out again without that pocket,
   and the space goes to the pocket next to it.
+* **No loose truss nodes:** a node inside the plate where only two ribs
+  meet at an angle (not a hole, not on the edge) would fold under load. It
+  gets a third rib, into the pocket on its open side, along the middle of
+  the angle, to the far side of that pocket; where that would leave a pocket
+  too thin or an angle under *Min angle between ribs*, the two ribs are
+  taken away instead.
 * **Symmetry:** when the whole part is mirror symmetric (outline and holes
   match within 0.2 mm) about one line, or two perpendicular lines like a
   rectangle with a hole in each corner, the pattern is worked out on one
