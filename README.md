@@ -50,11 +50,15 @@ the edge or a hole.
 
 ## Installing
 
-1. Download this repository (**Code → Download ZIP**) and unzip it.
+1. Download **`AutoPocket.zip`** from this branch and unzip it. You get a folder
+   named `AutoPocket` that contains `AutoPocket.py` and `AutoPocket.manifest`.
+   If you download the whole repository with **Code → Download ZIP** instead,
+   make sure you're on this branch, not `main`, and use the `AutoPocket` folder
+   *inside* the unzipped folder.
 2. In Fusion 360 open **Utilities → Add-Ins → Scripts and Add-Ins** (or press
    **Shift+S**).
 3. On the **Add-Ins** tab, click the green **+** next to *My Add-Ins* and select
-   the `AutoPocket` folder (the folder that contains `AutoPocket.manifest`).
+   the `AutoPocket` folder itself, not the folder around it.
 4. Select **AutoPocket** and click **Run**. Tick **Run on Startup** to have it
    load every time.
 
