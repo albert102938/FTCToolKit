@@ -19,7 +19,7 @@ from . import geom as G
 class Shape(object):
     """A simple polygon whose edges carry tags."""
 
-    __slots__ = ('pts', 'tags', 'bb')
+    __slots__ = ('pts', 'tags', 'bb', '_rows')
 
     def __init__(self, pts, tags=None):
         if G.signed_area(pts) < 0:
@@ -31,12 +31,43 @@ class Shape(object):
         self.pts = pts
         self.tags = tags if tags is not None else [None] * len(pts)
         self.bb = G.bbox(pts)
+        self._rows = None
+
+    def _build_rows(self):
+        # edges bucketed by horizontal band: a ray cast only needs the edges
+        # that span the point's y, which all sit in the point's band
+        pts = self.pts
+        n = len(pts)
+        y0, y1 = self.bb[1], self.bb[3]
+        nr = max(1, min(512, int(n ** 0.5 * 2)))
+        h = (y1 - y0) / nr or 1.0
+        rows = [[] for _ in range(nr)]
+        for i in range(n):
+            a = pts[i - 1]
+            b = pts[i]
+            lo, hi = (a[1], b[1]) if a[1] < b[1] else (b[1], a[1])
+            r0 = max(0, min(nr - 1, int((lo - y0) / h)))
+            r1 = max(0, min(nr - 1, int((hi - y0) / h)))
+            for r in range(r0, r1 + 1):
+                rows[r].append((b[0], b[1], a[0], a[1]))
+        self._rows = (y0, h, nr, rows)
 
     def contains(self, p):
         bb = self.bb
         if p[0] < bb[0] or p[0] > bb[2] or p[1] < bb[1] or p[1] > bb[3]:
             return False
-        return G.point_in_poly(p, self.pts)
+        if len(self.pts) < 48:
+            return G.point_in_poly(p, self.pts)
+        if self._rows is None:
+            self._build_rows()
+        y0, h, nr, rows = self._rows
+        x, y = p
+        inside = False
+        for xi, yi, xj, yj in rows[max(0, min(nr - 1, int((y - y0) / h)))]:
+            if (yi > y) != (yj > y):
+                if x < xi + (y - yi) * (xj - xi) / (yj - yi):
+                    inside = not inside
+        return inside
 
 
 class _PointPool(object):
@@ -121,42 +152,58 @@ def clip(cand, outer, keepouts, scale):
     # --- split segments at all mutual intersections -----------------------
     nseg = len(segs)
     params = [[0.0, 1.0] for _ in range(nseg)]
-    for i in range(nseg):
-        a, b, _, _, bbi = segs[i]
+    eps = snap * 4
+
+    def pair(i, j):
+        a, b = segs[i][0], segs[i][1]
+        c, d = segs[j][0], segs[j][1]
         r = (b[0] - a[0], b[1] - a[1])
-        rr = G.dot(r, r)
+        rr = r[0] * r[0] + r[1] * r[1]
         if rr < 1e-300:
-            continue
-        for j in range(i + 1, nseg):
-            c, d, _, _, bbj = segs[j]
-            if not G.bbox_overlap(bbi, bbj, snap * 4):
+            return
+        s = (d[0] - c[0], d[1] - c[1])
+        ss = s[0] * s[0] + s[1] * s[1]
+        if ss < 1e-300:
+            return
+        den = G.cross(r, s)
+        qp = (c[0] - a[0], c[1] - a[1])
+        if abs(den) <= 1e-12 * math.sqrt(rr * ss):
+            # parallel: if collinear, split at overlapping endpoints
+            if abs(G.cross(qp, r)) / math.sqrt(rr) > eps:
+                return
+            for pnt in (c, d):
+                t = G.dot(G.sub(pnt, a), r) / rr
+                if 0.0 < t < 1.0:
+                    params[i].append(t)
+            for pnt in (a, b):
+                u = G.dot(G.sub(pnt, c), s) / ss
+                if 0.0 < u < 1.0:
+                    params[j].append(u)
+            return
+        t = G.cross(qp, s) / den
+        u = G.cross(qp, r) / den
+        tol_t = eps / math.sqrt(rr)
+        tol_u = eps / math.sqrt(ss)
+        if -tol_t <= t <= 1 + tol_t and -tol_u <= u <= 1 + tol_u:
+            params[i].append(min(1.0, max(0.0, t)))
+            params[j].append(min(1.0, max(0.0, u)))
+
+    # sweep over x so only segments whose boxes overlap are tested
+    order = sorted(range(nseg), key=lambda k: segs[k][4][0])
+    active = []
+    for i in order:
+        bbi = segs[i][4]
+        x0 = bbi[0] - eps
+        keep = []
+        for j in active:
+            bbj = segs[j][4]
+            if bbj[2] < x0:
                 continue
-            s = (d[0] - c[0], d[1] - c[1])
-            ss = G.dot(s, s)
-            if ss < 1e-300:
-                continue
-            den = G.cross(r, s)
-            qp = (c[0] - a[0], c[1] - a[1])
-            if abs(den) <= 1e-12 * math.sqrt(rr * ss):
-                # parallel: if collinear, split at overlapping endpoints
-                if abs(G.cross(qp, r)) / math.sqrt(rr) > snap * 4:
-                    continue
-                for pnt in (c, d):
-                    t = G.dot(G.sub(pnt, a), r) / rr
-                    if 0.0 < t < 1.0:
-                        params[i].append(t)
-                for pnt in (a, b):
-                    u = G.dot(G.sub(pnt, c), s) / ss
-                    if 0.0 < u < 1.0:
-                        params[j].append(u)
-                continue
-            t = G.cross(qp, s) / den
-            u = G.cross(qp, r) / den
-            tol_t = snap * 4 / math.sqrt(rr)
-            tol_u = snap * 4 / math.sqrt(ss)
-            if -tol_t <= t <= 1 + tol_t and -tol_u <= u <= 1 + tol_u:
-                params[i].append(min(1.0, max(0.0, t)))
-                params[j].append(min(1.0, max(0.0, u)))
+            keep.append(j)
+            if bbj[1] <= bbi[3] + eps and bbi[1] <= bbj[3] + eps:
+                pair(i, j)
+        keep.append(i)
+        active = keep
 
     pool = _PointPool(snap)
     edges = {}

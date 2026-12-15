@@ -480,7 +480,7 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
         # the truss always runs through the holes: that is the whole point
         tb, ts = _anchors(all_holes, s)
         cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
-                        tb + ts, s.seed, s.relax, s.boss)
+                        tb + ts, s.seed, s.relax, s.boss, s.rib)
     else:
         raise ValueError('unknown style %r' % st)
     if st in ('triangles', 'hexagons', 'pentagons') and big:
@@ -534,7 +534,7 @@ def _usable(ctx, e):
 
 def _merge_pass(ctx, entries):
     s = ctx.s
-    min_gain = s.rib * s.min_pocket * 0.5
+    min_gain = s.rib * min_width(s) * 0.5
     for _pass in range(4):
         nb = _shared_edges(entries)
         weak = []
@@ -542,7 +542,7 @@ def _merge_pass(ctx, entries):
             if e is None:
                 continue
             ua = _usable(ctx, e)
-            if ua <= s.rib * s.min_pocket * 0.5:
+            if ua <= s.rib * min_width(s) * 0.5:
                 continue
             ratio = e['area'] / ua
             if ratio < 0.5:
@@ -599,14 +599,15 @@ def _cell_pockets(ctx, poly, convex, dropped=None):
     if not G.bbox_overlap(cand.bb, ctx.obb):
         return []
     pieces = _clip_with_connectors(cand, ctx.outer_shape, ctx.shapes + extra, ctx.scale,
-                                   poly, s.rib, tol)
+                                   poly, s.rib, tol, s.border + min_width(s))
     out = []
+    mw = min_width(s)
     for loop in pieces:
         lpoly = [p for p, _ in loop]
         why = None
-        if abs(G.signed_area(lpoly)) < (s.min_pocket ** 2) * 0.25:
+        if abs(G.signed_area(lpoly)) < (mw ** 2) * 0.25:
             why = 'area'
-        elif not _wide_enough(lpoly, s.min_pocket):
+        elif not _wide_enough(lpoly, mw):
             why = 'width'
         if why is None:
             prims = loop_to_prims(loop, tol * 2)
@@ -622,6 +623,17 @@ def _cell_pockets(ctx, poly, convex, dropped=None):
             continue
         out.append((fl, fpoly, abs(G.signed_area(fpoly))))
     return out
+
+
+def min_width(s):
+    """Narrowest pocket that is cut.
+
+    Normally ``min_pocket``. With ``fill`` on, a narrower pocket is still cut
+    when leaving it solid would leave material wider than a rib, down to
+    the tool diameter (twice the corner radius)."""
+    if not s.fill:
+        return s.min_pocket
+    return min(s.min_pocket, max(s.rib, 2.2 * s.corner_radius))
 
 
 def _wide_enough(poly, width):
@@ -642,10 +654,15 @@ def _inside(test_pts, poly, tol):
     return True
 
 
-def _clip_with_connectors(cand, outer_shape, shapes, scale, cell_poly, rib, tol):
-    """Clip a candidate; if a hole would float inside it, add connector ribs."""
+def _clip_with_connectors(cand, outer_shape, shapes, scale, cell_poly, rib, tol,
+                          frame_reach=0.0):
+    """Clip a candidate; if a hole would float inside it, add connector ribs.
+
+    A hole that sits close to the edge frame is tied to the frame by one short
+    rib (the gap could not be pocketed anyway); others get ribs to the
+    corners of their cell."""
     extra = []
-    for _ in range(3):
+    for attempt in range(3):
         parts = B.clip(cand, outer_shape, shapes + extra, scale)
         islands = [h for _, hs in parts for h in hs]
         if not islands:
@@ -653,9 +670,42 @@ def _clip_with_connectors(cand, outer_shape, shapes, scale, cell_poly, rib, tol)
         for isl in islands:
             ipts = [p for p, _ in isl]
             c = G.centroid(ipts)
+            if attempt == 0 and outer_shape is not None and frame_reach > 0:
+                rad = max(G.dist(c, p) for p in ipts)
+                q = _nearest_on_poly(c, outer_shape.pts)
+                if q is not None and G.dist(c, q) - rad < frame_reach:
+                    extra.append(_strip(c, q, rib))
+                    continue
             extra.extend(_connectors(c, cell_poly, cand, rib))
     # still islands: give up on this cell (keep it solid)
     return []
+
+
+def _nearest_on_poly(p, poly):
+    best = None
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i - 1], poly[i]
+        ab = G.sub(b, a)
+        l2 = G.dot(ab, ab)
+        if l2 < 1e-24:
+            continue
+        u = max(0.0, min(1.0, G.dot(G.sub(p, a), ab) / l2))
+        q = G.add(a, G.mul(ab, u))
+        d = G.dist(p, q)
+        if best is None or d < best[0]:
+            best = (d, q)
+    return best[1] if best else None
+
+
+def _strip(c, p, rib):
+    """Rib of width ``rib`` from ``c`` to a little past ``p``."""
+    d = G.sub(p, c)
+    L = G.length(d)
+    u = G.mul(d, 1.0 / L) if L > 1e-12 else (1.0, 0.0)
+    e = G.add(p, G.mul(u, rib))
+    n = G.mul(G.left_normal(u), rib * 0.5)
+    return B.Shape([G.add(c, n), G.sub(c, n), G.sub(e, n), G.add(e, n)])
 
 
 def _connectors(c, cell_poly, cand, rib):

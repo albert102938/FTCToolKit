@@ -27,6 +27,8 @@ WORKSPACE_ID = 'FusionSolidEnvironment'
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.join(HERE, 'resources')
 SETTINGS_FILE = os.path.join(HERE, 'settings.json')
+SETTINGS_VERSION = 2
+LOG_FILE = os.path.join(HERE, 'last_run.log')
 
 OPERATIONS = [
     ('sketch', 'Sketch only (fastest)'),
@@ -74,6 +76,10 @@ def load_settings():
     try:
         with open(SETTINGS_FILE, 'r') as f:
             saved = json.load(f)
+        if saved.get('settings_version', 1) < SETTINGS_VERSION:
+            # older versions defaulted to cutting; the default is now the
+            # much faster "Sketch only"
+            saved.pop('operation', None)
         for k, v in saved.items():
             if k in data:
                 data[k] = v
@@ -84,6 +90,7 @@ def load_settings():
 
 def save_settings(data):
     try:
+        data = dict(data, settings_version=SETTINGS_VERSION)
         with open(SETTINGS_FILE, 'w') as f:
             json.dump(data, f, indent=2)
     except Exception:
@@ -146,7 +153,9 @@ def build_inputs(inputs, d):
     vi.tooltip = 'Holes at least this big get ribs meeting in their centre. Smaller (bolt) holes just get a ring.'
     b = g2.children.addBoolValueInput('fill', 'No solid blocks', True, '', bool(d['fill']))
     b.tooltip = ('Merge pockets that would be too small or cut up, so no solid areas wider '
-                 'than a rib are left (apart from the border and the rings around holes).')
+                 'than a rib are left (apart from the edge frame and the rings around holes). '
+                 'Where needed, pockets narrower than Min pocket width are still cut, down to '
+                 'the tool diameter (2 x corner radius).')
     sp = g2.children.addIntegerSpinnerCommandInput('seed', 'Random seed', 0, 9999, 1, int(d['seed']))
     sp.tooltip = 'Change to get a different layout.'
     fs = g2.children.addFloatSpinnerCommandInput('randomness', 'Randomness', '', 0.0, 1.0, 0.1,
@@ -285,8 +294,23 @@ def execute(inputs, final):
         _ui.messageBox('No pockets fit on this plate with the current settings.\n'
                        'Try a smaller pocket size, rib width, border or hole margin.', CMD_NAME)
         return res
-    sketch, features, failed = bridge.run(job, d['operation'], d['depth'], name)
-    bridge.group_timeline(design, sketch, features, name)
+    pb = None
+    try:
+        pb = _ui.progressBar
+        pb.showBusy('Auto Pocket: drawing %d pockets...' % len(res.pockets))
+        adsk.doEvents()
+    except Exception:
+        pb = None
+    try:
+        sketch, features, failed = bridge.run(job, d['operation'], d['depth'], name)
+        bridge.group_timeline(design, sketch, features, name)
+    finally:
+        if pb is not None:
+            try:
+                pb.hide()
+            except Exception:
+                pass
+    _log_run(res, d)
     problems = []
     if failed:
         problems.append('%d of %d pockets could not be drawn and were skipped.'
@@ -297,6 +321,19 @@ def execute(inputs, final):
     if problems:
         _ui.messageBox('\n\n'.join(problems), CMD_NAME)
     return res
+
+
+def _log_run(res, d):
+    """Timings of the last run, to tell where the time goes."""
+    try:
+        st = getattr(bridge.run, 'last_stats', {})
+        with open(LOG_FILE, 'w') as f:
+            f.write('pockets: %d\nengine: %.2f s\ndrawing (%s): %.2f s\ncut: %.2f s\n'
+                    'operation: %s\n' % (len(res.pockets), res.seconds, st.get('method', '?'),
+                                          st.get('draw_s', 0.0), st.get('cut_s', 0.0),
+                                          d['operation']))
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------

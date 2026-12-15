@@ -24,13 +24,17 @@ any outline, and keeps the holes that are already in it.
 * **Ribs:** neighbouring pockets are always separated by exactly the *Rib width*.
 * **Edge frame:** a solid frame of *Edge frame width* runs parallel to the
   whole plate outline, including curved edges and notches, and is the same
-  width everywhere. Its width is set separately from the rib width, so you
-  can make the frame wider than the ribs.
+  width everywhere: the pockets along the edge end exactly on an offset of
+  the outline. Its width is set separately from the rib width, so you can
+  make the frame wider than the ribs. Truss triangles on the edge are grown
+  out to the outline, so holes near the edge and rounded corners don't leave
+  a strip of solid between the last rib and the frame.
 * **Material around holes:** every hole (round, slot or any shape) keeps a ring
   of *Material around holes*.
 * **Holes stay connected:** if a hole would end up floating inside a pocket,
-  connector ribs are added from the hole to the corners of the cell, so no part
-  can fall out.
+  connector ribs are added, so no part can fall out. A hole close to the edge
+  is tied to the edge frame by one short rib; others get ribs to the corners
+  of their cell.
 * **Ribs meet in hole centres:** every hole at least *for holes from Ø* big
   (default 6 mm, so a 14 mm bearing qualifies) gets ribs that meet in its
   centre like spokes. Triangles and hexagons bend the grid locally so a rib
@@ -40,8 +44,10 @@ any outline, and keeps the holes that are already in it.
 * **No solid blocks:** a cell that would be cut up by the border or a hole, or
   would end up too small to machine, is merged with its neighbour. The plate
   is then all ribs, border and hole rings, with no solid areas wider than a rib
-  left over. The only exception is the small node where several ribs and their
-  corner fillets meet. You can turn this off.
+  left over. Where it is needed for that, pockets narrower than *Min pocket
+  width* are still cut, down to the tool diameter (2 × corner radius). The
+  only exception is the small node where several ribs and their corner
+  fillets meet. You can turn this off.
 * **Randomize:** the dice button picks a new random layout: a new seed, plus a
   new angle for Triangles, Hexagons and Pentagons. Press it until you like what
   you see.
@@ -49,8 +55,8 @@ any outline, and keeps the holes that are already in it.
   which should be at least your end mill radius (1/8" bit = 1.6 mm). Where the
   tool can't reach into a narrow corner, the add-in rounds it the way the tool
   would cut it.
-* **No useless pockets:** pockets narrower than *Min pocket width*, and tiny
-  slivers, are left solid.
+* **No useless pockets:** pockets narrower than *Min pocket width* (or the
+  tool diameter, with *No solid blocks* on), and tiny slivers, are left solid.
 
 The plate material always stays in one piece. Pockets never touch each other,
 the edge or a hole.
@@ -130,11 +136,17 @@ It doesn't use Fusion, so it can be tested and previewed anywhere.
 5. The result is rebuilt into lines and arcs, and every corner is filleted
    tangentially. Unreachable slivers are closed off with a single tool-radius
    arc.
-6. Only when you press **Pocket** is a sketch created. The pockets are drawn as
-   closed sketch loops that share their end points. A pocket Fusion refuses to
-   draw is skipped (you are told how many), not fatal. If a cut was asked
-   for, all pockets are extrude-cut into the selected body only, in one
-   feature; if Fusion refuses it, the sketch stays and you are told.
+6. Only when you press **Pocket** is a sketch created. All pockets are written
+   to a temporary SVG file and imported into the sketch in one call, which is
+   much faster than drawing hundreds of lines and arcs one by one. Fusion's
+   SVG units, mirroring and placement are measured first with two
+   calibration lines and corrected, and the imported points are checked
+   against the engine's. If anything doesn't match, the sketch is drawn the
+   old way instead: closed loops of lines and arcs that share their end
+   points, where a pocket Fusion refuses is skipped (you are told how many).
+   If a cut was asked for, all pockets are extrude-cut into the selected body
+   only, in one feature; if Fusion refuses it, the sketch stays and you are
+   told. The time each step took is written to `AutoPocket/last_run.log`.
 
 ## Development
 

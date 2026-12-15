@@ -99,9 +99,63 @@ def side_plate():
     return outer, holes
 
 
+def ftc_side_plate():
+    """Replica of the side plate in the user's second screenshot (35.7 px/cm)."""
+    k = 35.7
+
+    def q(px, py):
+        return ((px - 55) / k, (738 - py) / k)
+    outer = polygon([q(*p) for p in (
+        (55, 738), (1225, 738), (1225, 355), (625, 15), (380, 15), (380, 228),
+        (355, 238), (372, 308), (222, 342), (205, 293), (55, 345))])
+    holes = [circle(q(127, 403), 25 / k)]
+    for px, py in ((402, 38), (372, 250), (383, 286), (205, 312), (218, 347), (68, 400),
+                   (402, 362), (510, 443), (253, 562), (87, 562), (186, 655), (98, 655),
+                   (199, 712), (68, 712), (567, 584), (714, 584), (640, 712), (493, 712),
+                   (788, 712), (771, 443), (873, 363), (894, 275), (957, 312), (1119, 317),
+                   (1119, 371), (1212, 400), (1027, 562), (1093, 655), (1182, 655),
+                   (1081, 712), (1212, 712)):
+        holes.append(circle(q(px, py), 0.2))
+    return outer, holes
+
+
+def rounded_polygon(pts, r):
+    """CCW polygon with every corner filleted (convex and concave)."""
+    n = len(pts)
+    out = []
+    corners = []
+    for i in range(n):
+        a, b, c = pts[i - 1], pts[i], pts[(i + 1) % n]
+        d1 = G.norm(G.sub(b, a))
+        d2 = G.norm(G.sub(c, b))
+        turn = math.atan2(G.cross(d1, d2), G.dot(d1, d2))
+        k = r * math.tan(abs(turn) / 2)
+        p1 = G.sub(b, G.mul(d1, k))
+        p2 = G.add(b, G.mul(d2, k))
+        side = G.left_normal(d1) if turn > 0 else G.mul(G.left_normal(d1), -1)
+        cen = G.add(p1, G.mul(side, r))
+        a0 = math.atan2(p1[1] - cen[1], p1[0] - cen[0])
+        corners.append((p1, p2, cen, a0, turn))
+    for i in range(n):
+        p1, p2, cen, a0, turn = corners[i]
+        pts_arc = G.arc_points(cen, r, a0, turn, TOL)
+        out.append(Piece('arc', pts_arc, cen, r))
+        out.append(line(p2, corners[(i + 1) % n][0]))
+    return out
+
+
+def ftc_round_plate():
+    """The replica plate with 5 mm rounded corners."""
+    outer, holes = ftc_side_plate()
+    pts = [pc.pts[0] for pc in outer]
+    return rounded_polygon(pts, 0.5), holes
+
+
 PLATES = {
     'gearbox': gearbox_plate,
     'rail': chassis_rail,
     'round': round_plate,
     'side': side_plate,
+    'ftc': ftc_side_plate,
+    'ftc_round': ftc_round_plate,
 }

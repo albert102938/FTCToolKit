@@ -171,6 +171,13 @@ class Lines(object):
     def __init__(self, sk):
         self.sk = sk
 
+    @property
+    def count(self):
+        return len([c for c in self.sk.curves if isinstance(c, Line)])
+
+    def item(self, i):
+        return [c for c in self.sk.curves if isinstance(c, Line)][i]
+
     def addByTwoPoints(self, a, b):
         ln = Line(self.sk, _sp(a), _sp(b))
         self.sk.curves.append(ln)
@@ -221,6 +228,9 @@ class SketchCurves(object):
 
 
 class Sketch(object):
+    def deleteMe(self):
+        self.deleted = True
+
     def __init__(self, transform):
         self.curves = []
         self.sketchCurves = SketchCurves(self)
@@ -242,11 +252,86 @@ class Sketches(object):
     def __init__(self, transform):
         self.transform = transform
         self.made = []
+        self.sketch_cls = Sketch
 
     def add(self, face):
-        sk = Sketch(self.transform)
+        sk = self.sketch_cls(self.transform)
         self.made.append(sk)
         return sk
+
+
+def _parse_path(d):
+    import re
+    toks = re.findall(r'[MLAZ]|-?[0-9.]+(?:e-?[0-9]+)?', d)
+    out, i, cmd = [], 0, None
+    while i < len(toks):
+        t = toks[i]
+        if t in 'MLAZ':
+            cmd = t
+            i += 1
+            if cmd == 'Z':
+                out.append(('Z',))
+            continue
+        n = {'M': 2, 'L': 2, 'A': 7}[cmd]
+        out.append((cmd,) + tuple(float(x) for x in toks[i:i + n]))
+        i += n
+    return out
+
+
+class SvgSketch(Sketch):
+    """A sketch whose importSVG maps SVG units like some Fusion might:
+    ``mode`` 'bbox': px units, y flipped, content box corner placed at the
+    position; 'origin': mm units, no flip, origin at the position."""
+    mode = 'bbox'
+    imports = 0
+
+    def importSVG(self, path, xpos, ypos, scale):
+        import re
+        type(self).imports += 1
+        text = open(path).read()
+        paths = [_parse_path(d) for d in re.findall(r' d="([^"]+)"', text)]
+        pts = [c[-2:] for p in paths for c in p if c[0] != 'Z']
+        umin = min(p[0] for p in pts)
+        vmax = max(p[1] for p in pts)
+        if self.mode == 'bbox':
+            unit = 2.54 / 96
+
+            def T(u, v):
+                return Point3D((u - umin) * unit * scale + xpos, (vmax - v) * unit * scale + ypos, 0)
+        else:
+            def T(u, v):
+                return Point3D(u * 0.1 * scale + xpos + 0.3, v * 0.1 * scale + ypos - 1.2, 0)
+        lines, arcs = self.sketchCurves.sketchLines, self.sketchCurves.sketchArcs
+        for p in paths:
+            cur = start = None
+            for c in p:
+                if c[0] == 'M':
+                    cur = start = c[1:]
+                elif c[0] == 'L':
+                    lines.addByTwoPoints(T(*cur), T(*c[1:]))
+                    cur = c[1:]
+                elif c[0] == 'Z':
+                    if math.hypot(cur[0] - start[0], cur[1] - start[1]) > 1e-9:
+                        lines.addByTwoPoints(T(*cur), T(*start))
+                    cur = start
+                else:
+                    r, fa, fs, b = c[1], c[4], c[5], c[6:8]
+                    a = cur
+                    mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                    dx, dy = b[0] - a[0], b[1] - a[1]
+                    half = math.hypot(dx, dy) / 2
+                    h = math.sqrt(max(0.0, r * r - half * half))
+                    left = (-dy / (2 * half), dx / (2 * half))
+                    sg = 1 if fs != fa else -1
+                    cx, cy = mx + sg * h * left[0], my + sg * h * left[1]
+                    a0 = math.atan2(a[1] - cy, a[0] - cx)
+                    a1 = math.atan2(b[1] - cy, b[0] - cx)
+                    sw = (a1 - a0) % (2 * math.pi) if fs else -((a0 - a1) % (2 * math.pi))
+                    am = a0 + sw / 2
+                    m = (cx + r * math.cos(am), cy + r * math.sin(am))
+                    arcs.addByThreePoints(T(*a), T(*m), T(*b))
+                    cur = b
+        return True
 
 
 class Face(object):
@@ -376,6 +461,38 @@ def test_roundtrip():
                 assert G.point_in_poly((loc.x, loc.y), outer_pts)
 
 
+def test_svg_import():
+    """The one-call SVG path: calibration copes with units, mirroring and
+    placement, and every pocket lands where the engine put it."""
+    from AutoPocket.pocketing import geom as G
+    plate_m = _frame((1.0, 2.0, -3.0), 0.2, 0.4)
+    o, x, y, z = plate_m.cs
+    sketch_m = Matrix(plate_m.apply((2.0, 1.0, 0.0)), x, y, z)
+    outer, holes = PLATES['ftc_round']()
+    for mode in ('bbox', 'origin'):
+        SvgSketch.mode = mode
+        face = Face(plate_m, outer, holes, sketch_m)
+        face.body.parentComponent.sketches.sketch_cls = SvgSketch
+        for style in ('truss', 'voronoi'):
+            s = engine.Settings(style=style, size=2.5, rib=0.35, border=0.4, boss=0.3,
+                                corner_radius=0.16, min_pocket=0.5)
+            job = bridge.Job(face, [], s)
+            sketch, feats, failed = bridge.run(job, 'sketch', 0.0, 'test')
+            assert bridge.run.last_stats['method'] == 'svg', (mode, style)
+            assert failed == 0
+            n = sum(len(bridge._sanitize(lp)) for lp in job.res.pockets)
+            assert len(sketch.curves) == n, (len(sketch.curves), n)
+            outer_pts = engine.loop_points(outer)
+            for ent in sketch.curves:
+                for sp in (ent.startSketchPoint, ent.endSketchPoint):
+                    w = sketch_m.apply((sp.geometry.x, sp.geometry.y, 0.0))
+                    loc = plate_m.inverse_apply(w)
+                    assert abs(loc.z) < 1e-9
+                    assert G.point_in_poly((loc.x, loc.y), outer_pts)
+                    assert G.poly_boundary_dist((loc.x, loc.y), outer_pts) > s.border - 1e-3
+
+
 if __name__ == '__main__':
     test_roundtrip()
+    test_svg_import()
     print('bridge mock ok')

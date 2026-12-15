@@ -9,6 +9,9 @@ Speed matters in big designs, so:
 """
 
 import math
+import os
+import tempfile
+import time
 
 import adsk.core
 import adsk.fusion
@@ -467,8 +470,278 @@ def cut_pockets(comp, sketch, body, job, through, depth):
     except Exception:
         return []
 
+# ---------------------------------------------------------------------------
+# fast drawing: one SVG import instead of thousands of API calls
+# ---------------------------------------------------------------------------
 
-def run(job, operation, depth, name):
+SVG_K = 10.0  # SVG units per cm (1 unit = 1 mm)
+
+
+def _fmt(v):
+    return ('%.5f' % v).rstrip('0').rstrip('.')
+
+
+def _svg_doc(paths, box):
+    u0, v0, u1, v1 = box
+    w, h = u1 - u0, v1 - v0
+    head = ('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="%smm" '
+            'height="%smm" viewBox="%s %s %s %s">\n' % (_fmt(w), _fmt(h), _fmt(u0), _fmt(v0),
+                                                       _fmt(w), _fmt(h)))
+    body = ''.join('<path d="%s" fill="none" stroke="black" stroke-width="0.1"/>\n' % d
+                   for d in paths)
+    return head + body + '</svg>\n'
+
+
+def _sketch_loops(pockets, mp):
+    """Pockets as primitives in sketch coordinates (tuples), sanitized."""
+    out = []
+    failed = 0
+
+    def q(p):
+        g = mp(*p)
+        return (g.x, g.y)
+    for loop in pockets:
+        loop = _sanitize(loop)
+        if loop is None:
+            failed += 1
+            continue
+        if len(loop) == 1 and loop[0].kind == 'circle':
+            c = q(loop[0].c)
+            e = q((loop[0].c[0] + loop[0].r, loop[0].c[1]))
+            out.append([('circle', c, math.hypot(e[0] - c[0], e[1] - c[1]))])
+            continue
+        prims = []
+        for pr in loop:
+            if pr.kind == 'line':
+                prims.append(('line', q(pr.a), q(pr.b)))
+            else:
+                a, m, b = q(pr.a), q(pr.mid()), q(pr.b)
+                e = q((pr.c[0] + pr.r, pr.c[1]))
+                c = q(pr.c)
+                prims.append(('arc', a, b, m, math.hypot(e[0] - c[0], e[1] - c[1]),
+                              abs(pr.sweep) > math.pi))
+        out.append(prims)
+    return out, failed
+
+
+def _svg_paths(loops, sx, sy):
+    k = SVG_K
+
+    def uv(p):
+        return (sx * k * p[0], sy * k * p[1])
+
+    def pt(p):
+        u, v = uv(p)
+        return '%s %s' % (_fmt(u), _fmt(v))
+    paths = []
+    for loop in loops:
+        if loop[0][0] == 'circle':
+            _, c, r = loop[0]
+            R = _fmt(r * k)
+            u, v = uv(c)
+            paths.append('M %s %s A %s %s 0 1 0 %s %s A %s %s 0 1 0 %s %s Z' % (
+                _fmt(u + r * k), _fmt(v), R, R, _fmt(u - r * k), _fmt(v), R, R,
+                _fmt(u + r * k), _fmt(v)))
+            continue
+        d = ['M ' + pt(loop[0][1])]
+        n = len(loop)
+        for i, pr in enumerate(loop):
+            if pr[0] == 'line':
+                d.append('Z' if i == n - 1 else 'L ' + pt(pr[2]))
+            else:
+                _, a, b, m, r, large = pr
+                ua, um, ub = uv(a), uv(m), uv(b)
+                ccw = (um[0] - ua[0]) * (ub[1] - um[1]) - (um[1] - ua[1]) * (ub[0] - um[0]) > 0
+                d.append('A %s %s 0 %d %d %s' % (_fmt(r * k), _fmt(r * k), 1 if large else 0,
+                                                 1 if ccw else 0, pt(b)))
+        paths.append(' '.join(d))
+    return paths
+
+
+def _svg_box(loops, sx, sy):
+    xs, ys = [], []
+    for loop in loops:
+        for pr in loop:
+            if pr[0] == 'circle':
+                xs += [pr[1][0] - pr[2], pr[1][0] + pr[2]]
+                ys += [pr[1][1] - pr[2], pr[1][1] + pr[2]]
+            else:
+                r = pr[4] if pr[0] == 'arc' else 0.0
+                for p in pr[1:3]:
+                    xs += [p[0] - r, p[0] + r]
+                    ys += [p[1] - r, p[1] + r]
+    pad = 1.0
+    us = [sx * SVG_K * x for x in (min(xs) - pad, max(xs) + pad)]
+    vs = [sy * SVG_K * y for y in (min(ys) - pad, max(ys) + pad)]
+    return (min(us), min(vs), max(us), max(vs))
+
+
+def _calib_path(box):
+    u0, v0, u1, v1 = box
+    # two lines meeting in the corner (u1, v1): one along u, one along v
+    return 'M %s %s L %s %s L %s %s' % (_fmt(u0), _fmt(v1), _fmt(u1), _fmt(v1), _fmt(u1), _fmt(v0))
+
+
+def _import_svg(sketch, text, xpos, ypos, scale):
+    fd, path = tempfile.mkstemp(suffix='.svg', prefix='autopocket_')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+        return sketch.importSVG(path, xpos, ypos, scale)
+    finally:
+        try:
+            os.remove(path)
+        except Exception:
+            pass
+
+
+def _all_curves(sketch):
+    sc = sketch.sketchCurves
+    return [sc.item(i) for i in range(sc.count)]
+
+
+def _xy(sp):
+    g = sp.geometry
+    return (g.x, g.y)
+
+
+def _read_calibration(curves, box):
+    """Map (u, v) -> sketch (x, y) from the two imported calibration lines."""
+    if len(curves) != 2:
+        return None
+    ends = []
+    for c in curves:
+        try:
+            ends.append((_xy(c.startSketchPoint), _xy(c.endSketchPoint)))
+        except Exception:
+            return None
+    corner = None
+    for p in ends[0]:
+        for q in ends[1]:
+            if math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-4:
+                corner = p
+    if corner is None:
+        return None
+    others = []
+    for e in ends:
+        o = e[1] if math.hypot(e[0][0] - corner[0], e[0][1] - corner[1]) < 1e-4 else e[0]
+        others.append(o)
+    horiz = [o for o in others if abs(o[0] - corner[0]) > abs(o[1] - corner[1])]
+    vert = [o for o in others if abs(o[0] - corner[0]) <= abs(o[1] - corner[1])]
+    if len(horiz) != 1 or len(vert) != 1:
+        return None
+    eh, ev = horiz[0], vert[0]
+    u0, v0, u1, v1 = box
+    if abs(eh[1] - corner[1]) > 1e-4 * abs(eh[0] - corner[0]) + 1e-6:
+        return None  # rotated: not supported
+    if abs(ev[0] - corner[0]) > 1e-4 * abs(ev[1] - corner[1]) + 1e-6:
+        return None
+    ax = (corner[0] - eh[0]) / (u1 - u0)
+    ay = (corner[1] - ev[1]) / (v1 - v0)
+    return ax, corner[0] - ax * u1, ay, corner[1] - ay * v1
+
+
+def _draw_svg(sketch, loops):
+    """Draw all loops with one SVG import. Returns True when it worked.
+
+    How Fusion scales, mirrors and places SVG data is measured first by
+    importing two calibration lines (and corrected through the import
+    arguments), then the result is checked against the expected points."""
+    if not loops or not hasattr(sketch, 'importSVG'):
+        return False
+    if _all_curves(sketch):
+        return False
+    sx, sy = 1.0, -1.0
+    xpos, ypos, scale = 0.0, 0.0, 1.0
+    ok = False
+    for _ in range(8):
+        box = _svg_box(loops, sx, sy)
+        if not _import_svg(sketch, _svg_doc([_calib_path(box)], box), xpos, ypos, scale):
+            return False
+        curves = _all_curves(sketch)
+        m = _read_calibration(curves, box)
+        for c in curves:
+            c.deleteMe()
+        if m is None:
+            return False
+        ax, bx, ay, by = m
+        f, g = abs(ax) * SVG_K, abs(ay) * SVG_K
+        if f < 1e-9 or abs(f - g) > 1e-3 * f:
+            return False
+        if abs(f - 1.0) > 1e-5:
+            scale /= f
+            continue
+        if (ax > 0) != (sx > 0):
+            sx = -sx
+            continue
+        if (ay > 0) != (sy > 0):
+            sy = -sy
+            continue
+        if abs(bx) > 1e-5 or abs(by) > 1e-5:
+            xpos -= bx
+            ypos -= by
+            continue
+        ok = True
+        break
+    if not ok:
+        return False
+
+    box = _svg_box(loops, sx, sy)
+    paths = [_calib_path(box)] + _svg_paths(loops, sx, sy)
+    if not _import_svg(sketch, _svg_doc(paths, box), xpos, ypos, scale):
+        return False
+    curves = _all_curves(sketch)
+    # remove the two calibration lines
+    u0, v0, u1, v1 = box
+    calib = {(round(u1 / (sx * SVG_K), 4), round(v1 / (sy * SVG_K), 4)),
+             (round(u0 / (sx * SVG_K), 4), round(v1 / (sy * SVG_K), 4)),
+             (round(u1 / (sx * SVG_K), 4), round(v0 / (sy * SVG_K), 4))}
+
+    def is_calib(c):
+        try:
+            a, b = _xy(c.startSketchPoint), _xy(c.endSketchPoint)
+        except Exception:
+            return False
+        return ((round(a[0], 4), round(a[1], 4)) in calib and
+                (round(b[0], 4), round(b[1], 4)) in calib)
+    order = curves[:2] + curves[-2:] + curves[2:-2]
+    removed = 0
+    for c in order:
+        if removed == 2:
+            break
+        if is_calib(c):
+            c.deleteMe()
+            curves.remove(c)
+            removed += 1
+    expected = sum(len(lp) for lp in loops)
+    if removed != 2 or len(curves) < expected * 0.9:
+        return False
+    # spot check: drawn end points must be where the engine put them
+    grid = set()
+    for loop in loops:
+        for pr in loop:
+            for p in ([pr[1]] if pr[0] == 'circle' else pr[1:3]):
+                grid.add((int(round(p[0] * 500)), int(round(p[1] * 500))))
+
+    def known(p):
+        kx, ky = int(round(p[0] * 500)), int(round(p[1] * 500))
+        return any((kx + dx, ky + dy) in grid for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+    step = max(1, len(curves) // 40)
+    for c in curves[::step]:
+        try:
+            if hasattr(c, 'centerSketchPoint') and not hasattr(c, 'startSketchPoint'):
+                pts = [_xy(c.centerSketchPoint)]
+            else:
+                pts = [_xy(c.startSketchPoint), _xy(c.endSketchPoint)]
+        except Exception:
+            continue
+        for p in pts:
+            if not known(p):
+                return False
+    return True
+
+
+def run(job, operation, depth, name, fast=True):
     """Create the sketch and the cut. Returns (sketch, features, failed)."""
     face = job.face
     body = face.body
@@ -482,13 +755,47 @@ def run(job, operation, depth, name):
             c.deleteMe()
         except Exception:
             pass
+    stats = {'method': 'api'}
+    t0 = time.time()
     mp = _sketch_mapper(sketch, job)
-    failed = draw_pockets(sketch, job.res.pockets, mp)
+    done = False
+    if fast:
+        try:
+            loops, failed = _sketch_loops(job.res.pockets, mp)
+            sketch.isComputeDeferred = True
+            try:
+                done = _draw_svg(sketch, loops)
+            finally:
+                sketch.isComputeDeferred = False
+        except Exception:
+            done = False
+        if done:
+            stats['method'] = 'svg'
+        elif _all_curves(sketch):
+            # start again on a clean sketch and draw curve by curve
+            try:
+                sketch.deleteMe()
+            except Exception:
+                pass
+            sketch = comp.sketches.add(face)
+            sketch.name = name
+            for c in _all_curves(sketch):
+                try:
+                    c.deleteMe()
+                except Exception:
+                    pass
+            mp = _sketch_mapper(sketch, job)
+    if not done:
+        failed = draw_pockets(sketch, job.res.pockets, mp)
+    stats['draw_s'] = time.time() - t0
+    t1 = time.time()
     features = []
     if operation != 'sketch' and job.res.pockets:
         features = cut_pockets(comp, sketch, body, job, operation == 'through', depth)
         for k, f in enumerate(features):
             f.name = name if len(features) == 1 else '%s (%d)' % (name, k + 1)
+    stats['cut_s'] = time.time() - t1
+    run.last_stats = stats
     return sketch, features, failed
 
 

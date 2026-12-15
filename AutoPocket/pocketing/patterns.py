@@ -206,7 +206,7 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
     return [('poly', c) for c in cells if len(c) >= 3]
 
 
-def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin):
+def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3):
     rng = random.Random(seed)
     t = size * math.sqrt(4.0 / SQ3)
     fixed = []
@@ -290,11 +290,138 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin):
         pts = new
         tris = delaunay.triangulate(pts)
 
-    cells = []
+    kept = []
     for i, j, k in tris:
         tri = [pts[i], pts[j], pts[k]]
         c = G.centroid(tri)
         if not G.point_in_poly(c, outer_pts):
             continue
-        cells.append(('poly', tri))
-    return cells
+        if G.signed_area(tri) < 0:
+            tri.reverse()
+        kept.append(tri)
+    return [('poly', c) for c in extend_to_outline(kept, outer_pts, t, rib * 0.75)]
+
+
+# ---------------------------------------------------------------------------
+# make edge cells reach the plate outline
+# ---------------------------------------------------------------------------
+
+def _outline_data(outer):
+    n = len(outer)
+    cum = [0.0]
+    nrm = []
+    for i in range(n):
+        a, b = outer[i], outer[(i + 1) % n]
+        cum.append(cum[-1] + G.dist(a, b))
+        d = G.norm(G.sub(b, a))
+        nrm.append((d[1], -d[0]))  # outward for a CCW outline
+    vn = []
+    for i in range(n):
+        n1, n2 = nrm[i - 1], nrm[i]
+        m = G.norm(G.add(n1, n2))
+        c = G.dot(m, n2)
+        vn.append(G.mul(m, 1.0 / max(c, 0.5)))  # miter, limited
+    return cum, nrm, vn
+
+
+def _project(p, outer, cum):
+    best = None
+    n = len(outer)
+    for i in range(n):
+        a, b = outer[i], outer[(i + 1) % n]
+        ab = G.sub(b, a)
+        l2 = G.dot(ab, ab)
+        if l2 < 1e-24:
+            continue
+        u = max(0.0, min(1.0, G.dot(G.sub(p, a), ab) / l2))
+        q = G.add(a, G.mul(ab, u))
+        d = G.dist(p, q)
+        if best is None or d < best[0]:
+            best = (d, cum[i] + u * math.sqrt(l2), q, i)
+    return best
+
+
+def _segs_cross(a, b, c, d):
+    d1 = G.cross(G.sub(b, a), G.sub(c, a))
+    d2 = G.cross(G.sub(b, a), G.sub(d, a))
+    d3 = G.cross(G.sub(d, c), G.sub(a, c))
+    d4 = G.cross(G.sub(d, c), G.sub(b, c))
+    return d1 * d2 < 0 and d3 * d4 < 0
+
+
+def _simple(poly):
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            if _segs_cross(a, b, poly[j], poly[(j + 1) % n]):
+                return False
+    return True
+
+
+def extend_to_outline(cells, outer, reach, ext):
+    """Grow the cells on the edge of a triangulation out past the outline.
+
+    A triangulation only covers the hull of its points: next to holes close
+    to the edge, and along rounded corners, a strip between the outer
+    triangle edges and the plate outline is left uncovered and would stay
+    solid. Every free edge (used by one cell only) that lies near the outline
+    is replaced by the outline path between its end points, pushed ``ext``
+    outwards, so the pockets end exactly on the edge frame."""
+    count = {}
+
+    def key(a, b):
+        return (round(a[0], 7), round(a[1], 7)), (round(b[0], 7), round(b[1], 7))
+    for c in cells:
+        for i in range(len(c)):
+            k = key(c[i], c[(i + 1) % len(c)])
+            k = min(k, k[::-1])
+            count[k] = count.get(k, 0) + 1
+    cum, nrm, vn = _outline_data(outer)
+    total = cum[-1]
+    n = len(outer)
+    proj_cache = {}
+
+    def proj(p):
+        k = (round(p[0], 7), round(p[1], 7))
+        if k not in proj_cache:
+            proj_cache[k] = _project(p, outer, cum)
+        return proj_cache[k]
+
+    out = []
+    for c in cells:
+        poly = []
+        m = len(c)
+        for i in range(m):
+            a, b = c[i], c[(i + 1) % m]
+            poly.append(a)
+            k = key(a, b)
+            if count.get(min(k, k[::-1]), 0) != 1:
+                continue
+            pa, pb = proj(a), proj(b)
+            if pa is None or pb is None or pa[0] > reach or pb[0] > reach:
+                continue
+            span = (pb[1] - pa[1]) % total
+            if span > 2.5 * G.dist(a, b) + pa[0] + pb[0] + 4 * ext:
+                continue  # projections do not follow this edge
+            path = [G.add(pa[2], G.mul(nrm[pa[3]], ext))]
+            ia, ib = pa[3], pb[3]
+            if not (ia == ib and pb[1] >= pa[1]):
+                j = (ia + 1) % n
+                guard = 0
+                while guard <= n:
+                    path.append(G.add(outer[j], G.mul(vn[j], ext)))
+                    if j == ib:
+                        break
+                    j = (j + 1) % n
+                    guard += 1
+            path.append(G.add(pb[2], G.mul(nrm[pb[3]], ext)))
+            poly.extend(path)
+        poly = G.dedupe(poly, 1e-7)
+        if len(poly) != m and len(poly) >= 3 and G.signed_area(poly) > 0 and _simple(poly):
+            out.append(poly)
+        else:
+            out.append(c)
+    return out
