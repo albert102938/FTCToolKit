@@ -98,8 +98,18 @@ def voronoi_cells(seeds, box, spacing):
         done = False
         tried = set()
         while not done:
-            cand = [j for j in grid.near(s, radius) if j != si and j not in tried]
-            cand.sort(key=lambda j: (seeds[j][0] - s[0]) ** 2 + (seeds[j][1] - s[1]) ** 2)
+            # only seeds inside the search circle: the grid returns a square,
+            # and a corner seed would end the sorted scan before a nearer seed
+            # just outside the circle was seen
+            r2 = radius * radius
+            cand = []
+            for j in grid.near(s, radius):
+                if j == si or j in tried:
+                    continue
+                d2 = (seeds[j][0] - s[0]) ** 2 + (seeds[j][1] - s[1]) ** 2
+                if d2 <= r2:
+                    cand.append((d2, j))
+            cand = [j for _, j in sorted(cand)]
             for j in cand:
                 tried.add(j)
                 q = seeds[j]

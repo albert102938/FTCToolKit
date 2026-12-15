@@ -1,9 +1,10 @@
-"""Exercise fusion_bridge against a tiny fake ``adsk`` API.
+"""Exercise fusion_bridge against a small fake ``adsk`` API.
 
-Checks the parts that cannot be tested without Fusion as far as possible:
-edge projection -> loop chaining -> engine -> sketch drawing, and that every
-pocket is drawn as a closed chain of *shared* sketch points (so Fusion sees a
-closed profile), including Fusion's habit of flipping clockwise arcs.
+Covers what can be checked without Fusion: reading the plate straight from a
+B-Rep face lying in a rotated, offset plane; mapping the result into a sketch
+whose axes differ from the face's; drawing every pocket as a closed chain of
+shared sketch points (including Fusion flipping clockwise arcs); and that the
+drawn geometry lands exactly where the engine put it in 3D.
 """
 
 import math
@@ -18,13 +19,53 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
 
 # ---------------------------------------------------------------- fake adsk
-class Point3D(object):
-    def __init__(self, x, y, z=0.0):
-        self.x, self.y, self.z = x, y, z
+class Vec(object):
+    def __init__(self, x, y, z):
+        self.x, self.y, self.z = float(x), float(y), float(z)
 
-    @staticmethod
-    def create(x, y, z=0.0):
-        return Point3D(x, y, z)
+    @classmethod
+    def create(cls, x=0.0, y=0.0, z=0.0):
+        return cls(x, y, z)
+
+    def copy(self):
+        return type(self)(self.x, self.y, self.z)
+
+    def normalize(self):
+        l = math.sqrt(self.x ** 2 + self.y ** 2 + self.z ** 2)
+        self.x, self.y, self.z = self.x / l, self.y / l, self.z / l
+        return True
+
+    def dotProduct(self, o):
+        return self.x * o.x + self.y * o.y + self.z * o.z
+
+    def crossProduct(self, o):
+        return Vec(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
+
+    def distanceTo(self, o):
+        return math.sqrt((self.x - o.x) ** 2 + (self.y - o.y) ** 2 + (self.z - o.z) ** 2)
+
+
+class Point3D(Vec):
+    pass
+
+
+class Matrix(object):
+    def __init__(self, o, x, y, z):
+        self.cs = (o, x, y, z)
+
+    def getAsCoordinateSystem(self):
+        return self.cs
+
+    def apply(self, l):  # local (x, y, z) tuple -> parent Point3D
+        o, x, y, z = self.cs
+        return Point3D(o.x + x.x * l[0] + y.x * l[1] + z.x * l[2],
+                       o.y + x.y * l[0] + y.y * l[1] + z.y * l[2],
+                       o.z + x.z * l[0] + y.z * l[1] + z.z * l[2])
+
+    def inverse_apply(self, p):  # parent Point3D -> local Point3D
+        o, x, y, z = self.cs
+        d = Vec(p.x - o.x, p.y - o.y, p.z - o.z)
+        return Point3D(d.dotProduct(x), d.dotProduct(y), d.dotProduct(z))
 
 
 class ObjectCollection(list):
@@ -43,56 +84,83 @@ class ObjectCollection(list):
         return self[i]
 
 
-class SketchPoint(object):
-    def __init__(self, p):
-        self.geometry = p
+class Curve3DTypes(object):
+    Line3DCurveType, Arc3DCurveType, Circle3DCurveType, NurbsCurve3DCurveType = range(4)
 
 
-class Evaluator(object):
-    def __init__(self, pts):
-        self.pts = pts
+class Geo(object):
+    """Edge geometry in component space."""
+
+    def __init__(self, kind, pts3, center=None, radius=None):
+        self.curveType = {'line': 0, 'arc': 1, 'circle': 2}.get(kind, 3)
+        self.startPoint, self.endPoint = pts3[0], pts3[-1]
+        self.center, self.radius = center, radius
+        self.pts3 = pts3
+        self.evaluator = self
 
     def getParameterExtents(self):
         return True, 0.0, 1.0
 
     def getStrokes(self, a, b, tol):
-        return True, [Point3D(x, y) for x, y in self.pts]
+        return True, list(self.pts3)
 
 
-class Geometry(object):
-    def __init__(self, pts):
-        self.evaluator = Evaluator(pts)
+class Vertex(object):
+    def __init__(self, p):
+        self.geometry = p
+
+
+class Edge(object):
+    def __init__(self, geo):
+        self.geometry = geo
+        self.evaluator = geo
+        self.startVertex = Vertex(geo.startPoint)
+
+
+class CoEdge(object):
+    def __init__(self, edge):
+        self.edge = edge
+
+
+class Loop(object):
+    def __init__(self, edges, outer):
+        self.coEdges = [CoEdge(e) for e in edges]
+        self.isOuter = outer
+
+
+class Plane(object):
+    def __init__(self, origin, normal, u):
+        self.origin, self.normal, self.uDirection = origin, normal, u
+        self.surfaceType = 0
+
+
+class SketchPoint(object):
+    def __init__(self, p):
+        self.geometry = p
+
+    def deleteMe(self):
+        pass
 
 
 class Curve(object):
-    isConstruction = False
-    deleted = False
-
     def deleteMe(self):
-        self.deleted = True
+        self.sk.curves.remove(self)
 
 
 class Line(Curve):
-    def __init__(self, a, b):
-        self.startSketchPoint, self.endSketchPoint = a, b
+    def __init__(self, sk, a, b):
+        self.sk, self.startSketchPoint, self.endSketchPoint = sk, a, b
 
 
 class Arc(Curve):
-    def __init__(self, s, c, e, r, pts):
-        self.startSketchPoint, self.centerSketchPoint, self.endSketchPoint = s, c, e
-        self.radius = r
-        self.geometry = Geometry(pts)
+    def __init__(self, sk, s, m, e, c, r):
+        self.sk, self.startSketchPoint, self.endSketchPoint = sk, s, e
+        self.mid, self.centerSketchPoint, self.radius = m, c, r
 
 
 class CircleC(Curve):
-    def __init__(self, c, r, pts):
-        self.centerSketchPoint = c
-        self.radius = r
-        self.geometry = Geometry(pts)
-
-
-def _caster(cls):
-    return staticmethod(lambda o: o if isinstance(o, cls) else None)
+    def __init__(self, sk, c, r):
+        self.sk, self.centerSketchPoint, self.radius = sk, c, r
 
 
 def _sp(p):
@@ -104,7 +172,7 @@ class Lines(object):
         self.sk = sk
 
     def addByTwoPoints(self, a, b):
-        ln = Line(_sp(a), _sp(b))
+        ln = Line(self.sk, _sp(a), _sp(b))
         self.sk.curves.append(ln)
         return ln
 
@@ -115,17 +183,16 @@ class Arcs(object):
 
     def addByThreePoints(self, a, m, b):
         A, B = _sp(a), _sp(b)
-        pa, pm, pb = A.geometry, m, B.geometry
-        # circumcentre
-        ax, ay, bx, by, cx, cy = pa.x, pa.y, pm.x, pm.y, pb.x, pb.y
+        pa, pb = A.geometry, B.geometry
+        ax, ay, bx, by, cx, cy = pa.x, pa.y, m.x, m.y, pb.x, pb.y
         d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+        if abs(d) < 1e-14:
+            raise RuntimeError('collinear arc')
         ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
         uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
-        r = math.hypot(ax - ux, ay - uy)
         ccw = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0
-        # Fusion arcs always run counter-clockwise from start to end
-        s, e = (A, B) if ccw else (B, A)
-        arc = Arc(s, SketchPoint(Point3D(ux, uy)), e, r, [])
+        s, e = (A, B) if ccw else (B, A)  # Fusion arcs run counter-clockwise
+        arc = Arc(self.sk, s, m, e, SketchPoint(Point3D(ux, uy, 0)), math.hypot(ax - ux, ay - uy))
         self.sk.curves.append(arc)
         return arc
 
@@ -135,7 +202,7 @@ class Circles(object):
         self.sk = sk
 
     def addByCenterRadius(self, c, r):
-        ci = CircleC(SketchPoint(c), r, [])
+        ci = CircleC(self.sk, SketchPoint(c), r)
         self.sk.curves.append(ci)
         return ci
 
@@ -143,9 +210,7 @@ class Circles(object):
 class SketchCurves(object):
     def __init__(self, sk):
         self.sk = sk
-        self.sketchLines = Lines(sk)
-        self.sketchArcs = Arcs(sk)
-        self.sketchCircles = Circles(sk)
+        self.sketchLines, self.sketchArcs, self.sketchCircles = Lines(sk), Arcs(sk), Circles(sk)
 
     @property
     def count(self):
@@ -155,47 +220,77 @@ class SketchCurves(object):
         return self.sk.curves[i]
 
 
-class Face(object):
-    def __init__(self, outer, holes):
-        self.loops = [outer] + holes
-
-
 class Sketch(object):
-    def __init__(self):
+    def __init__(self, transform):
         self.curves = []
         self.sketchCurves = SketchCurves(self)
         self.isComputeDeferred = False
+        self.transform = transform
+        self.profiles = []
+        self.name = ''
 
-    def project(self, ent):
+    def project(self, vertex):
         out = ObjectCollection()
-        for loop in ent.loops:
-            for pc in loop:
-                if pc.kind == 'line':
-                    c = Line(SketchPoint(Point3D(*pc.pts[0])), SketchPoint(Point3D(*pc.pts[-1])))
-                elif pc.kind == 'circle':
-                    c = CircleC(SketchPoint(Point3D(*pc.center)), pc.radius, pc.pts)
-                else:
-                    # report arcs the Fusion way: counter-clockwise
-                    pts = pc.pts
-                    v1 = (pts[0][0] - pc.center[0], pts[0][1] - pc.center[1])
-                    v2 = (pts[1][0] - pc.center[0], pts[1][1] - pc.center[1])
-                    if v1[0] * v2[1] - v1[1] * v2[0] < 0:
-                        pts = list(reversed(pts))
-                    c = Arc(SketchPoint(Point3D(*pts[0])), SketchPoint(Point3D(*pc.center)),
-                            SketchPoint(Point3D(*pts[-1])), pc.radius, pts)
-                self.curves.append(c)
-                out.add(c)
+        out.add(SketchPoint(self.transform.inverse_apply(vertex.geometry)))
         return out
+
+    def modelToSketchSpace(self, p):
+        return self.transform.inverse_apply(p)
+
+
+class Sketches(object):
+    def __init__(self, transform):
+        self.transform = transform
+        self.made = []
+
+    def add(self, face):
+        sk = Sketch(self.transform)
+        self.made.append(sk)
+        return sk
+
+
+class Face(object):
+    def __init__(self, plane_m, outer, holes, sketch_m):
+        o, x, y, z = plane_m.cs
+        self.geometry = Plane(o, z, x)
+        self.pointOnFace = o
+        self.evaluator = self
+        self.m = plane_m
+
+        def edges(loop):
+            out = []
+            for pc in loop:
+                pts3 = [plane_m.apply((p[0], p[1], 0.0)) for p in pc.pts]
+                c = plane_m.apply((pc.center[0], pc.center[1], 0.0)) if pc.center else None
+                out.append(Edge(Geo(pc.kind, pts3, c, pc.radius)))
+            return out
+
+        self.loops = [Loop(edges(outer), True)] + [Loop(edges(h), False) for h in holes]
+        comp = types.SimpleNamespace(sketches=Sketches(sketch_m))
+        self.body = types.SimpleNamespace(parentComponent=comp)
+        self.nativeObject = None
+        self.assemblyContext = None
+
+    def getNormalAtPoint(self, p):
+        return True, self.m.cs[3].copy()
+
+
+def _caster(cls):
+    return staticmethod(lambda o: o if isinstance(o, cls) else None)
 
 
 adsk = types.ModuleType('adsk')
 core = types.ModuleType('adsk.core')
 fusion = types.ModuleType('adsk.fusion')
-core.Point3D = Point3D
-core.ObjectCollection = ObjectCollection
-for name, cls in (('SketchLine', Line), ('SketchArc', Arc), ('SketchCircle', CircleC),
-                  ('SketchCurve', Curve), ('Profile', type('P', (), {})),
-                  ('BRepFace', Face), ('BRepBody', type('B', (), {}))):
+core.Point3D, core.Vector3D, core.ObjectCollection = Point3D, Vec, ObjectCollection
+core.Curve3DTypes = Curve3DTypes
+core.Plane = type('Plane', (), {'cast': _caster(Plane)})
+for nm in ('Line3D', 'Arc3D', 'Circle3D'):
+    setattr(core, nm, type(nm, (), {'cast': _caster(Geo)}))
+core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType=0)
+for name, cls in (('SketchCurve', Curve), ('SketchPoint', SketchPoint),
+                  ('Profile', type('P', (), {})), ('BRepFace', Face),
+                  ('BRepBody', type('B', (), {}))):
     setattr(fusion, name, type(name, (), {'cast': _caster(cls)}))
 adsk.core, adsk.fusion = core, fusion
 sys.modules.update({'adsk': adsk, 'adsk.core': core, 'adsk.fusion': fusion})
@@ -205,39 +300,67 @@ from AutoPocket.pocketing import engine  # noqa: E402
 from sample_plates import PLATES  # noqa: E402
 
 
+def _frame(origin, angle, tilt):
+    """A rotated, tilted orthonormal frame."""
+    ca, sa, ct, st = math.cos(angle), math.sin(angle), math.cos(tilt), math.sin(tilt)
+    x = Vec(ca, sa, 0)
+    y = Vec(-sa * ct, ca * ct, st)
+    z = x.crossProduct(y)
+    return Matrix(Point3D(*origin), x, y, z)
+
+
 def test_roundtrip():
+    plate_m = _frame((3.0, -2.0, 5.0), 0.5, 0.3)
+    # the sketch lies in the face plane but has its own origin and axes
+    o, x, y, z = plate_m.cs
+    ca, sa = math.cos(1.1), math.sin(1.1)
+    sx = Vec(x.x * ca + y.x * sa, x.y * ca + y.y * sa, x.z * ca + y.z * sa)
+    sy = z.crossProduct(sx)
+    sketch_m = Matrix(plate_m.apply((4.0, -7.0, 0.0)), sx, sy, z)
+
     for name, fn in PLATES.items():
         outer, holes = fn()
+        face = Face(plate_m, outer, holes, sketch_m)
         for style in ('triangles', 'voronoi', 'hexagons', 'truss'):
-            sk = Sketch()
-            o2, h2, ko = bridge.read_plate(sk, Face(outer, holes), [])
-            assert len(h2) == len(holes), name
-            assert all(c.isConstruction for c in sk.curves)
-            s = engine.Settings(style=style, size=2.0, rib=0.3, border=0.4, boss=0.3,
-                                corner_radius=0.16, min_pocket=0.45)
-            res = engine.generate(o2, h2, s, ko)
-            assert res.pockets
-            before = len(sk.curves)
-            bridge.draw_pockets(sk, res.pockets)
-            drawn = sk.curves[before:]
-            # walk the drawn entities loop by loop and check connectivity
+            s = engine.Settings(style=style, size=2.2, rib=0.3, border=0.4, boss=0.3,
+                                corner_radius=0.16, min_pocket=0.5)
+            job = bridge.Job(face, [], s)
+            assert len(job.res.pockets) > 5, (name, style)
+            sketch, feats, failed = bridge.run(job, 'through', 0.0, 'test')
+            assert failed == 0, (name, style, failed)
+            drawn = sketch.curves
+            # 1) connectivity, loop by loop
             k = 0
-            for loop in res.pockets:
+            for loop in job.res.pockets:
+                loop = bridge._sanitize(loop)
+                if len(loop) == 1 and loop[0].kind == 'circle':
+                    k += 1
+                    continue
                 ents = drawn[k:k + len(loop)]
                 k += len(loop)
-                if len(loop) == 1 and loop[0].kind == 'circle':
-                    continue
                 ends = []
                 for ent, pr in zip(ents, loop):
                     s_sp, e_sp = ent.startSketchPoint, ent.endSketchPoint
                     if isinstance(ent, Arc):
-                        ga = s_sp.geometry
-                        if (ga.x - pr.a[0]) ** 2 + (ga.y - pr.a[1]) ** 2 > 1e-12:
+                        q = sketch_m.inverse_apply(plate_m.apply((pr.a[0], pr.a[1], 0.0)))
+                        if s_sp.geometry.distanceTo(q) > e_sp.geometry.distanceTo(q):
                             s_sp, e_sp = e_sp, s_sp
                     ends.append((s_sp, e_sp))
                 for i in range(len(ends)):
                     assert ends[i][0] is ends[i - 1][1], 'pocket loop not connected'
             assert k == len(drawn)
+            # 2) placement: every drawn point, taken back to 3D, lies on the
+            #    face plane, inside the plate outline
+            outer_pts = engine.loop_points(outer)
+            from AutoPocket.pocketing import geom as G
+            for ent in drawn[:50]:
+                sp = getattr(ent, 'startSketchPoint', None) or ent.centerSketchPoint
+                g = sp.geometry
+                assert abs(g.z) < 1e-9
+                w = sketch_m.apply((g.x, g.y, 0.0))
+                loc = plate_m.inverse_apply(w)
+                assert abs(loc.z) < 1e-9
+                assert G.point_in_poly((loc.x, loc.y), outer_pts)
 
 
 if __name__ == '__main__':

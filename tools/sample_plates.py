@@ -84,8 +84,24 @@ def round_plate():
     return outer, holes
 
 
+def side_plate():
+    """Large FTC side plate with a notch, a 14 mm bearing and many bolt holes
+    (roughly the plate from the user's screenshot, ~35 x 21 cm)."""
+    outer = polygon([(0, 2.0), (33, 0), (33, 13.0), (21, 21.0), (9.5, 21.0),
+                     (9.5, 15.2), (7.5, 14.2), (6.0, 15.8), (0, 15.0)])
+    holes = [circle((2.6, 11.6), 0.7)]
+    for x, y in ((0.6, 14.4), (0.6, 2.6), (9.0, 14.6), (10.2, 20.4), (20.5, 20.4),
+                 (32.4, 12.3), (32.4, 0.9), (2.6, 3.2), (16.2, 19.0), (11.0, 13.5),
+                 (17.5, 10.0), (24.6, 9.8), (26.5, 17.5), (29.8, 3.2), (31.3, 2.6),
+                 (31.3, 3.8), (5.8, 4.2), (16.0, 1.8), (24.0, 1.4), (13.4, 6.2),
+                 (20.0, 6.8), (8.7, 11.2), (19.2, 17.3), (7.3, 2.1), (12.3, 1.9)):
+        holes.append(circle((x, y), 0.2))
+    return outer, holes
+
+
 PLATES = {
     'gearbox': gearbox_plate,
     'rail': chassis_rail,
     'round': round_plate,
+    'side': side_plate,
 }

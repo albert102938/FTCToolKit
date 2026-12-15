@@ -22,8 +22,10 @@ any outline, and keeps the holes that are already in it.
 ## Design rules it enforces
 
 * **Ribs:** neighbouring pockets are always separated by exactly the *Rib width*.
-* **Border:** a solid rim of *Border width* runs along the whole outside edge,
-  including curved edges.
+* **Edge frame:** a solid frame of *Edge frame width* runs parallel to the
+  whole plate outline, including curved edges and notches, and is the same
+  width everywhere. Its width is set separately from the rib width, so you
+  can make the frame wider than the ribs.
 * **Material around holes:** every hole (round, slot or any shape) keeps a ring
   of *Material around holes*.
 * **Holes stay connected:** if a hole would end up floating inside a pocket,
@@ -74,9 +76,11 @@ The **Auto Pocket** button then appears in **Solid → Modify**.
 1. Click **Solid → Modify → Auto Pocket**.
 2. Select the **flat face** of the plate. You can also click the plate body; the
    add-in then uses its largest flat face.
-3. Pick a **Pattern** and adjust the sizes. With *Live preview* on, the cut
-   updates as you change values. The box at the bottom shows how many pockets
-   were made and roughly how much of the face was removed.
+3. Pick a **Pattern** and adjust the sizes. With *Live preview* on, the pocket
+   outlines are drawn in orange on the plate as you change values. The preview
+   only draws lines on screen and adds nothing to the design, so it stays fast
+   even in a large assembly. The box at the bottom shows how many pockets were
+   made and roughly how much of the face was removed.
 4. *(Optional)* Expand **Keep-out regions** and select sketch profiles or closed
    sketch curves that must stay solid, for example where a motor or standoff
    sits or where wires pass.
@@ -96,7 +100,7 @@ Your last settings are remembered.
 |---|---|---|
 | Pocket size | 20–30 mm | 15–25 mm |
 | Rib width | 3–4 mm | 2.5–3 mm |
-| Border width | 4–5 mm | 3–4 mm |
+| Edge frame width | 4–5 mm | 3–4 mm |
 | Material around holes | 3 mm (≥ hole radius on bolt holes) | 2.5–3 mm |
 | Corner radius | 1.6 mm (1/8" end mill) | 1 mm |
 | Min pocket width | 5 mm | 4 mm |
@@ -106,9 +110,8 @@ Your last settings are remembered.
 All the geometry is pure Python in [`AutoPocket/pocketing`](AutoPocket/pocketing).
 It doesn't use Fusion, so it can be tested and previewed anywhere.
 
-1. The edges of the face are projected into a new sketch on that face and
-   chained into loops. The largest loop is the outline, and the loops inside it
-   are holes.
+1. The edges of the face are read directly from the solid (no sketch yet) and
+   chained into loops: the outer loop is the outline, and the others are holes.
 2. Keep-out shapes are built: a band along the outline, a ring around each hole,
    and your keep-out regions. Arcs stay as true arcs.
 3. The pattern generator lays out cells: lattice tilings warped so a rib
@@ -122,7 +125,10 @@ It doesn't use Fusion, so it can be tested and previewed anywhere.
 5. The result is rebuilt into lines and arcs, and every corner is filleted
    tangentially. Unreachable slivers are closed off with a single tool-radius
    arc.
-6. The pockets are drawn as closed sketch loops that share their end points,
+6. Only when you press **Pocket** is a sketch created. The pockets are drawn as
+   closed sketch loops that share their end points. A pocket Fusion refuses to
+   draw is skipped (you are told how many), not fatal, and if Fusion refuses
+   one cut for all pockets, they are cut in smaller batches. The pockets are
    then extrude-cut into the selected body only.
 
 ## Development

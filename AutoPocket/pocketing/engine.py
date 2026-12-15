@@ -361,8 +361,32 @@ def _merge_polys(a, b):
             p0, p1, p2 = merged[k - 1], merged[k], merged[(k + 1) % m]
             if abs(G.cross(G.sub(p1, p0), G.sub(p2, p1))) > 1e-12:
                 out.append(p1)
-        return out if len(out) >= 3 else None
+        if len(out) < 3 or not _is_simple(out):
+            return None
+        # the union of two touching cells has exactly their combined area
+        if abs(G.signed_area(out) - G.signed_area(a) - G.signed_area(b)) > \
+                1e-7 * (abs(G.signed_area(a)) + abs(G.signed_area(b))) + 1e-12:
+            return None
+        return out
     return None
+
+
+def _is_simple(poly):
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            c, d = poly[j], poly[(j + 1) % n]
+            d1 = G.cross(G.sub(b, a), G.sub(c, a))
+            d2 = G.cross(G.sub(b, a), G.sub(d, a))
+            d3 = G.cross(G.sub(d, c), G.sub(a, c))
+            d4 = G.cross(G.sub(d, c), G.sub(b, c))
+            if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and \
+                    abs(d1) > 1e-14 and abs(d2) > 1e-14 and abs(d3) > 1e-14 and abs(d4) > 1e-14:
+                return False
+    return True
 
 
 def _shared_edges(entries):
@@ -510,7 +534,7 @@ def _usable(ctx, e):
 
 def _merge_pass(ctx, entries):
     s = ctx.s
-    min_gain = max(s.min_pocket ** 2 * 0.25, s.rib * s.size * 0.2)
+    min_gain = s.rib * s.min_pocket * 0.5
     for _pass in range(4):
         nb = _shared_edges(entries)
         weak = []
@@ -518,7 +542,7 @@ def _merge_pass(ctx, entries):
             if e is None:
                 continue
             ua = _usable(ctx, e)
-            if ua <= s.min_pocket ** 2 * 0.5:
+            if ua <= s.rib * s.min_pocket * 0.5:
                 continue
             ratio = e['area'] / ua
             if ratio < 0.5:
@@ -582,7 +606,7 @@ def _cell_pockets(ctx, poly, convex, dropped=None):
         why = None
         if abs(G.signed_area(lpoly)) < (s.min_pocket ** 2) * 0.25:
             why = 'area'
-        elif 2.0 * G.inscribed_radius(lpoly) < s.min_pocket:
+        elif not _wide_enough(lpoly, s.min_pocket):
             why = 'width'
         if why is None:
             prims = loop_to_prims(loop, tol * 2)
@@ -598,6 +622,17 @@ def _cell_pockets(ctx, poly, convex, dropped=None):
             continue
         out.append((fl, fpoly, abs(G.signed_area(fpoly))))
     return out
+
+
+def _wide_enough(poly, width):
+    # 2 * area / perimeter is a lower bound of the inscribed diameter of a
+    # convex shape and a good guide otherwise: skip the costly search when
+    # the answer is obvious
+    area = abs(G.signed_area(poly))
+    per = sum(G.dist(poly[i - 1], poly[i]) for i in range(len(poly)))
+    if per > 0 and 2.0 * area / per >= width:
+        return True
+    return 2.0 * G.inscribed_radius(poly) >= width
 
 
 def _inside(test_pts, poly, tol):

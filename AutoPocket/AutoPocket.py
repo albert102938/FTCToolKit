@@ -40,8 +40,9 @@ LENGTH_INPUTS = [
      'Approximate size of one pocket (cell spacing). Smaller = more, smaller pockets.'),
     ('rib', 'Rib width', 0.3,
      'Width of the ribs left between neighbouring pockets.'),
-    ('border', 'Border width', 0.4,
-     'Solid material kept along the outside edge of the plate.'),
+    ('border', 'Edge frame width', 0.4,
+     'Width of the solid frame that runs parallel to the plate outline, the '
+     'same everywhere. Set it independently of the rib width (e.g. wider).'),
     ('boss', 'Material around holes', 0.3,
      'Ring of material kept around every hole and keep-out region.'),
     ('corner_radius', 'Corner radius', 0.16,
@@ -260,19 +261,36 @@ def execute(inputs, final):
     settings = to_settings(d)
     label = dict(patterns.STYLES)[d['style']].split(' (')[0]
     name = 'Auto Pocket - %s' % label
-    res, sketch, feature = bridge.run(face, kos, settings, d['operation'], d['depth'], name)
+    design = adsk.fusion.Design.cast(_app.activeProduct)
+    job = bridge.Job(face, kos, settings)
+    res = job.res
     info = inputs.itemById('info')
     if info:
         info.formattedText = bridge.describe(res)
-    if final:
-        save_settings(d)
-        design = adsk.fusion.Design.cast(_app.activeProduct)
-        bridge.group_timeline(design, sketch, feature, name)
-        if res.warnings:
-            _ui.messageBox('\n'.join(res.warnings), CMD_NAME)
-        elif not res.pockets:
-            _ui.messageBox('No pockets fit on this plate with the current settings.\n'
-                           'Try a smaller pocket size, rib width, border or hole margin.', CMD_NAME)
+    if not final:
+        bridge.show_preview(design, job)
+        return res
+
+    bridge.clear_preview()
+    save_settings(d)
+    if res.warnings:
+        _ui.messageBox('\n'.join(res.warnings), CMD_NAME)
+        return res
+    if not res.pockets:
+        _ui.messageBox('No pockets fit on this plate with the current settings.\n'
+                       'Try a smaller pocket size, rib width, border or hole margin.', CMD_NAME)
+        return res
+    sketch, features, failed = bridge.run(job, d['operation'], d['depth'], name)
+    bridge.group_timeline(design, sketch, features, name)
+    problems = []
+    if failed:
+        problems.append('%d of %d pockets could not be drawn and were skipped.'
+                        % (failed, len(res.pockets)))
+    if d['operation'] != 'sketch' and not features:
+        problems.append('The sketch was created but Fusion refused the cut. You can '
+                        'select the pocket profiles in the sketch and Extrude > Cut them.')
+    if problems:
+        _ui.messageBox('\n\n'.join(problems), CMD_NAME)
     return res
 
 
@@ -319,6 +337,7 @@ class PreviewHandler(adsk.core.CommandEventHandler):
                 return
             execute(inputs, False)
         except Exception as e:
+            bridge.clear_preview()
             info = inputs.itemById('info')
             if info:
                 info.formattedText = '<b>Preview failed:</b> %s' % e
@@ -366,7 +385,7 @@ class ValidateHandler(adsk.core.ValidateInputsEventHandler):
 
 class DestroyHandler(adsk.core.CommandEventHandler):
     def notify(self, args):
-        pass
+        bridge.clear_preview()
 
 
 # ---------------------------------------------------------------------------
