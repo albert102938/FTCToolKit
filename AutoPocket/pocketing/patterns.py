@@ -574,10 +574,10 @@ def _merge_narrow(cells, outer, min_ang, near=0.0, min_r=0.0):
       the thin pocket between them fill the wedge with solid;
     * a triangle between two ribs is too thin for any pocket (inradius below
       ``min_r``): one of the two ribs at its sharpest corner goes;
-    * a hole next to the edge (closer than ``near``) has a rib that runs
-      along the edge frame (still within ``near`` of the outline one and two
-      ``near`` along it), or that goes back to a nearby point of that same
-      edge: the pocket between rib and frame would be a sliver.
+    * a rib runs along the edge frame, closer than ``near`` over a stretch
+      of at least two ``near``, or goes from a hole next to the edge back to
+      a nearby point of that same edge: between rib and frame there would
+      be only a sliver of pocket, or a band of solid.
 
     A node keeps at least two ribs, a node next to the edge at least one
     (the frame holds it too); outline points may lose all. The rib whose far
@@ -606,16 +606,31 @@ def _merge_narrow(cells, outer, min_ang, near=0.0, min_r=0.0):
         return 2
 
     def along_frame(pv, pq):
-        if near <= 0 or dist_out(pv) >= near or dist_out(pv) < 1e-5:
+        """The rib runs next to the edge frame, too close for a pocket
+        between them, over a long stretch (or goes from a hole by the edge
+        back to that same edge)."""
+        if near <= 0:
             return False
         L = G.dist(pv, pq)
-        if dist_out(pq) < 1e-5 and L < 2.0 * near:
+        if L < 1e-9:
+            return False
+        dv, dq = dist_out(pv), dist_out(pq)
+        if 1e-5 < dv < near and dq < 1e-5 and L < 2.0 * near:
             return True   # back to the edge right next to the hole
         u = G.mul(G.sub(pq, pv), 1.0 / L)
-        probes = [G.add(pv, G.mul(u, near * f)) for f in (1.0, 2.0) if near * f < L - near * 0.25]
-        if not probes:
-            return False
-        return all(dist_out(q) < near for q in probes)
+        step = near * 0.25
+        run = best = 0.0
+        t = 0.0
+        while t <= L:
+            if dist_out(G.add(pv, G.mul(u, t))) < near:
+                run += step
+                best = max(best, run)
+            else:
+                run = 0.0
+            t += step
+        # a rib heading straight for the frame is only close to it over
+        # about ``near``; one running along it much longer
+        return best >= 2.0 * near
 
     cells = [list(c) for c in cells]
     for _it in range(4 * len(cells) + 10):

@@ -51,11 +51,12 @@ any outline, and keeps the holes that are already in it.
   material. Both ends of a removed rib keep at least two ribs (a hole next
   to the edge at least one, as the frame holds it too). Also left out:
   one of two ribs leaving a node with no room for a pocket between them
-  (the triangle between them is too thin for *Min pocket width*), and a
-  rib from a hole next to the edge that runs along the edge frame or goes
-  back to that same edge, which would leave only a sliver of pocket next to
-  the frame. Rounded outline corners are handled: a rib only counts as
-  running along the frame if it really stays close to it.
+  (the triangle between them is too thin for *Min pocket width*), and any
+  rib that runs along the edge frame too close for a pocket between them
+  over a long stretch (or goes from a hole next to the edge back to that
+  same edge): it would leave only a sliver of pocket, or a band of solid,
+  next to the frame. Rounded outline corners are handled: a rib only counts
+  as running along the frame if it really stays close to it.
 * **Symmetry:** Truss looks for a mirror line that maps holes onto holes of
   the same size (within 0.5 mm). Around the mirrored holes the layout is
   mirrored too, so mirrored holes get mirrored ribs. Turn it off with
