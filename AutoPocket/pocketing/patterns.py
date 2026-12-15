@@ -324,8 +324,153 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
         kept = _merge_narrow(kept, outer_pts, math.radians(min_angle), near * 1.2, min_r)
     if sym:
         kept = sym.prune(kept)
-    return [('poly', c) for c in extend_to_outline(kept, outer_pts, t, rib * 0.75)]
+    gaps, keep_ribs = [], set()
+    if near > 0:
+        gaps, keep_ribs = _gap_cells(kept, outer_pts, near * 0.5, near + min_r, near, rib * 0.75)
+    kept = extend_to_outline(kept, outer_pts, t, rib * 0.75, keep_ribs)
+    return [('poly', c) for c in kept + gaps]
 
+
+def _gap_cells(cells, outer, min_inr, min_reach, near, ext):
+    """Pockets of their own between the triangulation and the outline.
+
+    The truss only covers the hull of its nodes; extend_to_outline grows the
+    cells next to the outline over the strip left uncovered. Where that
+    space is roomy enough for a pocket of its own, e.g. in a notch with
+    holes around it, it becomes a cell, and the hull edges next to it stay
+    ribs from hole to hole, as a designer would draw it.
+
+    The hull boundary is split at its nodes closer than ``near`` to the
+    outline; a stretch between two of them whose nodes in between all lie
+    ``min_reach`` or more from the outline closes, with the outline between
+    its ends, a gap. It is kept when its inradius (2 area / perimeter) is at
+    least ``min_inr``; its outline side is pushed ``ext`` outwards like the
+    grown cells. Returns the new cells and the hull edges next to them (as
+    point keys), which extend_to_outline must leave as ribs.
+    """
+    outer = G.dedupe(list(outer), 1e-4)
+    n = len(outer)
+    ribs = set()
+    if not cells or n < 3:
+        return [], ribs
+    bb = G.bbox(outer)
+    scale = max(bb[2] - bb[0], bb[3] - bb[1])
+    count = {}
+    for c in cells:
+        for i in range(len(c)):
+            ka, kb = _pkey(c[i]), _pkey(c[(i + 1) % len(c)])
+            k2 = (ka, kb) if ka < kb else (kb, ka)
+            count[k2] = count.get(k2, 0) + 1
+    nxt = {}
+    pos = {}
+    for c in cells:
+        for i in range(len(c)):
+            a, b = c[i], c[(i + 1) % len(c)]
+            ka, kb = _pkey(a), _pkey(b)
+            if count[(ka, kb) if ka < kb else (kb, ka)] == 1:
+                # outside of a CCW cell is on the right: walking a -> b
+                # goes along the outline the same way round
+                nxt.setdefault(ka, []).append(kb)
+                pos[ka], pos[kb] = a, b
+    cum, nrm, vn = _outline_data(outer)
+    total = cum[-1]
+    pc = {}
+
+    def proj(k):
+        if k not in pc:
+            pc[k] = _project(pos[k], outer, cum)
+        return pc[k]
+
+    def anchored(k):
+        return len(nxt.get(k, ())) != 1 or proj(k)[0] < near
+
+    out = []
+    seen = set()
+    for start in list(nxt):
+        if not anchored(start) or len(nxt[start]) != 1:
+            continue
+        chain = [start]
+        k = nxt[start][0]
+        while k in nxt and not anchored(k) and k not in chain and len(chain) < 200:
+            chain.append(k)
+            k = nxt[k][0]
+        chain.append(k)
+        if len(chain) < 3 or k == start or (chain[0], k) in seen:
+            continue
+        seen.add((chain[0], k))
+        # every node in between stands well clear of the frame: a stretch
+        # that runs close along it would leave only a strip between them
+        if min(proj(q)[0] for q in chain[1:-1]) < min_reach:
+            continue
+        pa, pb = proj(chain[0]), proj(k)
+        if pa is None or pb is None:
+            continue
+        length = sum(G.dist(pos[chain[i]], pos[chain[i + 1]]) for i in range(len(chain) - 1))
+        span = (pb[1] - pa[1]) % total
+        if span > 2.5 * length + pa[0] + pb[0] + 4 * ext:
+            continue   # the projections do not follow this stretch
+        # the gap, plain (to measure) and with its outline side grown
+        plain = [pa[2]]
+        grown = [G.add(pa[2], G.mul(nrm[pa[3]], ext))]
+        ia, ib = pa[3], pb[3]
+        if not (ia == ib and pb[1] >= pa[1]):
+            j = (ia + 1) % n
+            for _g in range(n + 1):
+                plain.append(outer[j])
+                grown.append(G.add(outer[j], G.mul(vn[j], ext)))
+                if j == ib:
+                    break
+                j = (j + 1) % n
+        plain.append(pb[2])
+        grown.append(G.add(pb[2], G.mul(nrm[pb[3]], ext)))
+        back = [pos[q] for q in reversed(chain)]
+        poly = _untangle(plain + back, scale)
+        if poly is None:
+            continue
+        per = sum(G.dist(poly[i], poly[i - 1]) for i in range(len(poly)))
+        if 2 * G.signed_area(poly) / per < min_inr:
+            continue
+        poly = _untangle(grown + back, scale)
+        if poly is not None:
+            out.append(poly)
+            for i in range(len(chain) - 1):
+                ribs.add((chain[i], chain[i + 1]))
+    return out, ribs
+
+
+def _untangle(poly, scale=None, depth=0):
+    """The polygon as a simple CCW loop. Where a hull edge cuts across a
+    rounded outline corner the loop crosses itself: it is cut in two at the
+    crossing, and the larger CCW part kept."""
+    poly = G.dedupe(poly, 1e-7)
+    n = len(poly)
+    if n < 3:
+        return None
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            c, d = poly[j], poly[(j + 1) % n]
+            if not _segs_cross(a, b, c, d):
+                continue
+            if depth > 6:
+                return None
+            r = G.sub(b, a)
+            q = G.sub(d, c)
+            den = G.cross(r, q)
+            if abs(den) < 1e-15:
+                return None
+            x = G.add(a, G.mul(r, G.cross(G.sub(c, a), q) / den))
+            best = None
+            for part in (poly[:i + 1] + [x] + poly[j + 1:], [x] + poly[i + 1:j + 1]):
+                part = _untangle(part, scale, depth + 1)
+                if part is not None:
+                    ar = G.signed_area(part)
+                    if best is None or ar > best[0]:
+                        best = (ar, part)
+            return best[1] if best else None
+    return poly if G.signed_area(poly) > 0 else None
 
 def _pkey(p):
     return (round(p[0], 6), round(p[1], 6))
@@ -882,7 +1027,7 @@ def _simple(poly):
     return True
 
 
-def extend_to_outline(cells, outer, reach, ext):
+def extend_to_outline(cells, outer, reach, ext, keep=()):
     """Grow the cells on the edge of a triangulation out past the outline.
 
     A triangulation only covers the hull of its points: next to holes close
@@ -890,7 +1035,8 @@ def extend_to_outline(cells, outer, reach, ext):
     triangle edges and the plate outline is left uncovered and would stay
     solid. Every free edge (used by one cell only) that lies near the outline
     is replaced by the outline path between its end points, pushed ``ext``
-    outwards, so the pockets end exactly on the edge frame."""
+    outwards, so the pockets end exactly on the edge frame. Edges in
+    ``keep`` (pairs of point keys, see _gap_cells) are ribs and stay."""
     # near-duplicate outline points (where an arc meets a line) would give
     # zero-length edges with meaningless normals
     outer = G.dedupe(list(outer), 1e-4)
@@ -923,6 +1069,8 @@ def extend_to_outline(cells, outer, reach, ext):
             paths.append(None)
             k = key(a, b)
             if count.get(min(k, k[::-1]), 0) != 1:
+                continue
+            if keep and (_pkey(a), _pkey(b)) in keep:
                 continue
             pa, pb = proj(a), proj(b)
             if pa is None or pb is None or pa[0] > reach or pb[0] > reach:

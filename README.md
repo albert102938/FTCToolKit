@@ -57,6 +57,10 @@ any outline, and keeps the holes that are already in it.
   same edge): it would leave only a sliver of pocket, or a band of solid,
   next to the frame. Rounded outline corners are handled: a rib only counts
   as running along the frame if it really stays close to it.
+* **Pockets in notches:** where the outline turns in (a notch, a step) and
+  the holes around it stand well clear of it, the ribs run from hole to hole
+  across the notch and the space between them and the frame becomes a
+  pocket of its own, instead of being added to the pocket next to it.
 * **Symmetry:** Truss looks for a mirror line that maps holes onto holes of
   the same size (within 0.5 mm). Around the mirrored holes the layout is
   mirrored too, so mirrored holes get mirrored ribs. Turn it off with
