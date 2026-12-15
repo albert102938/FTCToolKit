@@ -64,10 +64,17 @@ any outline, and keeps the holes that are already in it.
   With wider ribs there may be no room left for it (the two ribs would run
   into each other): the truss is then worked out again without that pocket,
   and the space goes to the pocket next to it.
-* **Symmetry:** Truss looks for a mirror line that maps holes onto holes of
-  the same size (within 0.5 mm). Around the mirrored holes the layout is
-  mirrored too, so mirrored holes get mirrored ribs. Turn it off with
-  *Mirror where holes are symmetric*.
+* **Symmetry:** when the whole part is mirror symmetric (outline and holes
+  match within 0.2 mm) about one line, or two perpendicular lines like a
+  rectangle with a hole in each corner, the pattern is worked out on one
+  side and mirrored, in every style, so the pockets are symmetric too. A
+  cell the mirror line cuts through becomes one cell with its mirror image,
+  so no rib has to run along the line; the lattice is centred on the line
+  (or half a cell off it, whichever removes more material). Merging cells
+  and support ribs are mirrored as well. On parts that are not symmetric as
+  a whole, Truss still mirrors the ribs around groups of holes that are
+  (within 0.5 mm). The dialog says when a part was found symmetric. Turn it
+  off with *Symmetric pattern on symmetric parts*.
 * **Ribs meet in hole centres:** every hole at least *for holes from Ø* big
   (default 6 mm, so a 14 mm bearing qualifies) gets ribs that meet in its
   centre like spokes. Triangles and hexagons bend the grid locally so a rib

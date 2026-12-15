@@ -172,10 +172,12 @@ def build_inputs(inputs, d):
     sp.tooltip = ('Ribs that would meet at a node at a smaller angle are left out: the fillets '
                   'of the thin pocket between them would fill the node with solid material. '
                   '0 = keep every rib.')
-    b = g2.children.addBoolValueInput('symmetry', 'Mirror where holes are symmetric', True, '',
+    b = g2.children.addBoolValueInput('symmetry', 'Symmetric pattern on symmetric parts', True, '',
                                       bool(d['symmetry']))
-    b.tooltip = ('Finds a mirror line that maps the holes onto each other and gives mirrored '
-                 'holes mirrored ribs.')
+    b.tooltip = ('When the outline and the holes are mirror symmetric (about one line, or two '
+                 'like a rectangle with holes in its corners), the pattern is worked out on one '
+                 'side and mirrored, so the pockets are symmetric too. Truss also mirrors the '
+                 'ribs around holes that are symmetric on their own.')
 
     g3 = inputs.addGroupCommandInput('g_ko', 'Keep-out regions (optional)')
     g3.isExpanded = False
@@ -256,7 +258,6 @@ def update_visibility(inputs):
     inputs.itemById('randomness').isVisible = style == 'voronoi'
     inputs.itemById('angle').isVisible = style not in ('truss',)
     inputs.itemById('rib_angle').isVisible = style == 'truss'
-    inputs.itemById('symmetry').isVisible = style == 'truss'
     op = _dd_key(inputs.itemById('operation'), OPERATIONS)
     inputs.itemById('depth').isVisible = op == 'depth'
 

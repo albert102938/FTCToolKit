@@ -22,6 +22,7 @@ import time
 from . import geom as G
 from . import boolean as B
 from . import patterns as P
+from . import symmetry as SYM
 from .prims import loop_to_prims, fillet_loop, prims_polygon, clean_loop
 
 
@@ -54,7 +55,8 @@ class Settings(object):
         self.hub_min_r = 0.3      # cm  ribs meet at centres of holes this big
         self.fill = True          # merge cells so no solid blocks are left
         self.rib_angle = 35.0     # deg truss: least angle between ribs at a node
-        self.symmetry = True      # truss: mirror the layout where the holes are
+        self.symmetry = True      # mirror the pattern on symmetric parts
+        self.origin_shift = (0.0, 0.0)  # lattice shift off the mirror lines, in cells
         self.tol = 0.0005         # cm  arc polygonisation tolerance
         for k, v in kw.items():
             if not hasattr(self, k):
@@ -76,6 +78,7 @@ class Result(object):
         self.seconds = 0.0
         self.warnings = []
         self.notes = []        # information only (e.g. a changed setting)
+        self.axes = []         # mirror lines of a symmetric part
         self.reasons = {}
 
     @property
@@ -434,6 +437,19 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
     one that removes clearly more material wins; a note says so."""
     t0 = time.time()
     res = _generate(outer, holes, s, keepouts, max_cells)
+    obb = G.bbox(loop_points(outer))
+    small = min(obb[2] - obb[0], obb[3] - obb[1]) < 4.0 * s.size
+    if res.axes and not res.warnings and s.style in LATTICES and small:
+        # on a small symmetric part the lattice sits on the mirror line(s);
+        # half a cell off may suit the part better (no rib down the middle
+        # of a narrow strip): keep whichever removes the most material
+        shifts = [(0.5, 0.0)] if len(res.axes) == 1 else [(0.5, 0.0), (0.0, 0.5), (0.5, 0.5)]
+        for sh in shifts:
+            s2 = copy.copy(s)
+            s2.origin_shift = sh
+            r2 = _generate(outer, holes, s2, keepouts, max_cells)
+            if r2.pockets and not r2.warnings and r2.pocket_area > res.pocket_area * 1.02:
+                res = r2
     best = res
     size = s.size
     floor = max(3.0 * s.rib, 2.0 * min_width(s))
@@ -456,6 +472,7 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
 
 # below this share of the plate pocketed, smaller pocket sizes are tried
 LOW_FILL = 0.4
+LATTICES = ('triangles', 'hexagons', 'pentagons')
 
 
 def _generate(outer, holes, s, keepouts=(), max_cells=6000):
@@ -499,7 +516,21 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     # --- pattern -----------------------------------------------------------
     rng = random.Random(s.seed)
     center = ((obb[0] + obb[2]) * 0.5, (obb[1] + obb[3]) * 0.5)
-    if big:
+    # a part symmetric about one or two lines gets a symmetric pattern; the
+    # lattice is centred on the mirror line(s), so it is symmetric already
+    # and mirroring cuts as few cells as possible
+    axes = []
+    if s.symmetry:
+        axes = SYM.find_axes(outer_pts, [loop_points(h) for h in all_holes])
+    res.axes = axes
+    on_axis = [b for b in big if axes and all(abs(G.dot(G.sub(b[0], m), n)) < 1e-3 for m, n in axes)]
+    if on_axis:
+        origin = on_axis[0][0]
+    elif axes:
+        origin = axes[0][0]
+        for k, (m, n) in enumerate(axes):
+            origin = G.add(origin, G.mul(n, s.origin_shift[k] * s.size))
+    elif big:
         origin = big[0][0]
     else:
         # no hole to lock on to: the seed shifts the lattice
@@ -509,11 +540,13 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     ctx = _Ctx()
     ctx.s, ctx.tol, ctx.scale, ctx.obb = s, tol, scale, obb
     ctx.outer_shape, ctx.shapes = outer_shape, shapes
+    ctx.transforms = []
     mw = min_width(s)
     if st == 'truss':
         # the truss always runs through the holes: that is the whole point
         # every hole is a node, unless its material ring runs into another
         tb, ts = _anchors(all_holes, s, 2 * s.boss + s.rib)
+    ctx.transforms = SYM.transforms(axes)
     skip = set()
     done = {}
     for _round in range(4):
@@ -538,6 +571,8 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
             cells = warp_to_anchors(cells, big, s.size, origin)
         cells = [(k, G.dedupe(poly, 1e-7)) for k, poly in cells]
         cells = [c for c in cells if len(c[1]) >= 3 and G.bbox_overlap(G.bbox(c[1]), obb)]
+        if axes:
+            cells = SYM.symmetrize(cells, axes, scale, s.rib + mw)
         res.cells = len(cells)
 
         # --- pockets per cell ----------------------------------------------
@@ -768,11 +803,19 @@ def _support_pass(ctx, entries, holes):
                 if best is None:
                     continue
                 _, u, t = best
-                strip = _strip(c, G.add(c, G.mul(u, t - s.rib * 0.2)), s.rib)
-                sbb = strip.bb
-                for ei in sorted({ei for ei, fp, bb in allp if G.bbox_overlap(bb, sbb)}):
+                end = G.add(c, G.mul(u, t - s.rib * 0.2))
+                strips = [_strip(c, end, s.rib)]
+                # on a symmetric part the mirrored holes get mirrored ribs
+                for T in ctx.transforms:
+                    strips.append(_strip(T(c), T(end), s.rib))
+                hit = {}
+                for strip in strips:
+                    for ei, fp, bb in allp:
+                        if G.bbox_overlap(bb, strip.bb) and strip not in hit.get(ei, ()):
+                            hit.setdefault(ei, []).append(strip)
+                for ei in sorted(hit):
                     e = entries[ei]
-                    e['more'] = e.get('more', []) + [strip]
+                    e['more'] = e.get('more', []) + hit[ei]
                     drop = []
                     pk = _cell_pockets(ctx, e['poly'], _is_convex(e['poly']), drop, e['more'])
                     e['pk'], e['drop'] = pk, drop
@@ -805,10 +848,14 @@ def _usable(ctx, e):
 
 
 def _merge_pass(ctx, entries):
+    """Merge cells that would leave a solid block (little or nothing to
+    pocket) with the neighbour that gains the most. On a symmetric part
+    every merge is done with its mirror images too, or not at all."""
     s = ctx.s
     min_gain = s.rib * min_width(s) * 0.5
     for _pass in range(4):
         nb = _shared_edges(entries)
+        maps = _mirror_maps(ctx, entries)
         weak = []
         for i, e in enumerate(entries):
             if e is None:
@@ -828,32 +875,99 @@ def _merge_pass(ctx, entries):
         weak.sort()
         used = set()
         merged_any = False
+
+        def merged(i, j):
+            poly = _merge_polys(entries[i]['poly'], entries[j]['poly'])
+            if poly is None:
+                return None
+            drop = []
+            pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
+            area = sum(a for _, _, a in pk)
+            return {'poly': poly, 'pk': pk, 'area': area, 'drop': drop}
+
         for _ratio, i in weak:
             if i in used or entries[i] is None:
                 continue
             cand = sorted(((L, j) for j, L in nb.get(i, {}).items()
                            if j not in used and entries[j] is not None), reverse=True)
-            best = None
+            options = []
             for L, j in cand[:4]:
                 if L < s.rib * 1.5:
                     continue
-                poly = _merge_polys(entries[i]['poly'], entries[j]['poly'])
-                if poly is None:
+                ent = merged(i, j)
+                if ent is None:
                     continue
-                drop = []
-                pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
-                area = sum(a for _, _, a in pk)
-                gain = area - entries[i]['area'] - entries[j]['area']
-                if gain > min_gain and (best is None or gain > best[0]):
-                    best = (gain, j, {'poly': poly, 'pk': pk, 'area': area, 'drop': drop})
-            if best is not None:
-                _, j, ent = best
-                entries[j] = ent
-                entries[i] = None
-                used.update((i, j))
+                gain = ent['area'] - entries[i]['area'] - entries[j]['area']
+                if gain > min_gain:
+                    options.append((gain, j, ent))
+            options.sort(key=lambda o: -o[0])
+            for _gain, j, ent in options:
+                # the merge and its mirror images: pairs that do not overlap
+                pairs = {frozenset((i, j))}
+                ok = True
+                for mp in maps:
+                    i2, j2 = mp.get(i), mp.get(j)
+                    if i2 is None or j2 is None:
+                        ok = False
+                        break
+                    pairs.add(frozenset((i2, j2)))
+                if not ok:
+                    continue
+                flat = [k for pr in pairs for k in pr]
+                if len(flat) != len(set(flat)) or any(k in used or entries[k] is None for k in flat):
+                    continue
+                todo = []
+                for pr in pairs:
+                    a, b = sorted(pr)
+                    if pr == frozenset((i, j)):
+                        todo.append((i, j, ent))
+                        continue
+                    e2 = merged(a, b)
+                    if e2 is None:
+                        ok = False
+                        break
+                    todo.append((a, b, e2))
+                if not ok:
+                    continue
+                for a, b, e2 in todo:
+                    entries[b] = e2
+                    entries[a] = None
+                    used.update((a, b))
                 merged_any = True
+                break
         if not merged_any:
             break
+
+
+def _mirror_maps(ctx, entries):
+    """For each mirror image of a symmetric part: entry index -> index of
+    the entry it maps onto (cells matched by centroid and area)."""
+    if not ctx.transforms:
+        return []
+    keyed = {}
+    info = []
+    for i, e in enumerate(entries):
+        if e is None:
+            continue
+        c = G.centroid(e['poly'])
+        a = abs(G.signed_area(e['poly']))
+        info.append((i, c, a))
+        keyed.setdefault((int(math.floor(c[0] / 0.1)), int(math.floor(c[1] / 0.1))), []).append(i)
+    by = {i: (c, a) for i, c, a in info}
+    maps = []
+    for T in ctx.transforms:
+        mp = {}
+        for i, c, a in info:
+            q = T(c)
+            gx, gy = int(math.floor(q[0] / 0.1)), int(math.floor(q[1] / 0.1))
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for k in keyed.get((gx + dx, gy + dy), ()):
+                        c2, a2 = by[k]
+                        if G.dist(c2, q) < 0.01 and abs(a2 - a) <= 0.01 * max(a, a2) + 1e-6:
+                            mp[i] = k
+        maps.append(mp)
+    return maps
 
 
 def _cell_pockets(ctx, poly, convex, dropped=None, more=()):

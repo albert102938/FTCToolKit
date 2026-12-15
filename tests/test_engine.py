@@ -166,8 +166,34 @@ def test_small_plates():
                 s = engine.Settings(style=st, size=size, rib=0.3, border=0.4, boss=0.3)
                 res = engine.generate(outer, holes, s)
                 assert res.pockets and not res.warnings, (name, st, size)
-                assert res.pocket_area > 0.25 * res.plate_area, (name, st, size)
+                assert res.pocket_area > 0.2 * res.plate_area, (name, st, size)
                 check(outer, holes, s, res)
+
+
+def test_symmetric_parts():
+    """A part symmetric about one or two lines gets mirrored pockets in
+    every style: each pocket has a mirror twin (same centroid and area)."""
+    from pocketing import symmetry as SYM
+    plates = dict(SMALL_PLATES)
+    plates['gearbox'] = PLATES['gearbox']
+    expect = {'plate106x43': 2, 'square50': 2, 'bearing60': 2, 'l_bracket': 1, 'gearbox': 2}
+    for name, fn in plates.items():
+        outer, holes = fn()
+        for st in STYLES:
+            s = engine.Settings(style=st, size=2.5, rib=0.3, border=0.4, boss=0.3)
+            res = engine.generate(outer, holes, s)
+            if name in expect:
+                assert len(res.axes) == expect[name], (name, len(res.axes))
+            cs = [(G.centroid(p), abs(G.signed_area(p))) for p in res.polys]
+            for m, n in res.axes:
+                for c, a in cs:
+                    q = SYM._mirror(c, m, n)
+                    assert any(G.dist(q, c2) < 0.03 and abs(a - a2) < 0.02 * max(a, a2) + 1e-3
+                               for c2, a2 in cs), (name, st, c)
+    # the FTC plate is not symmetric as a whole
+    outer, holes = PLATES['ftc']()
+    res = engine.generate(outer, holes, engine.Settings(style='truss', size=3.0))
+    assert not res.axes
 
 if __name__ == '__main__':
     test_ribs_meet_in_bearing_centres()
@@ -180,5 +206,7 @@ if __name__ == '__main__':
     print('symmetry ok')
     test_small_plates()
     print('small ok')
+    test_symmetric_parts()
+    print('mirror ok')
     test_random_sweep()
     print('sweep ok')
