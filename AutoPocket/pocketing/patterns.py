@@ -207,7 +207,7 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
 
 
 def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min_h=0.0,
-          min_angle=35.0, symmetry=True, near=0.0):
+          min_angle=35.0, symmetry=True, near=0.0, min_r=0.0):
     rng = random.Random(seed)
     t = size * math.sqrt(4.0 / SQ3)
     sym = find_mirror(anchors, t) if symmetry else None
@@ -321,7 +321,7 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
     kept = _drop_edge_slivers(kept, max(t * 0.12, min_h), outer_pts, near)
     kept = _merge_shallow(kept, outer_pts, math.radians(28))
     if min_angle > 0:
-        kept = _merge_narrow(kept, outer_pts, math.radians(min_angle))
+        kept = _merge_narrow(kept, outer_pts, math.radians(min_angle), near * 1.2, min_r)
     if sym:
         kept = sym.prune(kept)
     return [('poly', c) for c in extend_to_outline(kept, outer_pts, t, rib * 0.75)]
@@ -565,27 +565,58 @@ def find_mirror(anchors, t):
     return Mirror(best[1], best[2], best[3])
 
 
-def _merge_narrow(cells, outer, min_ang):
-    """Keep ribs at least ``min_ang`` apart where they meet.
+def _merge_narrow(cells, outer, min_ang, near=0.0, min_r=0.0):
+    """Remove truss ribs that would leave thin wedges of pocket.
 
-    Where two ribs leave a node at a small angle, the corner fillets of the
-    thin pocket between them fill the whole wedge with material: the node
-    becomes a solid blob. One of the two ribs is removed (its two cells are
-    joined), as long as both of its ends keep at least two ribs. The rib
-    whose far end has the most ribs goes first (that node is relieved too),
-    then the longer one."""
+    Three cases, each joining the two cells on either side of a rib:
+
+    * two ribs leave a node at less than ``min_ang``: the corner fillets of
+      the thin pocket between them fill the wedge with solid;
+    * a triangle between two ribs is too thin for any pocket (inradius below
+      ``min_r``): one of the two ribs at its sharpest corner goes;
+    * a hole next to the edge (closer than ``near``) has a rib that runs
+      along the edge frame (still within ``near`` of the outline one and two
+      ``near`` along it), or that goes back to a nearby point of that same
+      edge: the pocket between rib and frame would be a sliver.
+
+    A node keeps at least two ribs, a node next to the edge at least one
+    (the frame holds it too); outline points may lose all. The rib whose far
+    end has the most ribs goes first, then the longer one."""
     outer = G.dedupe(list(outer), 1e-4)
     no = len(outer)
 
     def k(p):
         return (round(p[0], 6), round(p[1], 6))
 
-    def on_outline(p):
-        for i in range(no):
-            if G.seg_dist(p, outer[i], outer[(i + 1) % no]) < 1e-5:
-                return True
-        return False
-    outl = {}
+    dcache = {}
+
+    def dist_out(p):
+        kp = k(p)
+        if kp not in dcache:
+            dcache[kp] = min(G.seg_dist(p, outer[i], outer[(i + 1) % no]) for i in range(no))
+        return dcache[kp]
+
+    def need(p):
+        """Ribs a node must keep."""
+        d = dist_out(p)
+        if d < 1e-5:
+            return 0
+        if near > 0 and d < near:
+            return 1
+        return 2
+
+    def along_frame(pv, pq):
+        if near <= 0 or dist_out(pv) >= near or dist_out(pv) < 1e-5:
+            return False
+        L = G.dist(pv, pq)
+        if dist_out(pq) < 1e-5 and L < 2.0 * near:
+            return True   # back to the edge right next to the hole
+        u = G.mul(G.sub(pq, pv), 1.0 / L)
+        probes = [G.add(pv, G.mul(u, near * f)) for f in (1.0, 2.0) if near * f < L - near * 0.25]
+        if not probes:
+            return False
+        return all(dist_out(q) < near for q in probes)
+
     cells = [list(c) for c in cells]
     for _it in range(4 * len(cells) + 10):
         owner = {}
@@ -602,9 +633,12 @@ def _merge_narrow(cells, outer, min_ang):
                 pos[k(p)] = p
         cands = []
         for v, nbs in ribs.items():
+            pv = pos[v]
+            for q in nbs:
+                if along_frame(pv, pos[q]):
+                    cands.append((-100, -G.dist(pv, pos[q]), v, q))
             if len(nbs) < 2:
                 continue
-            pv = pos[v]
             dirs = sorted(nbs, key=lambda q: math.atan2(pos[q][1] - pv[1], pos[q][0] - pv[0]))
             m = len(dirs)
             for i in range(m):
@@ -618,30 +652,34 @@ def _merge_narrow(cells, outer, min_ang):
                     continue
                 for q in (q1, q2):
                     cands.append((-len(ribs.get(q, ())), -G.dist(pv, pos[q]), v, q))
+        if min_r > 0:
+            for c in cells:
+                if len(c) != 3:
+                    continue
+                per = sum(G.dist(c[i], c[(i + 1) % 3]) for i in range(3))
+                if per <= 0 or 2.0 * abs(G.signed_area(c)) / per >= min_r:
+                    continue
+                # the sharpest corner: one of its two ribs goes
+                angs = []
+                for i in range(3):
+                    a, b, cc = c[i - 1], c[i], c[(i + 1) % 3]
+                    u1 = G.norm(G.sub(a, b))
+                    u2 = G.norm(G.sub(cc, b))
+                    angs.append((math.acos(max(-1.0, min(1.0, G.dot(u1, u2)))), i))
+                _, i = min(angs)
+                v = k(c[i])
+                for q in (k(c[i - 1]), k(c[(i + 1) % 3])):
+                    if q in ribs.get(v, ()):
+                        cands.append((-50, -G.dist(c[i], pos[q]), v, q))
         cands.sort()
         done = False
         for _d, _l, v, q in cands:
-            # both ends keep two ribs (or sit on the outline, held by the frame)
-            ok = True
-            for e in (v, q):
-                if e not in outl:
-                    outl[e] = on_outline(pos[e])
-                if len(ribs.get(e, ())) - 1 < 2 and not outl[e]:
-                    ok = False
-            if not ok:
+            if any(len(ribs.get(e, ())) - 1 < need(pos[e]) for e in (v, q)):
                 continue
-            ci, i = owner[(v, q)]
-            cj, j = owner[(q, v)]
-            if ci == cj:
+            new = _merge_along(cells, owner, v, q)
+            if new is None:
                 continue
-            c, d = cells[ci], cells[cj]
-            m, md = len(c), len(d)
-            pc = [c[(i + 1 + t) % m] for t in range(m)]     # q ... v
-            pd = [d[(j + 1 + t) % md] for t in range(md)]   # v ... q
-            merged = pc + pd[1:-1]
-            if len({k(p) for p in merged}) != len(merged) or not _simple(merged):
-                continue
-            cells = [x for t, x in enumerate(cells) if t not in (ci, cj)] + [merged]
+            cells = new
             done = True
             break
         if not done:

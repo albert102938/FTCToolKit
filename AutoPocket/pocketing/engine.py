@@ -488,7 +488,8 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
         cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
                         tb + ts, s.seed, s.relax, s.boss, s.rib,
                         (s.border + s.rib * 0.5 + 2 * min_width(s)) * 0.5, s.rib_angle,
-                        s.symmetry, s.border + s.rib * 0.5 + min_width(s))
+                        s.symmetry, s.border + s.rib * 0.5 + min_width(s),
+                        (s.rib + min_width(s)) * 0.5)
     else:
         raise ValueError('unknown style %r' % st)
     if st in ('triangles', 'hexagons', 'pentagons') and big:
