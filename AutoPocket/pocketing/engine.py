@@ -693,12 +693,11 @@ def _support_pass(ctx, entries, holes):
                     t = t2
                 return None
 
-            n_ribs = len([a for a in arcs if a[1] >= min_len])
             for phi0 in dirs:
                 # the shortest rib to solid within +-60 degrees of the
                 # wanted direction: the hole still sits on a rib, and the
                 # pockets lose as little as possible
-                cands = []
+                best = None
                 for step in range(-4, 5):
                     phi = phi0 + math.radians(15) * step
                     u = (math.cos(phi), math.sin(phi))
@@ -708,36 +707,24 @@ def _support_pass(ctx, entries, holes):
                     t = to_solid(u, rho)
                     if t is None:
                         continue
-                    cands.append((t * (1.0 + 0.15 * abs(step)), step, u, t))
-                cands.sort()
-                for ci, (_score, _st, u, t) in enumerate(cands[:5]):
-                    strip = _strip(c, G.add(c, G.mul(u, t - s.rib * 0.2)), s.rib)
-                    sbb = strip.bb
-                    hit = sorted({ei for ei, fp, bb in allp if G.bbox_overlap(bb, sbb)})
-                    saved = [(ei, dict(entries[ei])) for ei in hit]
-                    before = sum(entries[ei]['area'] for ei in hit)
-                    for ei in hit:
-                        e = entries[ei]
-                        e['more'] = e.get('more', []) + [strip]
-                        drop = []
-                        pk = _cell_pockets(ctx, e['poly'], _is_convex(e['poly']), drop, e['more'])
-                        e['pk'], e['drop'] = pk, drop
-                        e['area'] = sum(a for _, _, a in pk)
-                    after = sum(entries[ei]['area'] for ei in hit)
-                    # a rib costs about its own area (plus fillets); if a
-                    # pocket would be cut into pieces too small to keep, a lot
-                    # more is lost: try another direction, and if the hole
-                    # already has two ribs, rather leave that side open
-                    allowed = (t - rho + s.rib) * s.rib * 1.8 + 8 * s.corner_radius ** 2
-                    last = ci == min(len(cands), 5) - 1
-                    if before - after > allowed and not (last and n_ribs < 2):
-                        for ei, old in saved:
-                            entries[ei] = old
-                        continue
-                    allp = [(ei, fp, G.bbox(fp)) for ei, e in enumerate(entries) if e is not None
-                            for _, fp, _ in e['pk']]
-                    changed = True
-                    break
+                    score = t * (1.0 + 0.15 * abs(step))  # prefer straight through
+                    if best is None or score < best[0]:
+                        best = (score, u, t)
+                if best is None:
+                    continue
+                _, u, t = best
+                strip = _strip(c, G.add(c, G.mul(u, t - s.rib * 0.2)), s.rib)
+                sbb = strip.bb
+                for ei in sorted({ei for ei, fp, bb in allp if G.bbox_overlap(bb, sbb)}):
+                    e = entries[ei]
+                    e['more'] = e.get('more', []) + [strip]
+                    drop = []
+                    pk = _cell_pockets(ctx, e['poly'], _is_convex(e['poly']), drop, e['more'])
+                    e['pk'], e['drop'] = pk, drop
+                    e['area'] = sum(a for _, _, a in pk)
+                allp = [(ei, fp, G.bbox(fp)) for ei, e in enumerate(entries) if e is not None
+                        for _, fp, _ in e['pk']]
+                changed = True
             if not changed:
                 break
 

@@ -44,16 +44,11 @@ any outline, and keeps the holes that are already in it.
   the open side, so the hole sits in the middle of a rib or on a junction,
   never on the side of a rib. That rib always runs on until it meets
   material (another rib or the frame); it never ends in the middle of a
-  pocket. If that rib would cut a pocket into pieces too small to keep, and
-  the hole already has two ribs, the side is left open rather than leaving
-  a solid block. In Truss every hole is a node.
+  pocket. In Truss every hole is a node.
 * **No crowded truss nodes:** ribs that would leave a truss node at less
   than *Min angle between ribs* (default 35°) are left out, because the corner
   fillets of the thin pocket between them would fill the node with solid
-  material. Both ends of a removed rib keep at least two ribs. The edge frame
-  counts as a rib here: a rib leaving a hole next to the edge almost along
-  the frame (which would leave a long thin wedge of pocket ending in solid)
-  is left out too.
+  material. Both ends of a removed rib keep at least two ribs.
 * **Symmetry:** Truss looks for a mirror line that maps holes onto holes of
   the same size (within 0.5 mm). Around the mirrored holes the layout is
   mirrored too, so mirrored holes get mirrored ribs. Turn it off with
