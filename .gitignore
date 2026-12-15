@@ -3,3 +3,4 @@ __pycache__/
 AutoPocket/settings.json
 .pytest_cache/
 AutoPocket/last_run.log
+AutoPocket/last_plate.json

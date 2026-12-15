@@ -29,6 +29,8 @@ RESOURCES = os.path.join(HERE, 'resources')
 SETTINGS_FILE = os.path.join(HERE, 'settings.json')
 SETTINGS_VERSION = 2
 LOG_FILE = os.path.join(HERE, 'last_run.log')
+# the plate and settings of the last run, to reproduce a problem outside Fusion
+CASE_FILE = os.path.join(HERE, 'last_plate.json')
 
 OPERATIONS = [
     ('sketch', 'Sketch only (fastest)'),
@@ -327,6 +329,10 @@ def execute(inputs, final):
             except Exception:
                 pass
     _log_run(res, d)
+    try:
+        engine.dump_case(CASE_FILE, job.outer, job.holes, job.keepouts, job.settings, res)
+    except Exception:
+        pass
     problems = []
     if failed:
         problems.append('%d of %d pockets could not be drawn as closed outlines. '

@@ -693,11 +693,12 @@ def _support_pass(ctx, entries, holes):
                     t = t2
                 return None
 
+            n_ribs = len([a for a in arcs if a[1] >= min_len])
             for phi0 in dirs:
                 # the shortest rib to solid within +-60 degrees of the
                 # wanted direction: the hole still sits on a rib, and the
                 # pockets lose as little as possible
-                best = None
+                cands = []
                 for step in range(-4, 5):
                     phi = phi0 + math.radians(15) * step
                     u = (math.cos(phi), math.sin(phi))
@@ -707,24 +708,36 @@ def _support_pass(ctx, entries, holes):
                     t = to_solid(u, rho)
                     if t is None:
                         continue
-                    score = t * (1.0 + 0.15 * abs(step))  # prefer straight through
-                    if best is None or score < best[0]:
-                        best = (score, u, t)
-                if best is None:
-                    continue
-                _, u, t = best
-                strip = _strip(c, G.add(c, G.mul(u, t - s.rib * 0.2)), s.rib)
-                sbb = strip.bb
-                for ei in sorted({ei for ei, fp, bb in allp if G.bbox_overlap(bb, sbb)}):
-                    e = entries[ei]
-                    e['more'] = e.get('more', []) + [strip]
-                    drop = []
-                    pk = _cell_pockets(ctx, e['poly'], _is_convex(e['poly']), drop, e['more'])
-                    e['pk'], e['drop'] = pk, drop
-                    e['area'] = sum(a for _, _, a in pk)
-                allp = [(ei, fp, G.bbox(fp)) for ei, e in enumerate(entries) if e is not None
-                        for _, fp, _ in e['pk']]
-                changed = True
+                    cands.append((t * (1.0 + 0.15 * abs(step)), step, u, t))
+                cands.sort()
+                for ci, (_score, _st, u, t) in enumerate(cands[:5]):
+                    strip = _strip(c, G.add(c, G.mul(u, t - s.rib * 0.2)), s.rib)
+                    sbb = strip.bb
+                    hit = sorted({ei for ei, fp, bb in allp if G.bbox_overlap(bb, sbb)})
+                    saved = [(ei, dict(entries[ei])) for ei in hit]
+                    before = sum(entries[ei]['area'] for ei in hit)
+                    for ei in hit:
+                        e = entries[ei]
+                        e['more'] = e.get('more', []) + [strip]
+                        drop = []
+                        pk = _cell_pockets(ctx, e['poly'], _is_convex(e['poly']), drop, e['more'])
+                        e['pk'], e['drop'] = pk, drop
+                        e['area'] = sum(a for _, _, a in pk)
+                    after = sum(entries[ei]['area'] for ei in hit)
+                    # a rib costs about its own area (plus fillets); if a
+                    # pocket would be cut into pieces too small to keep, a lot
+                    # more is lost: try another direction, and if the hole
+                    # already has two ribs, rather leave that side open
+                    allowed = (t - rho + s.rib) * s.rib * 1.8 + 8 * s.corner_radius ** 2
+                    last = ci == min(len(cands), 5) - 1
+                    if before - after > allowed and not (last and n_ribs < 2):
+                        for ei, old in saved:
+                            entries[ei] = old
+                        continue
+                    allp = [(ei, fp, G.bbox(fp)) for ei, e in enumerate(entries) if e is not None
+                            for _, fp, _ in e['pk']]
+                    changed = True
+                    break
             if not changed:
                 break
 
@@ -1147,3 +1160,48 @@ def split_outer(loops):
         if pts and G.point_in_poly(G.centroid(pts), opts):
             holes.append(lp)
     return outer, holes
+
+
+# ---------------------------------------------------------------------------
+# debug cases: the exact plate and settings of a run, to replay it outside
+# Fusion (tools/replay.py)
+# ---------------------------------------------------------------------------
+
+def _piece_dict(pc):
+    return {'kind': pc.kind, 'pts': [list(p) for p in (pc.pts or [])],
+            'center': list(pc.center) if pc.center is not None else None,
+            'radius': pc.radius}
+
+
+def _piece_obj(d):
+    return Piece(d['kind'], [tuple(p) for p in d['pts']],
+                 tuple(d['center']) if d.get('center') is not None else None, d.get('radius'))
+
+
+def dump_case(path, outer, holes, keepouts, s, res=None):
+    import json
+    data = {
+        'outer': [_piece_dict(pc) for pc in outer],
+        'holes': [[_piece_dict(pc) for pc in h] for h in holes],
+        'keepouts': [[_piece_dict(pc) for pc in h] for h in keepouts],
+        'settings': dict(s.__dict__),
+    }
+    if res is not None:
+        data['result'] = {'pockets': len(res.pockets), 'dropped': res.dropped,
+                          'reasons': res.reasons, 'seconds': res.seconds}
+    with open(path, 'w') as f:
+        json.dump(data, f)
+
+
+def load_case(path):
+    import json
+    with open(path) as f:
+        data = json.load(f)
+    outer = [_piece_obj(d) for d in data['outer']]
+    holes = [[_piece_obj(d) for d in h] for h in data['holes']]
+    keepouts = [[_piece_obj(d) for d in h] for h in data.get('keepouts', [])]
+    s = Settings()
+    for k, v in data['settings'].items():
+        if hasattr(s, k):
+            setattr(s, k, v)
+    return outer, holes, keepouts, s

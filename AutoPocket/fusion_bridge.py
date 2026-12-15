@@ -223,6 +223,7 @@ class Job(object):
         self.occ = occurrence_frame(face_sel)
         outer, holes = read_plate(self.face, self.frame)
         keepouts = read_keepouts(keepout_sel, self.frame, self.occ)
+        self.outer, self.holes, self.keepouts, self.settings = outer, holes, keepouts, settings
         key = (_fingerprint([outer] + holes + keepouts), settings.key())
         res = _cache.get(key)
         if res is None:

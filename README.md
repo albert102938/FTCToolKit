@@ -44,7 +44,9 @@ any outline, and keeps the holes that are already in it.
   the open side, so the hole sits in the middle of a rib or on a junction,
   never on the side of a rib. That rib always runs on until it meets
   material (another rib or the frame); it never ends in the middle of a
-  pocket. In Truss every hole is a node.
+  pocket. If that rib would cut a pocket into pieces too small to keep, and
+  the hole already has two ribs, the side is left open rather than leaving
+  a solid block. In Truss every hole is a node.
 * **No crowded truss nodes:** ribs that would leave a truss node at less
   than *Min angle between ribs* (default 35°) are left out, because the corner
   fillets of the thin pocket between them would fill the node with solid
@@ -198,6 +200,11 @@ python tools/render_preview.py rail docs
 * `tools/frame_check.py` lists, for each sample plate and style, the places
   where the edge frame is wider than a rib meeting it would explain, and any
   hole held by fewer than two ribs. `tests/test_engine.py` runs it too.
+* `tools/replay.py` replays a run from Fusion exactly: every **Pocket** writes
+  the plate outline, holes and settings to `AutoPocket/last_plate.json`.
+  `python3 tools/replay.py last_plate.json out.png` prints the pockets, the
+  dropped pieces with their reasons and the frame and hole checks, and
+  renders the result.
 * `tools/solid_check.py` (needs numpy and scipy) marks solid blocks and frame
   gaps on a rendered plate.
 * `tests/test_bridge_mock.py` runs the Fusion bridge against a fake `adsk` API
