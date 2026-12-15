@@ -12,7 +12,7 @@ from sample_plates import PLATES  # noqa: E402
 from pocketing import engine, geom as G  # noqa: E402
 from pocketing.engine import loop_points  # noqa: E402
 
-STYLES = ['triangles', 'truss', 'voronoi', 'hexagons', 'pentagons', 'squares', 'diamonds', 'circles']
+STYLES = ['triangles', 'truss', 'voronoi', 'hexagons', 'pentagons']
 
 
 def _seg_seg_dist(a, b, c, d):
@@ -91,7 +91,29 @@ def test_random_sweep():
         check(outer, holes, s, res)
 
 
+
+
+def test_ribs_meet_in_bearing_centres():
+    """Every big hole (14 mm bearing) must sit exactly on a rib junction."""
+    from pocketing import patterns as P
+    for name in ('rail', 'gearbox'):
+        outer, holes = PLATES[name]()
+        s = engine.Settings(size=2.2, rib=0.3, border=0.4, boss=0.3)
+        big, _ = engine._anchors(holes, s)
+        assert big, name
+        pts = loop_points(outer)
+        for fn in (P.triangles, P.hexagons, P.pentagons):
+            for ang in (0.0, 0.4, 1.0):
+                cells = fn(pts, s.size, big[0][0], ang)
+                cells = engine.warp_to_anchors(cells, big, s.size, big[0][0])
+                verts = [p for _, poly in cells for p in poly]
+                for c, r in big:
+                    assert min(G.dist(c, v) for v in verts) < 1e-6, (name, fn.__name__, ang)
+
+
 if __name__ == '__main__':
+    test_ribs_meet_in_bearing_centres()
+    print('centres ok')
     test_default_all_styles()
     print('default ok')
     test_random_sweep()

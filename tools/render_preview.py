@@ -42,7 +42,7 @@ def main():
     out_dir = sys.argv[2] if len(sys.argv) > 2 else '.'
     outer, holes = PLATES[plate]()
     styles = [k for k, _ in patterns.STYLES]
-    cols = 4
+    cols = 3
     rows = (len(styles) + cols - 1) // cols
     fig, axes = plt.subplots(rows, cols, figsize=(cols * 4.2, rows * 4.2 * (0.55 if plate == 'rail' else 1.0)))
     size = {'gearbox': 1.8, 'rail': 2.6, 'round': 2.2}[plate]
@@ -54,6 +54,8 @@ def main():
             st, len(res.pockets), round(res.removed_fraction * 100), res.seconds, res.dropped))
         for w in res.warnings:
             print(st, 'WARNING', w)
+    for ax in list(axes.flat)[len(styles):]:
+        ax.axis('off')
     fig.tight_layout()
     path = os.path.join(out_dir, 'preview_%s.png' % plate)
     fig.savefig(path, dpi=110)

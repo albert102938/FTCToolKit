@@ -18,9 +18,6 @@ any outline, and keeps the holes that are already in it.
 | **Voronoi (organic)** | Irregular cells, ribs radiate from holes | The organic look from the photos, with adjustable randomness, seed and smoothing |
 | **Hexagons (honeycomb)** | Honeycomb | Even stiffness in every direction |
 | **Pentagons (Cairo)** | Cairo pentagon tiling | Something different that is still regular |
-| **Squares (grid)** | Square grid | Simple and easy to read |
-| **Diamonds** | Grid at 45° | Shear stiffness on long rails |
-| **Circles** | Round lightening holes, shrunk to fit near edges and holes | Quick to cut, very forgiving |
 
 ## Design rules it enforces
 
@@ -32,12 +29,20 @@ any outline, and keeps the holes that are already in it.
 * **Holes stay connected:** if a hole would end up floating inside a pocket,
   connector ribs are added from the hole to the corners of the cell, so no part
   can fall out.
-* **Solid hubs:** holes that sit close together, such as a bearing with its bolt
-  circle, a motor face or two neighbouring bearings, are joined into one clean
-  boss. You don't get thin slivers squeezed between bolts. You can turn this off.
-* **Align ribs to holes:** the pattern is lined up on the largest hole group.
-  In Voronoi the ribs radiate out of the holes, and in Truss the ribs run from
-  hole to hole.
+* **Ribs meet in hole centres:** every hole at least *for holes from Ø* big
+  (default 6 mm, so a 14 mm bearing qualifies) gets ribs that meet in its
+  centre like spokes. Triangles and hexagons bend the grid locally so a rib
+  junction lands exactly on each big hole. Voronoi makes the hole centre a
+  junction, and Truss runs its ribs through the hole centres. Smaller bolt holes
+  just get a ring of material.
+* **No solid blocks:** a cell that would be cut up by the border or a hole, or
+  would end up too small to machine, is merged with its neighbour. The plate
+  is then all ribs, border and hole rings, with no solid areas wider than a rib
+  left over. The only exception is the small node where several ribs and their
+  corner fillets meet. You can turn this off.
+* **Randomize:** the dice button picks a new random layout: a new seed, plus a
+  new angle for Triangles, Hexagons and Pentagons. Press it until you like what
+  you see.
 * **Machinable corners:** every pocket corner is filleted with *Corner radius*,
   which should be at least your end mill radius (1/8" bit = 1.6 mm). Where the
   tool can't reach into a narrow corner, the add-in rounds it the way the tool
@@ -80,7 +85,7 @@ The **Auto Pocket** button then appears in **Solid → Modify**.
    * *Cut to depth* for partial-depth pockets in thick plates.
    * *Sketch only* to get just the sketch so you can edit it before cutting.
 6. Click **Pocket**. The sketch and the cut are grouped in the timeline as
-   *Auto Pocket – &lt;pattern&gt;*, so you can delete them in one step and run the
+   *Auto Pocket – <pattern>*, so you can delete them in one step and run the
    tool again.
 
 Your last settings are remembered.
@@ -105,13 +110,15 @@ It doesn't use Fusion, so it can be tested and previewed anywhere.
    chained into loops. The largest loop is the outline, and the loops inside it
    are holes.
 2. Keep-out shapes are built: a band along the outline, a ring around each hole,
-   your keep-out regions, and solid hubs. Arcs stay as true arcs.
-3. The pattern generator lays out cells (lattice tilings, Voronoi with Lloyd
-   relaxation and hole-anchored seeds, or a Delaunay truss through hole centres
-   and outline corners).
+   and your keep-out regions. Arcs stay as true arcs.
+3. The pattern generator lays out cells: lattice tilings warped so a rib
+   junction sits on each big hole, Voronoi with Lloyd relaxation and seeds
+   ringed around the holes, or a Delaunay truss through hole centres and
+   outline corners.
 4. Each cell is inset by half a rib and clipped against the keep-outs, using a
    small planar-arrangement boolean. If a hole would be left as an island,
-   connector ribs are added.
+   connector ribs are added. Cells that would leave solid blocks are merged
+   with a neighbour and pocketed again.
 5. The result is rebuilt into lines and arcs, and every corner is filleted
    tangentially. Unreachable slivers are closed off with a single tool-radius
    arc.

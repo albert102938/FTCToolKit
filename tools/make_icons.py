@@ -44,12 +44,35 @@ def main():
     outer = rounded_rect(0, 0, 10, 10, 1.4)
     holes = [circle((5, 5), 1.3)]
     st = engine.Settings(style='triangles', size=3.2, rib=0.55, border=0.75, boss=0.45,
-                         corner_radius=0.3, min_pocket=0.8, hubs=False)
+                         corner_radius=0.3, min_pocket=0.8, fill=False)
     for size in (16, 32, 64):
         render(size, outer, holes, st).save(os.path.join(OUT, '%dx%d.png' % (size, size)))
         render(size * 2, outer, holes, st).save(os.path.join(OUT, '%dx%d@2x.png' % (size, size)))
     print('icons written to', os.path.abspath(OUT))
 
 
+def dice(px):
+    """Five-pip die for the Randomize button."""
+    big = px * 8
+    img = Image.new('RGBA', (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    m = big * 0.08
+    d.rounded_rectangle([m, m, big - m, big - m], radius=big * 0.2, fill=(240, 242, 245, 255),
+                        outline=(60, 66, 76, 255), width=max(2, big // 12))
+    r = big * 0.11
+    for cx, cy in ((0.3, 0.3), (0.7, 0.7), (0.5, 0.5), (0.7, 0.3), (0.3, 0.7)):
+        d.ellipse([cx * big - r, cy * big - r, cx * big + r, cy * big + r], fill=(60, 66, 76, 255))
+    return img.resize((px, px), Image.LANCZOS)
+
+
+def make_dice():
+    folder = os.path.join(OUT, 'randomize')
+    os.makedirs(folder, exist_ok=True)
+    for size in (16, 32, 64):
+        dice(size).save(os.path.join(folder, '%dx%d.png' % (size, size)))
+        dice(size * 2).save(os.path.join(folder, '%dx%d@2x.png' % (size, size)))
+
+
 if __name__ == '__main__':
     main()
+    make_dice()

@@ -8,6 +8,7 @@ pockets and cuts them through the plate.
 import json
 import math
 import os
+import random
 import traceback
 
 import adsk.core
@@ -51,7 +52,7 @@ LENGTH_INPUTS = [
 ]
 
 DEFAULTS = {
-    'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hubs': True,
+    'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
     'seed': 1, 'randomness': 0.6, 'relax': 2,
     'operation': 'through', 'depth': 0.15, 'preview': True,
 }
@@ -128,14 +129,25 @@ def build_inputs(inputs, d):
     ang = g2.children.addValueInput('angle', 'Pattern angle', 'deg',
                                     adsk.core.ValueInput.createByString('%g deg' % math.degrees(d['angle'])))
     ang.tooltip = 'Rotate the pattern.'
-    b = g2.children.addBoolValueInput('anchor', 'Align ribs to holes', True, '', bool(d['anchor']))
-    b.tooltip = ('Line the pattern up with the biggest hole and make ribs radiate from '
-                 'holes (Voronoi), so the load paths run hole to hole.')
-    b = g2.children.addBoolValueInput('hubs', 'Solid hubs on hole groups', True, '', bool(d['hubs']))
-    b.tooltip = ('Holes that sit close together (bearing + bolt pattern, motor face) get one '
-                 'clean solid hub instead of thin pockets squeezed between them.')
+    btn = g2.children.addBoolValueInput('randomize', 'Randomize pattern', False,
+                                        os.path.join(RESOURCES, 'randomize'), False)
+    try:
+        btn.text = '  Randomize'
+    except Exception:
+        pass
+    btn.tooltip = 'Try a new random layout (new seed, and a new angle for regular patterns).'
+    b = g2.children.addBoolValueInput('anchor', 'Ribs meet in hole centres', True, '', bool(d['anchor']))
+    b.tooltip = ('Ribs converge in the centre of every big hole (e.g. a 14 mm bearing), '
+                 'like spokes, so the load goes straight from hole to hole.')
+    vi = g2.children.addValueInput('hub_dia', 'for holes from \u00d8',
+                                   _units_mgr().defaultLengthUnits if _units_mgr() else 'mm',
+                                   adsk.core.ValueInput.createByString(_length_expr(d['hub_dia'])))
+    vi.tooltip = 'Holes at least this big get ribs meeting in their centre. Smaller (bolt) holes just get a ring.'
+    b = g2.children.addBoolValueInput('fill', 'No solid blocks', True, '', bool(d['fill']))
+    b.tooltip = ('Merge pockets that would be too small or cut up, so no solid areas wider '
+                 'than a rib are left (apart from the border and the rings around holes).')
     sp = g2.children.addIntegerSpinnerCommandInput('seed', 'Random seed', 0, 9999, 1, int(d['seed']))
-    sp.tooltip = 'Change to get a different Voronoi / truss layout.'
+    sp.tooltip = 'Change to get a different layout.'
     fs = g2.children.addFloatSpinnerCommandInput('randomness', 'Randomness', '', 0.0, 1.0, 0.1,
                                                  float(d['randomness']))
     fs.tooltip = '0 = regular honeycomb-like cells, 1 = fully irregular (Voronoi).'
@@ -185,7 +197,8 @@ def read_inputs(inputs):
         d[key] = inputs.itemById(key).value
     d['angle'] = inputs.itemById('angle').value
     d['anchor'] = inputs.itemById('anchor').value
-    d['hubs'] = inputs.itemById('hubs').value
+    d['hub_dia'] = inputs.itemById('hub_dia').value
+    d['fill'] = inputs.itemById('fill').value
     d['seed'] = inputs.itemById('seed').value
     d['randomness'] = inputs.itemById('randomness').value
     d['relax'] = inputs.itemById('relax').value
@@ -199,14 +212,15 @@ def to_settings(d):
     return engine.Settings(style=d['style'], size=d['size'], rib=d['rib'], border=d['border'],
                            boss=d['boss'], corner_radius=d['corner_radius'],
                            min_pocket=d['min_pocket'], angle=d['angle'], anchor=d['anchor'],
-                           hubs=d['hubs'], seed=d['seed'], randomness=d['randomness'],
+                           hub_min_r=d['hub_dia'] * 0.5 - 1e-6, fill=d['fill'],
+                           seed=d['seed'], randomness=d['randomness'],
                            relax=d['relax'])
 
 
 def update_visibility(inputs):
     style = _dd_key(inputs.itemById('style'), patterns.STYLES)
     organic = style in ('voronoi', 'truss')
-    inputs.itemById('seed').isVisible = organic
+    inputs.itemById('hub_dia').isVisible = inputs.itemById('anchor').value
     inputs.itemById('relax').isVisible = organic
     inputs.itemById('randomness').isVisible = style == 'voronoi'
     inputs.itemById('angle').isVisible = style not in ('truss',)
@@ -310,12 +324,23 @@ class PreviewHandler(adsk.core.CommandEventHandler):
                 info.formattedText = '<b>Preview failed:</b> %s' % e
 
 
+def randomize(inputs):
+    seed = inputs.itemById('seed')
+    seed.value = random.randint(0, 9999)
+    style = _dd_key(inputs.itemById('style'), patterns.STYLES)
+    period = {'triangles': 60.0, 'hexagons': 60.0, 'pentagons': 90.0}.get(style)
+    if period:
+        inputs.itemById('angle').value = math.radians(random.uniform(0.0, period))
+
+
 class InputChangedHandler(adsk.core.InputChangedEventHandler):
     def notify(self, args):
         try:
             # args.inputs is only the group holding the changed input
             inputs = args.input.parentCommand.commandInputs
             update_visibility(inputs)
+            if args.input.id == 'randomize':
+                randomize(inputs)
             if args.input.id in ('plate',):
                 face, _ = selections(inputs)
                 plate = inputs.itemById('plate')

@@ -208,7 +208,7 @@ from sample_plates import PLATES  # noqa: E402
 def test_roundtrip():
     for name, fn in PLATES.items():
         outer, holes = fn()
-        for style in ('triangles', 'voronoi', 'circles', 'truss'):
+        for style in ('triangles', 'voronoi', 'hexagons', 'truss'):
             sk = Sketch()
             o2, h2, ko = bridge.read_plate(sk, Face(outer, holes), [])
             assert len(h2) == len(holes), name

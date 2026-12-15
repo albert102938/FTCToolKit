@@ -15,6 +15,7 @@ Design rules applied to every result:
 """
 
 import math
+import random
 import time
 
 from . import geom as G
@@ -49,7 +50,8 @@ class Settings(object):
         self.seed = 1
         self.randomness = 0.6
         self.relax = 2
-        self.hubs = True          # merge tight hole groups into one solid hub
+        self.hub_min_r = 0.3      # cm  ribs meet at centres of holes this big
+        self.fill = True          # merge cells so no solid blocks are left
         self.tol = 0.0005         # cm  arc polygonisation tolerance
         for k, v in kw.items():
             if not hasattr(self, k):
@@ -198,33 +200,23 @@ def _hole_circle(pieces):
     return c, max(G.dist(c, p) for p in pts)
 
 
-def _convex_hull(items):
-    """items: (point, payload). Monotone chain, returns CCW list of items."""
-    items = sorted(items, key=lambda it: (it[0][0], it[0][1]))
-    if len(items) < 3:
-        return items
+def _anchors(holes, s):
+    """Split holes into anchors.
 
-    def half(seq):
-        out = []
-        for it in seq:
-            while len(out) >= 2 and G.cross(G.sub(out[-1][0], out[-2][0]),
-                                            G.sub(it[0], out[-2][0])) <= 1e-15:
-                out.pop()
-            out.append(it)
-        return out
-
-    lower = half(items)
-    upper = half(list(reversed(items)))
-    return lower[:-1] + upper[:-1]
-
-
-def hub_shapes(holes, boss, gap, tol):
-    """Solid hubs: convex hull of the boss rings of holes that sit so close
-    together that no useful pocket fits between them (bolt patterns around a
-    bearing, motor faces, two neighbouring bearings...)."""
+    big   : holes with radius >= s.hub_min_r. Ribs should meet at their centre.
+    small : remaining holes (bolt holes), grouped when close together; small
+            holes sitting next to a big hole are left to that big hole.
+    """
     items = [_hole_circle(h) for h in holes]
-    n = len(items)
-    parent = list(range(n))
+    big = [(c, r) for c, r in items if r >= s.hub_min_r]
+    small = []
+    for c, r in items:
+        if r >= s.hub_min_r:
+            continue
+        if any(G.dist(c, bc) < br + r + 2 * s.boss + s.size * 0.35 for bc, br in big):
+            continue
+        small.append([c, r])
+    parent = list(range(len(small)))
 
     def find(i):
         while parent[i] != i:
@@ -232,84 +224,176 @@ def hub_shapes(holes, boss, gap, tol):
             i = parent[i]
         return i
 
-    for i in range(n):
-        for j in range(i + 1, n):
-            (ci, ri), (cj, rj) = items[i], items[j]
-            if G.dist(ci, cj) < ri + rj + 2 * boss + gap:
+    for i in range(len(small)):
+        for j in range(i + 1, len(small)):
+            (ci, ri), (cj, rj) = small[i], small[j]
+            if G.dist(ci, cj) < ri + rj + 2 * s.boss + s.size * 0.35:
                 parent[find(i)] = find(j)
     groups = {}
+    for i in range(len(small)):
+        groups.setdefault(find(i), []).append(i)
+    clusters = []
+    for idx in groups.values():
+        cx = sum(small[i][0][0] for i in idx) / len(idx)
+        cy = sum(small[i][0][1] for i in idx) / len(idx)
+        r = max(G.dist((cx, cy), small[i][0]) + small[i][1] for i in idx)
+        clusters.append(((cx, cy), r))
+    big.sort(key=lambda a: -a[1])
+    return big, clusters
+
+
+def _vkey(p):
+    return (round(p[0], 6), round(p[1], 6))
+
+
+def warp_to_anchors(cells, big, size, origin):
+    """Move the nearest lattice node onto the centre of every big hole.
+
+    The move fades out smoothly over about one cell, so the tiling stays a
+    tiling (neighbouring cells share the moved vertices) and cells stay close
+    to their original shape.
+    """
+    verts = {}
+    for c in cells:
+        for p in c[1]:
+            verts[_vkey(p)] = p
+    vlist = list(verts.values())
+    moves = []
+    used = set()
+    for c, r in big:
+        best = None
+        bd = float('inf')
+        for v in vlist:
+            k = _vkey(v)
+            if k in used:
+                continue
+            d = G.dist(v, c)
+            if d < bd:
+                bd, best = d, v
+        if best is None or bd > size * 0.9:
+            continue
+        used.add(_vkey(best))
+        moves.append((best, G.sub(c, best)))
+    # every chosen node (moved or already in place) pins its neighbourhood:
+    # a move fades out before it reaches another chosen node, so each big
+    # hole keeps exactly one junction in its centre
+    radii = []
+    keep = []
+    for i, (v, d) in enumerate(moves):
+        L = G.length(d)
+        if L < 1e-12:
+            continue
+        R = size * 1.6
+        for j, (w, _) in enumerate(moves):
+            if i != j:
+                R = min(R, G.dist(v, w) * 0.95)
+        if R < L * 1.3:
+            continue  # would fold the grid; leave this hole on a plain ring
+        keep.append((v, d))
+        radii.append(R)
+    moves = keep
+    if not moves:
+        return cells
+
+    def warp(p):
+        x, y = p
+        for (v, d), R in zip(moves, radii):
+            t = G.dist(p, v) / R
+            if t < 1.0:
+                f = (1 - t * t) ** 2
+                x += d[0] * f
+                y += d[1] * f
+        return (x, y)
+
+    cache = {}
+    out = []
+    for kind, poly in cells:
+        q = []
+        for p in poly:
+            k = _vkey(p)
+            if k not in cache:
+                cache[k] = warp(p)
+            q.append(cache[k])
+        out.append((kind, q))
+    return out
+
+
+def _is_convex(poly):
+    n = len(poly)
+    sign = 0
     for i in range(n):
-        groups.setdefault(find(i), []).append(i)
-    shapes = []
-    for idx in groups.values():
-        if len(idx) < 2:
+        c = G.cross(G.sub(poly[(i + 1) % n], poly[i]), G.sub(poly[(i + 2) % n], poly[(i + 1) % n]))
+        if abs(c) < 1e-14:
             continue
-        pts = []
-        for k in idx:
-            c, r = items[k]
-            R = r + boss
-            ring = G.circle_poly(c, R, tol)
-            m = len(ring)
-            for q, p in enumerate(ring):
-                pts.append((p, (k, q, m, c, R)))
-        hull = _convex_hull(pts)
-        if len(hull) < 3:
-            continue
-        hp = [p for p, _ in hull]
-        tags = []
-        for q in range(len(hull)):
-            a = hull[q][1]
-            b = hull[(q + 1) % len(hull)][1]
-            if a[0] == b[0] and (a[1] + 1) % a[2] == b[1]:
-                tags.append(('arc', a[3][0], a[3][1], a[4]))
-            else:
-                tags.append(None)
-        shapes.append(B.Shape(hp, tags))
-    return shapes
+        sg = 1 if c > 0 else -1
+        if sign == 0:
+            sign = sg
+        elif sg != sign:
+            return False
+    return True
 
 
-def _cluster_anchors(holes, size, boss):
-    """Group nearby holes (e.g. a bolt circle) into one anchor (center, radius)."""
-    items = []
-    for h in holes:
-        pts = loop_points(h)
-        if len(pts) < 3:
+def _merge_polys(a, b):
+    """Union of two polygons that share exactly one edge (None otherwise)."""
+    if G.signed_area(a) < 0:
+        a = list(reversed(a))
+    if G.signed_area(b) < 0:
+        b = list(reversed(b))
+    ka = [_vkey(p) for p in a]
+    kb = [_vkey(p) for p in b]
+    na, nb = len(a), len(b)
+    bidx = {(kb[j], kb[(j + 1) % nb]): j for j in range(nb)}
+    for i in range(na):
+        u, v = ka[i], ka[(i + 1) % na]
+        j = bidx.get((v, u))
+        if j is None:
             continue
-        c = G.centroid(pts)
-        r = max(G.dist(c, p) for p in pts)
-        items.append([c, r])
-    parent = list(range(len(items)))
+        aw = [a[(i + 1 + k) % na] for k in range(na)]        # v ... u
+        bw = [b[(j + 1 + k) % nb] for k in range(nb)]        # u ... v
+        merged = aw + bw[1:-1]
+        keys = [_vkey(p) for p in merged]
+        if len(set(keys)) != len(keys):
+            return None
+        # drop collinear vertices
+        out = []
+        m = len(merged)
+        for k in range(m):
+            p0, p1, p2 = merged[k - 1], merged[k], merged[(k + 1) % m]
+            if abs(G.cross(G.sub(p1, p0), G.sub(p2, p1))) > 1e-12:
+                out.append(p1)
+        return out if len(out) >= 3 else None
+    return None
 
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
 
-    for i in range(len(items)):
-        for j in range(i + 1, len(items)):
-            ci, ri = items[i]
-            cj, rj = items[j]
-            if G.dist(ci, cj) < ri + rj + 2 * boss + size * 0.35:
-                parent[find(i)] = find(j)
-    groups = {}
-    for i in range(len(items)):
-        groups.setdefault(find(i), []).append(i)
-    anchors = []
-    for idx in groups.values():
-        if len(idx) == 1:
-            anchors.append((items[idx[0]][0], items[idx[0]][1]))
+def _shared_edges(entries):
+    edges = {}
+    for idx, e in enumerate(entries):
+        if e is None:
             continue
-        cx = sum(items[i][0][0] for i in idx) / len(idx)
-        cy = sum(items[i][0][1] for i in idx) / len(idx)
-        r = max(G.dist((cx, cy), items[i][0]) + items[i][1] for i in idx)
-        anchors.append(((cx, cy), r))
-    return anchors
+        poly = e['poly']
+        n = len(poly)
+        for i in range(n):
+            a, b = _vkey(poly[i]), _vkey(poly[(i + 1) % n])
+            key = (a, b) if a < b else (b, a)
+            edges.setdefault(key, []).append((idx, G.dist(poly[i], poly[(i + 1) % n])))
+    nb = {}
+    for lst in edges.values():
+        if len(lst) == 2:
+            (i, L), (j, _) = lst
+            nb.setdefault(i, {})
+            nb.setdefault(j, {})
+            nb[i][j] = nb[i].get(j, 0.0) + L
+            nb[j][i] = nb[j].get(i, 0.0) + L
+    return nb
 
 
 # ---------------------------------------------------------------------------
 # main entry
 # ---------------------------------------------------------------------------
+
+class _Ctx(object):
+    pass
+
 
 def generate(outer, holes, s, keepouts=(), max_cells=6000):
     """``outer``: list of Pieces; ``holes``/``keepouts``: lists of piece lists."""
@@ -343,115 +427,177 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
         shapes.append(hole_shape(h, s.boss, tol))
         if not (len(h) == 1 and h[0].kind == 'circle'):
             band_shapes(h, s.boss, tol, shapes, disks)
-    if s.hubs:
-        shapes.extend(hub_shapes(all_holes, s.boss, max(s.min_pocket, s.size * 0.25), tol))
     outer_shape = B.Shape(outer_pts)
 
-    anchors = _cluster_anchors(all_holes, s.size, s.boss) if s.anchor else []
+    big, small = _anchors(all_holes, s)
+    if not s.anchor:
+        big, small = [], []
 
     # --- pattern -----------------------------------------------------------
-    origin = ((obb[0] + obb[2]) * 0.5, (obb[1] + obb[3]) * 0.5)
-    if s.anchor and anchors:
-        origin = max(anchors, key=lambda a: a[1])[0]
+    rng = random.Random(s.seed)
+    center = ((obb[0] + obb[2]) * 0.5, (obb[1] + obb[3]) * 0.5)
+    if big:
+        origin = big[0][0]
+    else:
+        # no hole to lock on to: the seed shifts the lattice
+        origin = (center[0] + (rng.random() - 0.5) * s.size,
+                  center[1] + (rng.random() - 0.5) * s.size)
     st = s.style
     if st == 'triangles':
         cells = P.triangles(outer_pts, s.size, origin, s.angle)
     elif st == 'hexagons':
         cells = P.hexagons(outer_pts, s.size, origin, s.angle)
-    elif st == 'squares':
-        cells = P.squares(outer_pts, s.size, origin, s.angle)
-    elif st == 'diamonds':
-        cells = P.squares(outer_pts, s.size, origin, s.angle + math.pi / 4)
     elif st == 'pentagons':
         cells = P.pentagons(outer_pts, s.size, origin, s.angle)
-    elif st == 'circles':
-        cells = P.circles(outer_pts, s.size, origin, s.angle)
     elif st == 'voronoi':
-        cells = P.voronoi(outer_pts, s.size, s.angle, anchors, s.seed,
+        cells = P.voronoi(outer_pts, s.size, s.angle, big + small, s.seed,
                           s.randomness, s.relax, s.boss)
     elif st == 'truss':
-        tanchors = anchors if anchors else _cluster_anchors(all_holes, s.size, s.boss)
+        # the truss always runs through the holes: that is the whole point
+        tb, ts = _anchors(all_holes, s)
         cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
-                        tanchors, s.seed, s.relax, s.boss)
+                        tb + ts, s.seed, s.relax, s.boss)
     else:
         raise ValueError('unknown style %r' % st)
+    if st in ('triangles', 'hexagons', 'pentagons') and big:
+        cells = warp_to_anchors(cells, big, s.size, origin)
+    cells = [(k, G.dedupe(poly, 1e-7)) for k, poly in cells]
+    cells = [c for c in cells if len(c[1]) >= 3 and G.bbox_overlap(G.bbox(c[1]), obb)]
     res.cells = len(cells)
 
-    # --- pockets -----------------------------------------------------------
-    half = s.rib * 0.5
-    for cell in cells:
-        if cell[0] == 'circle':
-            _, c, r = cell
-            rr = r - half
-            if rr <= 0:
-                continue
-            # round holes are shrunk to fit instead of being clipped into
-            # crescents: cleaner and stronger next to holes and edges
-            rr = _circle_clearance(c, rr, outer_shape, s.border, shapes)
-            if rr < max(s.min_pocket * 0.5, (r - half) * 0.35):
-                if rr > 0:
-                    res.dropped += 1
-                continue
-            rr -= tol * 2
-            pts = G.circle_poly(c, rr, tol)
-            cand = B.Shape(pts, [('arc', c[0], c[1], rr)] * len(pts))
-            cell_poly = None
-        else:
-            cell_poly = cell[1]
-            ins = G.inset_convex(cell_poly, half)
-            if len(ins) < 3:
-                continue
-            cand = B.Shape(ins)
-        if not G.bbox_overlap(cand.bb, obb):
+    ctx = _Ctx()
+    ctx.s, ctx.tol, ctx.scale, ctx.obb = s, tol, scale, obb
+    ctx.outer_shape, ctx.shapes = outer_shape, shapes
+
+    # --- pockets per cell --------------------------------------------------
+    entries = []
+    for _, poly in cells:
+        e = {'poly': poly, 'drop': []}
+        e['pk'] = _cell_pockets(ctx, poly, _is_convex(poly), e['drop'])
+        e['area'] = sum(a for _, _, a in e['pk'])
+        entries.append(e)
+
+    # --- merge cells that would leave solid blocks ------------------------
+    if s.fill:
+        _merge_pass(ctx, entries)
+
+    for e in entries:
+        if e is None:
             continue
-        pieces = _clip_with_connectors(cand, outer_shape, shapes, scale, cell_poly,
-                                       s.rib, tol)
-        for loop in pieces:
-            poly = [p for p, _ in loop]
-            if abs(G.signed_area(poly)) < (s.min_pocket ** 2) * 0.25:
-                res.dropped += 1
-                res.reasons['area'] = res.reasons.get('area', 0) + 1
-                continue
-            if 2.0 * G.inscribed_radius(poly) < s.min_pocket:
-                res.dropped += 1
-                res.reasons['width'] = res.reasons.get('width', 0) + 1
-                continue
-            prims = loop_to_prims(loop, tol * 2)
-            if not prims:
-                res.dropped += 1
-                res.reasons['prims'] = res.reasons.get('prims', 0) + 1
-                continue
-            fl = fillet_loop(prims, s.corner_radius, tol)
-            if fl is None:
-                res.dropped += 1
-                res.reasons['fillet'] = res.reasons.get('fillet', 0) + 1
-                continue
-            fpoly = prims_polygon(fl, tol)
-            if not _inside(fpoly, poly, tol * 10 + scale * 1e-7):
-                res.dropped += 1
-                res.reasons['inside'] = res.reasons.get('inside', 0) + 1
-                continue
+        for why in e['drop']:
+            res.dropped += 1
+            res.reasons[why] = res.reasons.get(why, 0) + 1
+        for fl, fpoly, a in e['pk']:
             res.pockets.append(fl)
             res.polys.append(fpoly)
-            res.pocket_area += abs(G.signed_area(fpoly))
+            res.pocket_area += a
     res.seconds = time.time() - t0
     return res
 
 
-def _circle_clearance(c, rr, outer_shape, border, shapes):
-    if not outer_shape.contains(c):
-        return 0.0
-    best = min(rr, G.poly_boundary_dist(c, outer_shape.pts) - border)
-    for sh in shapes:
-        bb = sh.bb
-        if c[0] < bb[0] - best or c[0] > bb[2] + best or c[1] < bb[1] - best or c[1] > bb[3] + best:
+def _usable(ctx, e):
+    """Area of the cell that may be pocketed at all (inside border, off holes)."""
+    if 'usable' not in e:
+        parts = B.clip(B.Shape(e['poly']), ctx.outer_shape, ctx.shapes, ctx.scale)
+        a = 0.0
+        for lp, hs in parts:
+            a += abs(G.signed_area([p for p, _ in lp]))
+            for h in hs:
+                a -= abs(G.signed_area([p for p, _ in h]))
+        e['usable'] = a
+    return e['usable']
+
+
+def _merge_pass(ctx, entries):
+    s = ctx.s
+    min_gain = max(s.min_pocket ** 2 * 0.25, s.rib * s.size * 0.2)
+    for _pass in range(4):
+        nb = _shared_edges(entries)
+        weak = []
+        for i, e in enumerate(entries):
+            if e is None:
+                continue
+            ua = _usable(ctx, e)
+            if ua <= s.min_pocket ** 2 * 0.5:
+                continue
+            ratio = e['area'] / ua
+            if ratio < 0.5:
+                weak.append((ratio, i))
+        weak.sort()
+        used = set()
+        merged_any = False
+        for _ratio, i in weak:
+            if i in used or entries[i] is None:
+                continue
+            cand = sorted(((L, j) for j, L in nb.get(i, {}).items()
+                           if j not in used and entries[j] is not None), reverse=True)
+            for L, j in cand[:4]:
+                if L < s.rib * 1.5:
+                    continue
+                poly = _merge_polys(entries[i]['poly'], entries[j]['poly'])
+                if poly is None:
+                    continue
+                drop = []
+                pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
+                area = sum(a for _, _, a in pk)
+                if area - entries[i]['area'] - entries[j]['area'] > min_gain:
+                    entries[j] = {'poly': poly, 'pk': pk, 'area': area, 'drop': drop}
+                    entries[i] = None
+                    used.update((i, j))
+                    merged_any = True
+                    break
+        if not merged_any:
+            break
+
+
+def _cell_pockets(ctx, poly, convex, dropped=None):
+    """Pockets for one cell: list of (prims, polygon, area).
+
+    Reasons for skipped pieces are appended to ``dropped`` when given."""
+    s, tol = ctx.s, ctx.tol
+    if dropped is None:
+        dropped = []
+    half = s.rib * 0.5
+    extra = []
+    if convex:
+        ins = G.inset_convex(poly, half)
+        if len(ins) < 3:
+            return []
+        cand = B.Shape(ins)
+    else:
+        if G.signed_area(poly) < 0:
+            poly = list(reversed(poly))
+        cand = B.Shape(poly)
+        dk = set()
+        n = len(poly)
+        for i in range(n):
+            _stadium(poly[i], poly[(i + 1) % n], half, tol, extra, dk)
+    if not G.bbox_overlap(cand.bb, ctx.obb):
+        return []
+    pieces = _clip_with_connectors(cand, ctx.outer_shape, ctx.shapes + extra, ctx.scale,
+                                   poly, s.rib, tol)
+    out = []
+    for loop in pieces:
+        lpoly = [p for p, _ in loop]
+        why = None
+        if abs(G.signed_area(lpoly)) < (s.min_pocket ** 2) * 0.25:
+            why = 'area'
+        elif 2.0 * G.inscribed_radius(lpoly) < s.min_pocket:
+            why = 'width'
+        if why is None:
+            prims = loop_to_prims(loop, tol * 2)
+            fl = fillet_loop(prims, s.corner_radius, tol) if prims else None
+            if fl is None:
+                why = 'fillet'
+            else:
+                fpoly = prims_polygon(fl, tol)
+                if not _inside(fpoly, lpoly, tol * 10 + ctx.scale * 1e-7):
+                    why = 'inside'
+        if why is not None:
+            dropped.append(why)
             continue
-        if sh.contains(c):
-            return 0.0
-        d = G.poly_boundary_dist(c, sh.pts)
-        if d < best:
-            best = d
-    return best
+        out.append((fl, fpoly, abs(G.signed_area(fpoly))))
+    return out
 
 
 def _inside(test_pts, poly, tol):

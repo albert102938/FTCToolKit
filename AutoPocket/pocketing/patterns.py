@@ -1,8 +1,7 @@
 """Pattern generators.
 
-Every generator returns a list of cells. A cell is either
-``('poly', [pts])`` - a convex polygon whose edges are rib centre lines - or
-``('circle', center, radius)`` for round lightening holes.
+Every generator returns a list of cells ``('poly', [pts])``: convex polygons
+whose edges are rib centre lines.
 
 ``size`` is the nominal pocket size: every pattern is scaled so one cell
 covers roughly ``size * size`` of area, so switching styles keeps a similar
@@ -23,9 +22,6 @@ STYLES = [
     ('voronoi', 'Voronoi (organic)'),
     ('hexagons', 'Hexagons (honeycomb)'),
     ('pentagons', 'Pentagons (Cairo)'),
-    ('squares', 'Squares (grid)'),
-    ('diamonds', 'Diamonds'),
-    ('circles', 'Circles'),
 ]
 
 
@@ -89,19 +85,6 @@ def hexagons(outer_pts, size, origin, angle):
     return cells
 
 
-def squares(outer_pts, size, origin, angle):
-    s = size
-    bb = _local_bbox(outer_pts, origin, angle, s)
-    bb = (bb[0] - origin[0], bb[1] - origin[1], bb[2] - origin[0], bb[3] - origin[1])
-    cells = []
-    for i in _span(bb[0], bb[2], s):
-        for j in _span(bb[1], bb[3], s):
-            poly = [(i * s, j * s), ((i + 1) * s, j * s), ((i + 1) * s, (j + 1) * s), (i * s, (j + 1) * s)]
-            if _overlaps(poly, bb):
-                cells.append(('poly', _to_world(poly, origin, angle)))
-    return cells
-
-
 def pentagons(outer_pts, size, origin, angle):
     """Cairo pentagonal tiling with equal edge lengths."""
     g = size
@@ -148,24 +131,6 @@ def pentagons(outer_pts, size, origin, angle):
     return cells
 
 
-def circles(outer_pts, size, origin, angle):
-    d = size * math.sqrt(2.0 / SQ3)
-    bb = _local_bbox(outer_pts, origin, angle, d)
-    bb = (bb[0] - origin[0], bb[1] - origin[1], bb[2] - origin[0], bb[3] - origin[1])
-    dy = d * SQ3 / 2.0
-    cells = []
-    # shift so the origin sits at the centre of a lattice triangle (the solid web)
-    ox, oy = d * 0.5, dy / 3.0
-    for j in _span(bb[1], bb[3], dy):
-        for i in _span(bb[0], bb[2], d):
-            cx = i * d + (d * 0.5 if j % 2 else 0.0) + ox
-            cy = j * dy + oy
-            if bb[0] - d < cx < bb[2] + d and bb[1] - d < cy < bb[3] + d:
-                c = G.rotate((cx + origin[0], cy + origin[1]), angle, origin)
-                cells.append(('circle', c, d * 0.5))
-    return cells
-
-
 def _hex_points(bb, spacing, rng, jitter):
     dy = spacing * SQ3 / 2.0
     pts = []
@@ -206,7 +171,11 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
     placed = []
     for c, r in sorted(anchors, key=lambda a: -a[1]):
         rho = _ring_radius(r, size, margin)
-        if any(G.dist(c, pc) < rho + pr for pc, pr in placed):
+        # stay clear of rings already placed around neighbouring holes so the
+        # hole centre is still a Voronoi vertex (ribs meet in the middle)
+        for pc, pr in placed:
+            rho = min(rho, G.dist(c, pc) - pr * 1.1)
+        if rho < r + margin * 0.5 or rho < spacing * 0.25:
             continue
         placed.append((c, rho))
         k = int(round(2 * math.pi * rho / spacing))
