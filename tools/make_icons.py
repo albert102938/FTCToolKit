@@ -91,15 +91,14 @@ def icon(px, ss=8):
     wall = ImageChops.subtract(inner, ImageChops.offset(inner, int(2 * f * ss), 0))
     img.paste(Image.new('RGBA', (N, N), BLUE_DARK), (0, 0), wall)
     if hole:
-        # outlined like the pockets, its left wall in the darker blue
+        # outlined like the pockets; one flat blue, since a darker wall on
+        # one side makes it look off centre at this size
         R = hr * f * ss
         hm = Image.new('L', (N, N), 0)
         ImageDraw.Draw(hm).ellipse([cc[0] - R, cc[1] - R, cc[0] + R, cc[1] + R], fill=255)
         hin = hm.filter(ImageFilter.MinFilter(2 * w + 1))
         img.putalpha(ImageChops.subtract(img.getchannel('A'), ImageChops.subtract(hm, hin)))
         img.paste(Image.new('RGBA', (N, N), BLUE), (0, 0), hin)
-        hw = ImageChops.subtract(hin, ImageChops.offset(hin, int(1.0 * f * ss), 0))
-        img.paste(Image.new('RGBA', (N, N), BLUE_DARK), (0, 0), hw)
     return img.resize((px, px), Image.BOX)
 
 
