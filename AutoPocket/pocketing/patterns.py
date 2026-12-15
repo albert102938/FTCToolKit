@@ -321,7 +321,7 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
     kept = _drop_edge_slivers(kept, max(t * 0.12, min_h), outer_pts, near)
     kept = _merge_shallow(kept, outer_pts, math.radians(28))
     if min_angle > 0:
-        kept = _merge_narrow(kept, outer_pts, math.radians(min_angle))
+        kept = _merge_narrow(kept, outer_pts, math.radians(min_angle), near * 1.2)
     if sym:
         kept = sym.prune(kept)
     return [('poly', c) for c in extend_to_outline(kept, outer_pts, t, rib * 0.75)]
@@ -565,7 +565,7 @@ def find_mirror(anchors, t):
     return Mirror(best[1], best[2], best[3])
 
 
-def _merge_narrow(cells, outer, min_ang):
+def _merge_narrow(cells, outer, min_ang, near=0.0):
     """Keep ribs at least ``min_ang`` apart where they meet.
 
     Where two ribs leave a node at a small angle, the corner fillets of the
@@ -573,9 +573,29 @@ def _merge_narrow(cells, outer, min_ang):
     becomes a solid blob. One of the two ribs is removed (its two cells are
     joined), as long as both of its ends keep at least two ribs. The rib
     whose far end has the most ribs goes first (that node is relieved too),
-    then the longer one."""
+    then the longer one.
+
+    The edge frame counts as a rib too: at a node closer than ``near`` to
+    the outline (a hole next to the edge), a rib leaving almost along the
+    frame leaves a long thin wedge of pocket between them that ends in
+    solid material, so it is removed as well."""
     outer = G.dedupe(list(outer), 1e-4)
     no = len(outer)
+    fcache = {}
+
+    def frame_dirs(p):
+        """Directions of the outline next to p, if p is near the outline."""
+        kp = k(p)
+        if kp not in fcache:
+            out = []
+            for i in range(no):
+                a, b = outer[i], outer[(i + 1) % no]
+                if G.dist(a, b) < 1e-6 or G.seg_dist(p, a, b) >= near:
+                    continue
+                u = G.norm(G.sub(b, a))
+                out += [math.atan2(u[1], u[0]), math.atan2(-u[1], -u[0])]
+            fcache[kp] = out or None
+        return fcache[kp]
 
     def k(p):
         return (round(p[0], 6), round(p[1], 6))
@@ -602,9 +622,17 @@ def _merge_narrow(cells, outer, min_ang):
                 pos[k(p)] = p
         cands = []
         for v, nbs in ribs.items():
+            pv = pos[v]
+            fd = frame_dirs(pv) if near > 0 else None
+            if fd:
+                for q in nbs:
+                    a = math.atan2(pos[q][1] - pv[1], pos[q][0] - pv[0])
+                    for f in fd:
+                        diff = abs((a - f + math.pi) % (2 * math.pi) - math.pi)
+                        if diff < min_ang:
+                            cands.append((-100, -G.dist(pv, pos[q]), v, q))
             if len(nbs) < 2:
                 continue
-            pv = pos[v]
             dirs = sorted(nbs, key=lambda q: math.atan2(pos[q][1] - pv[1], pos[q][0] - pv[0]))
             m = len(dirs)
             for i in range(m):
@@ -625,7 +653,7 @@ def _merge_narrow(cells, outer, min_ang):
             ok = True
             for e in (v, q):
                 if e not in outl:
-                    outl[e] = on_outline(pos[e])
+                    outl[e] = on_outline(pos[e]) or (near > 0 and frame_dirs(pos[e]) is not None)
                 if len(ribs.get(e, ())) - 1 < 2 and not outl[e]:
                     ok = False
             if not ok:
