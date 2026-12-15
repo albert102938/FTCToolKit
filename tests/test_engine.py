@@ -8,7 +8,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
 
-from sample_plates import PLATES  # noqa: E402
+from sample_plates import PLATES, SMALL_PLATES  # noqa: E402
 from pocketing import engine, geom as G  # noqa: E402
 from pocketing.engine import loop_points  # noqa: E402
 
@@ -154,6 +154,21 @@ def test_truss_symmetry_and_angles():
     assert m is not None and abs(m.n[0]) > 0.999 and abs(m.m[0] - 16.39) < 0.05
 
 
+
+def test_small_plates():
+    """Small and odd parts (106 x 43 mm plate, 20 mm strip, disc, L, ...)
+    get pockets in every style and size; where the size is too big for the
+    part it is made smaller, with a note."""
+    for name, fn in SMALL_PLATES.items():
+        outer, holes = fn()
+        for st in STYLES:
+            for size in (1.5, 2.5, 3.5):
+                s = engine.Settings(style=st, size=size, rib=0.3, border=0.4, boss=0.3)
+                res = engine.generate(outer, holes, s)
+                assert res.pockets and not res.warnings, (name, st, size)
+                assert res.pocket_area > 0.25 * res.plate_area, (name, st, size)
+                check(outer, holes, s, res)
+
 if __name__ == '__main__':
     test_ribs_meet_in_bearing_centres()
     print('centres ok')
@@ -163,5 +178,7 @@ if __name__ == '__main__':
     print('frame ok')
     test_truss_symmetry_and_angles()
     print('symmetry ok')
+    test_small_plates()
+    print('small ok')
     test_random_sweep()
     print('sweep ok')

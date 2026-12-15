@@ -962,10 +962,14 @@ def _drop_edge_slivers(tris, min_h, outer=None, near=0.0):
                 if count[key(a, b)] == 1 and L > 0 and a2 / L < min_h:
                     flat = True
             # a rim triangle lying wholly within the edge frame (plus a rib
-            # and a pocket) has nothing to pocket: it would stay solid
+            # and a pocket) has nothing to pocket: it would stay solid. Its
+            # corners alone do not tell: on a small plate every node is
+            # near the edge, yet a triangle across the plate is roomy
             if not flat and near > 0 and outer is not None:
                 if any(count[key(tr[i], tr[(i + 1) % 3])] == 1 for i in range(3)):
-                    if max(dist_out(p) for p in tr) < near:
+                    probes = list(tr) + [G.centroid(tr)] + [
+                        G.lerp(tr[i], tr[(i + 1) % 3], 0.5) for i in range(3)]
+                    if max(dist_out(p) for p in probes) < near:
                         flat = True
             if not flat:
                 out.append(tr)

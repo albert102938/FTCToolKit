@@ -838,5 +838,7 @@ def describe(res):
         return '<b>' + '<br>'.join(res.warnings) + '</b>'
     pct = int(round(res.removed_fraction * 100))
     txt = '<b>%d pockets</b> &nbsp;·&nbsp; ~%d%% of face area removed' % (len(res.pockets), pct)
+    for note in getattr(res, 'notes', ()):
+        txt += '<br>' + note
     txt += '<br><i>computed in %.1f s</i>' % res.seconds
     return txt

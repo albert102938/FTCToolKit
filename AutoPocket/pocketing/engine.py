@@ -14,6 +14,7 @@ Design rules applied to every result:
 * pockets the tool cannot enter (narrower than ``min_pocket``) are dropped.
 """
 
+import copy
 import math
 import random
 import time
@@ -74,6 +75,7 @@ class Result(object):
         self.cells = 0
         self.seconds = 0.0
         self.warnings = []
+        self.notes = []        # information only (e.g. a changed setting)
         self.reasons = {}
 
     @property
@@ -424,7 +426,39 @@ class _Ctx(object):
 
 
 def generate(outer, holes, s, keepouts=(), max_cells=6000):
-    """``outer``: list of Pieces; ``holes``/``keepouts``: lists of piece lists."""
+    """``outer``: list of Pieces; ``holes``/``keepouts``: lists of piece lists.
+
+    On a small or narrow part the chosen pocket size may leave no pockets,
+    or big solid areas (the truss, for one, needs nodes off a straight line
+    and room between them). Then smaller pocket sizes are tried, and the
+    one that removes clearly more material wins; a note says so."""
+    t0 = time.time()
+    res = _generate(outer, holes, s, keepouts, max_cells)
+    best = res
+    size = s.size
+    floor = max(3.0 * s.rib, 2.0 * min_width(s))
+    for _try in range(3):
+        if res.warnings or best.pocket_area >= LOW_FILL * best.plate_area:
+            break
+        size *= 0.75
+        if size < floor:
+            break
+        s2 = copy.copy(s)
+        s2.size = size
+        r2 = _generate(outer, holes, s2, keepouts, max_cells)
+        if r2.pockets and not r2.warnings and r2.pocket_area > best.pocket_area * 1.15:
+            r2.notes = ['Pocket size reduced to %.1f mm, which suits this part better '
+                        'than %.1f mm.' % (size * 10.0, s.size * 10.0)]
+            best = r2
+    best.seconds = time.time() - t0
+    return best
+
+
+# below this share of the plate pocketed, smaller pocket sizes are tried
+LOW_FILL = 0.4
+
+
+def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     t0 = time.time()
     res = Result()
     tol = s.tol

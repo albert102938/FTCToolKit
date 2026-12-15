@@ -162,3 +162,32 @@ PLATES = {
     'ftc': ftc_side_plate,
     'ftc_round': ftc_round_plate,
 }
+
+
+# small and odd parts: every style must still give pockets on them
+def _rect(w, h, r, holes):
+    return rounded_polygon([(0, 0), (w, 0), (w, h), (0, h)], r), [circle(c, rr) for c, rr in holes]
+
+
+def _corners(w, h, m=0.6, r=0.2):
+    return [((x, y), r) for x in (m, w - m) for y in (m, h - m)]
+
+
+def _disc():
+    holes = [circle((3 + 2.2 * math.cos(a), 3 + 2.2 * math.sin(a)), 0.2) for a in (0, 2.09, 4.19)]
+    return [circle((3, 3), 3)[0]], holes + [circle((3, 3), 0.5)]
+
+
+SMALL_PLATES = {
+    'plate106x43': lambda: _rect(10.6, 4.3, 0.3, _corners(10.6, 4.3)),
+    'strip100x20': lambda: _rect(10, 2, 0.2, [((0.6, 1), 0.2), ((5, 1), 0.2), ((9.4, 1), 0.2)]),
+    'square50': lambda: _rect(5, 5, 0.3, _corners(5, 5)),
+    'bearing60': lambda: _rect(6, 6, 0.4, _corners(6, 6) + [((3, 3), 0.7)]),
+    'l_bracket': lambda: (rounded_polygon([(0, 0), (8, 0), (8, 2.5), (2.5, 2.5), (2.5, 8), (0, 8)], 0.3),
+                          [circle(c, 0.2) for c in ((0.6, 0.6), (7.4, 0.6), (7.4, 1.9), (0.6, 7.4),
+                                                    (1.9, 7.4))]),
+    'triangle': lambda: (rounded_polygon([(0, 0), (9, 0), (4.5, 7)], 0.4),
+                         [circle(c, 0.2) for c in ((1.2, 0.6), (7.8, 0.6), (4.5, 5.8))]),
+    'disc60': _disc,
+    'no_holes': lambda: _rect(8, 4, 0.3, []),
+}

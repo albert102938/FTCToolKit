@@ -90,6 +90,10 @@ any outline, and keeps the holes that are already in it.
   would cut it.
 * **No useless pockets:** pockets narrower than *Min pocket width* (or the
   tool diameter, with *No solid blocks* on), and tiny slivers, are left solid.
+* **Small parts:** on a small or narrow part (e.g. a 106 x 43 mm plate or a
+  20 mm strip) the chosen *Pocket size* may fit no pockets, or leave most of
+  the part solid. Then smaller sizes are tried, and if one removes clearly
+  more material it is used; the dialog says which size it took.
 
 The plate material always stays in one piece. Pockets never touch each other,
 the edge or a hole.
