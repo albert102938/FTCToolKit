@@ -244,5 +244,12 @@ python tools/render_preview.py rail docs
 * Only the selected face's edges are used. Holes that don't reach that face,
   such as blind holes drilled from the other side, aren't seen. Add them as
   keep-out regions.
+* Edges drawn as splines (common in parts imported from DXF or other CAD
+  programs) are converted back into lines and arcs within 0.02 mm before
+  pocketing. Without that, a spline outline turned into thousands of tiny
+  segments and could take minutes.
+* If a part fails, the error is written to `AutoPocket/last_run.log` and the
+  plate outline and settings to `AutoPocket/last_plate.json` (saved before
+  the computation starts, so it is there even if Fusion is stopped).
 * The tool doesn't run a structural (FEA) analysis. For parts that carry high
   loads, use thicker ribs and the Truss pattern, and check the part yourself.

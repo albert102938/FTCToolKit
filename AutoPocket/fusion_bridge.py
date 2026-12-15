@@ -165,7 +165,8 @@ def read_plate(face, frame):
         for ce in lp.coEdges:
             e = ce.edge
             pieces.append(_curve_piece(e.geometry, e.evaluator, frame))
-        loops = engine.chain_pieces(pieces)
+        # 10 micron: spline edges (e.g. from a DXF) may not meet exactly
+        loops = engine.chain_pieces(pieces, tol=1e-3)
         if not loops:
             continue
         if lp.isOuter and outer is None:
@@ -216,7 +217,7 @@ def _fingerprint(loops):
 class Job(object):
     """Everything needed for one run, computed once per settings change."""
 
-    def __init__(self, face_sel, keepout_sel, settings):
+    def __init__(self, face_sel, keepout_sel, settings, case_file=None):
         self.face_sel = face_sel
         self.face = native(face_sel)
         self.frame = plate_frame(self.face)
@@ -227,6 +228,13 @@ class Job(object):
         key = (_fingerprint([outer] + holes + keepouts), settings.key())
         res = _cache.get(key)
         if res is None:
+            if case_file:
+                # saved before computing, so a part that fails or hangs can
+                # still be sent for diagnosis
+                try:
+                    engine.dump_case(case_file, outer, holes, keepouts, settings)
+                except Exception:
+                    pass
             res = engine.generate(outer, holes, settings, keepouts)
             _cache.clear()
             _cache[key] = res

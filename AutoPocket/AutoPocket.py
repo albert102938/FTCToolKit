@@ -295,7 +295,7 @@ def execute(inputs, final):
     label = dict(patterns.STYLES)[d['style']].split(' (')[0]
     name = 'Auto Pocket - %s' % label
     design = adsk.fusion.Design.cast(_app.activeProduct)
-    job = bridge.Job(face, kos, settings)
+    job = bridge.Job(face, kos, settings, CASE_FILE)
     res = job.res
     info = inputs.itemById('info')
     if info:
@@ -406,7 +406,12 @@ class PreviewHandler(adsk.core.CommandEventHandler):
             bridge.clear_preview()
             info = inputs.itemById('info')
             if info:
-                info.formattedText = '<b>Preview failed:</b> %s' % e
+                info.formattedText = '<b>Preview failed:</b> %s: %s' % (type(e).__name__, e)
+            try:
+                with open(LOG_FILE, 'w') as f:
+                    f.write(traceback.format_exc())
+            except Exception:
+                pass
 
 
 def randomize(inputs):

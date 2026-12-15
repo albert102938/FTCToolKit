@@ -428,6 +428,129 @@ class _Ctx(object):
     pass
 
 
+# ---------------------------------------------------------------------------
+# free-form curves (splines, e.g. from a DXF) -> lines and arcs
+# ---------------------------------------------------------------------------
+
+FIT_TOL = 0.002   # cm: a spline within 20 micron of an arc or line becomes one
+
+
+def _fit_circle(pts):
+    """Least-squares circle (Kasa): (center, radius) or None."""
+    n = len(pts)
+    mx = sum(p[0] for p in pts) / n
+    my = sum(p[1] for p in pts) / n
+    suu = suv = svv = suuu = svvv = suvv = svuu = 0.0
+    for x, y in pts:
+        u, v = x - mx, y - my
+        suu += u * u
+        suv += u * v
+        svv += v * v
+        suuu += u * u * u
+        svvv += v * v * v
+        suvv += u * v * v
+        svuu += v * u * u
+    det = suu * svv - suv * suv
+    if abs(det) < 1e-18:
+        return None
+    bu = 0.5 * (suuu + suvv)
+    bv = 0.5 * (svvv + svuu)
+    uc = (bu * svv - bv * suv) / det
+    vc = (suu * bv - suv * bu) / det
+    c = (mx + uc, my + vc)
+    r = math.sqrt(uc * uc + vc * vc + (suu + svv) / n)
+    return c, r
+
+
+def _curve_pieces(pts, tol, depth=0):
+    """A stroked curve as lines and arcs within ``tol`` of it."""
+    a, b = pts[0], pts[-1]
+    if len(pts) <= 2:
+        return [Piece('line', [a, b])]
+    if max(G.seg_dist(p, a, b) for p in pts) <= tol:
+        return [Piece('line', [a, b])]
+    fit = _fit_circle(pts)
+    if fit is not None and fit[1] < 1e3:
+        c, r = fit
+        if max(abs(G.dist(p, c) - r) for p in pts) <= tol:
+            pc = Piece('arc', list(pts), c, r)
+            a0, sweep = _arc_info(pc)
+            # turning one way only (a real arc, not a wiggle about it)
+            turns = [G.cross(G.sub(pts[k], pts[k - 1]), G.sub(pts[k + 1], pts[k]))
+                     for k in range(1, len(pts) - 1)]
+            if abs(sweep) < 2 * math.pi - 1e-6 and (all(t >= -1e-12 for t in turns)
+                                                     or all(t <= 1e-12 for t in turns)):
+                arc_pts = G.arc_points(c, r, a0, sweep, tol * 0.25)
+                arc_pts[0], arc_pts[-1] = a, b
+                return [Piece('arc', arc_pts, c, r)]
+    if depth > 24 or len(pts) < 4:
+        return [Piece('line', [pts[k], pts[k + 1]]) for k in range(len(pts) - 1)]
+    # split at the point farthest from the chord
+    k = max(range(1, len(pts) - 1), key=lambda i: G.seg_dist(pts[i], a, b))
+    return (_curve_pieces(pts[:k + 1], tol, depth + 1)
+            + _curve_pieces(pts[k:], tol, depth + 1))
+
+
+def _same_arc(p, q, tol):
+    return (p.kind == 'arc' and q.kind == 'arc' and G.dist(p.center, q.center) < tol * 5
+            and abs(p.radius - q.radius) < tol * 5)
+
+
+def normalize_loop(pieces, tol=FIT_TOL):
+    """Replace free-form curves of a loop by lines and arcs, and join
+    neighbouring arcs of one circle and lines in one direction. A loop of
+    a single circle becomes one circle piece. Thousands of tiny segments
+    (a spline as stroked) would make every keep-out a crowd of shapes and
+    the pocketing very slow."""
+    if not any(pc.kind == 'curve' for pc in pieces):
+        return pieces
+    # a whole loop on one circle (a round hole drawn as splines) is a circle
+    allp = [p for pc in pieces for p in pc.pts]
+    if len(allp) >= 8:
+        fit = _fit_circle(allp)
+        if fit is not None and fit[1] < 1e3:
+            c, r = fit
+            if max(abs(G.dist(p, c) - r) for p in allp) <= tol:
+                cp = G.circle_poly(c, r, tol * 0.25)
+                return [Piece('circle', cp + [cp[0]], c, r)]
+    out = []
+    for pc in pieces:
+        if pc.kind == 'curve' and pc.pts and len(pc.pts) >= 2:
+            out.extend(_curve_pieces(G.dedupe(list(pc.pts), 1e-9) or list(pc.pts[:1]) * 2, tol))
+        else:
+            out.append(pc)
+    merged = []
+    for pc in out:
+        if merged:
+            last = merged[-1]
+            if _same_arc(last, pc, tol):
+                c, r = last.center, last.radius
+                pts = last.pts + pc.pts[1:]
+                tmp = Piece('arc', pts, c, r)
+                a0, sweep = _arc_info(tmp)
+                if abs(sweep) < 2 * math.pi - 1e-6:
+                    merged[-1] = Piece('arc', pts, c, r)
+                    continue
+            if last.kind == 'line' and pc.kind == 'line':
+                a, m, b = last.pts[0], last.pts[-1], pc.pts[-1]
+                if G.seg_dist(m, a, b) <= tol * 0.5:
+                    merged[-1] = Piece('line', [a, b])
+                    continue
+        merged.append(pc)
+    if len(merged) > 1 and _same_arc(merged[-1], merged[0], tol):
+        first = merged.pop(0)
+        last = merged.pop()
+        pts = last.pts + first.pts[1:]
+        tmp = Piece('arc', pts, last.center, last.radius)
+        a0, sweep = _arc_info(tmp)
+        if abs(abs(sweep) - 2 * math.pi) < 1e-3 and not merged:
+            c, r = last.center, last.radius
+            cp = G.circle_poly(c, r, tol * 0.25)
+            return [Piece('circle', cp + [cp[0]], c, r)]
+        merged = [Piece('arc', pts, last.center, last.radius)] + merged
+    return merged
+
+
 def generate(outer, holes, s, keepouts=(), max_cells=6000):
     """``outer``: list of Pieces; ``holes``/``keepouts``: lists of piece lists.
 
@@ -436,6 +559,9 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
     and room between them). Then smaller pocket sizes are tried, and the
     one that removes clearly more material wins; a note says so."""
     t0 = time.time()
+    outer = normalize_loop(list(outer))
+    holes = [normalize_loop(list(h)) for h in holes]
+    keepouts = [normalize_loop(list(k)) for k in keepouts]
     res = _generate(outer, holes, s, keepouts, max_cells)
     obb = G.bbox(loop_points(outer))
     small = min(obb[2] - obb[0], obb[3] - obb[1]) < 4.0 * s.size

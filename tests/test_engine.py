@@ -216,6 +216,37 @@ def test_truss_kinks():
     out = P.fix_kinks([('poly', left), ('poly', right)], outer2, [], math.radians(35), 0.6, 0.45)
     assert len(out) == 1 and abs(G.signed_area(out[0][1]) - 12.8) < 1e-9, out
 
+
+def test_spline_outline():
+    """A part whose outline and holes are free-form curves (splines, as from
+    a DXF, stroked into many tiny segments) is turned back into lines and
+    arcs: it pockets like the original, and fast."""
+    import time
+    from pocketing.engine import Piece
+    outer, holes = SMALL_PLATES['bearing60']()
+
+    def as_curves(loop, parts):
+        pts = loop_points(loop)
+        pts = [G.lerp(pts[i], pts[(i + 1) % len(pts)], t / 4.0)
+               for i in range(len(pts)) for t in range(4)]
+        pts.append(pts[0])
+        k = max(2, len(pts) // parts)
+        return [Piece('curve', pts[i:min(i + k, len(pts) - 1) + 1])
+                for i in range(0, len(pts) - 1, k)]
+    o2 = as_curves(outer, 8)
+    h2 = [as_curves(h, 3) for h in holes]
+    n = engine.normalize_loop(o2)
+    assert all(pc.kind in ('line', 'arc') for pc in n) and len(n) < 20, [pc.kind for pc in n]
+    assert engine.normalize_loop(h2[-1])[0].kind == 'circle'
+    for st in STYLES:
+        s = engine.Settings(style=st, size=2.5, rib=0.3, border=0.4, boss=0.3)
+        t = time.time()
+        res = engine.generate(o2, h2, s)
+        assert time.time() - t < 20, st
+        ref = engine.generate(outer, holes, s)
+        assert abs(res.pocket_area - ref.pocket_area) < 0.1 * ref.pocket_area, st
+        check(outer, holes, s, res)
+
 if __name__ == '__main__':
     test_ribs_meet_in_bearing_centres()
     print('centres ok')
@@ -231,5 +262,7 @@ if __name__ == '__main__':
     print('mirror ok')
     test_truss_kinks()
     print('kinks ok')
+    test_spline_outline()
+    print('splines ok')
     test_random_sweep()
     print('sweep ok')
