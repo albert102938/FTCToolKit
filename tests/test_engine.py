@@ -1,0 +1,98 @@
+"""Design-rule checks for the pocket engine (run: python -m pytest tests)."""
+
+import math
+import os
+import random
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
+
+from sample_plates import PLATES  # noqa: E402
+from pocketing import engine, geom as G  # noqa: E402
+from pocketing.engine import loop_points  # noqa: E402
+
+STYLES = ['triangles', 'truss', 'voronoi', 'hexagons', 'pentagons', 'squares', 'diamonds', 'circles']
+
+
+def _seg_seg_dist(a, b, c, d):
+    return min(G.seg_dist(a, c, d), G.seg_dist(b, c, d), G.seg_dist(c, a, b), G.seg_dist(d, a, b))
+
+
+def _poly_dist(p, q):
+    best = float('inf')
+    for i in range(len(p)):
+        a, b = p[i], p[(i + 1) % len(p)]
+        for j in range(len(q)):
+            c, d = q[j], q[(j + 1) % len(q)]
+            dd = _seg_seg_dist(a, b, c, d)
+            if dd < best:
+                best = dd
+    return best
+
+
+def check(outer, holes, s, res):
+    tol = 0.002  # 20 micron slack for polygonisation
+    outer_pts = loop_points(outer)
+    hole_pts = [loop_points(h) for h in holes]
+    polys = res.polys
+    for pk in res.pockets:
+        for i, p in enumerate(pk):
+            if p.kind == 'circle':
+                continue
+            nxt = pk[(i + 1) % len(pk)]
+            assert G.dist(p.b, nxt.a) < 1e-7, 'loop not closed'
+    for poly in polys:
+        assert abs(G.signed_area(poly)) > 0
+        for p in poly[::3]:
+            assert G.point_in_poly(p, outer_pts), 'pocket outside plate'
+            assert G.poly_boundary_dist(p, outer_pts) >= s.border - tol, 'border violated'
+            for h in hole_pts:
+                assert not G.point_in_poly(p, h), 'pocket inside hole'
+                assert G.poly_boundary_dist(p, h) >= s.boss - tol, 'boss violated'
+    bbs = [G.bbox(p) for p in polys]
+    for i in range(len(polys)):
+        for j in range(i + 1, len(polys)):
+            if not G.bbox_overlap(bbs[i], bbs[j], s.rib):
+                continue
+            d = _poly_dist(polys[i], polys[j])
+            assert d >= s.rib - tol, 'rib too thin: %.4f' % d
+
+
+def test_default_all_styles():
+    for name, fn in PLATES.items():
+        outer, holes = fn()
+        for st in STYLES:
+            s = engine.Settings(style=st, size=1.8, rib=0.3, border=0.45, boss=0.3,
+                                corner_radius=0.16, min_pocket=0.45)
+            res = engine.generate(outer, holes, s)
+            assert res.pockets, (name, st)
+            check(outer, holes, s, res)
+
+
+def test_random_sweep():
+    rng = random.Random(7)
+    for trial in range(40):
+        name = rng.choice(list(PLATES))
+        outer, holes = PLATES[name]()
+        s = engine.Settings(style=rng.choice(STYLES),
+                            size=rng.uniform(1.2, 3.5),
+                            rib=rng.uniform(0.2, 0.5),
+                            border=rng.uniform(0.3, 0.8),
+                            boss=rng.uniform(0.2, 0.5),
+                            corner_radius=rng.choice([0.1, 0.16, 0.2]),
+                            angle=rng.uniform(0, math.pi),
+                            seed=rng.randint(0, 999),
+                            anchor=rng.random() < 0.7,
+                            randomness=rng.random(),
+                            relax=rng.randint(0, 3))
+        s.min_pocket = 2 * s.corner_radius + 0.1
+        res = engine.generate(outer, holes, s)
+        check(outer, holes, s, res)
+
+
+if __name__ == '__main__':
+    test_default_all_styles()
+    print('default ok')
+    test_random_sweep()
+    print('sweep ok')

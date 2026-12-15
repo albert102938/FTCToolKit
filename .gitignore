@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+AutoPocket/settings.json
+.pytest_cache/

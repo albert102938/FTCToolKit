@@ -1,0 +1,396 @@
+"""Auto Pocket - automatic lightening pockets for flat plates (Fusion 360 add-in).
+
+Select the flat face of a plate (or the plate body), pick a pattern and the
+rib / border / hole-boss sizes, and the add-in draws a sketch of filleted
+pockets and cuts them through the plate.
+"""
+
+import json
+import math
+import os
+import traceback
+
+import adsk.core
+import adsk.fusion
+
+from .pocketing import engine, patterns
+from . import fusion_bridge as bridge
+
+CMD_ID = 'AutoPocketCmd'
+CMD_NAME = 'Auto Pocket'
+CMD_TIP = ('Automatically pocket a flat plate to make it lighter while keeping '
+           'ribs, borders and material around holes.')
+PANEL_IDS = ['SolidModifyPanel']
+WORKSPACE_ID = 'FusionSolidEnvironment'
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESOURCES = os.path.join(HERE, 'resources')
+SETTINGS_FILE = os.path.join(HERE, 'settings.json')
+
+OPERATIONS = [
+    ('through', 'Cut through plate'),
+    ('depth', 'Cut to depth (partial pockets)'),
+    ('sketch', 'Sketch only (no cut)'),
+]
+
+# id, label, default (cm), tooltip
+LENGTH_INPUTS = [
+    ('size', 'Pocket size', 2.5,
+     'Approximate size of one pocket (cell spacing). Smaller = more, smaller pockets.'),
+    ('rib', 'Rib width', 0.3,
+     'Width of the ribs left between neighbouring pockets.'),
+    ('border', 'Border width', 0.4,
+     'Solid material kept along the outside edge of the plate.'),
+    ('boss', 'Material around holes', 0.3,
+     'Ring of material kept around every hole and keep-out region.'),
+    ('corner_radius', 'Corner radius', 0.16,
+     'Fillet on every pocket corner. Use at least your end mill radius '
+     '(1/8" bit = 1.6 mm).'),
+    ('min_pocket', 'Min pocket width', 0.5,
+     'Pockets narrower than this are left solid (tool must fit).'),
+]
+
+DEFAULTS = {
+    'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hubs': True,
+    'seed': 1, 'randomness': 0.6, 'relax': 2,
+    'operation': 'through', 'depth': 0.15, 'preview': True,
+}
+for _id, _label, _val, _tip in LENGTH_INPUTS:
+    DEFAULTS[_id] = _val
+
+_app = None
+_ui = None
+_handlers = []
+
+
+# ---------------------------------------------------------------------------
+# settings persistence
+# ---------------------------------------------------------------------------
+
+def load_settings():
+    data = dict(DEFAULTS)
+    try:
+        with open(SETTINGS_FILE, 'r') as f:
+            saved = json.load(f)
+        for k, v in saved.items():
+            if k in data:
+                data[k] = v
+    except Exception:
+        pass
+    return data
+
+
+def save_settings(data):
+    try:
+        with open(SETTINGS_FILE, 'w') as f:
+            json.dump(data, f, indent=2)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# dialog
+# ---------------------------------------------------------------------------
+
+def _units_mgr():
+    design = adsk.fusion.Design.cast(_app.activeProduct)
+    return design.unitsManager if design else None
+
+
+def _length_expr(cm):
+    um = _units_mgr()
+    if um:
+        return um.formatInternalValue(cm, um.defaultLengthUnits, True)
+    return '%g mm' % (cm * 10)
+
+
+def build_inputs(inputs, d):
+    sel = inputs.addSelectionInput('plate', 'Plate',
+                                   'Select the flat face of the plate (or the plate body)')
+    sel.addSelectionFilter('PlanarFaces')
+    sel.addSelectionFilter('SolidBodies')
+    sel.setSelectionLimits(1, 1)
+
+    dd = inputs.addDropDownCommandInput('style', 'Pattern', adsk.core.DropDownStyles.TextListDropDownStyle)
+    for key, label in patterns.STYLES:
+        dd.listItems.add(label, key == d['style'], '')
+    dd.tooltip = 'Shape of the pockets'
+
+    g = inputs.addGroupCommandInput('g_geo', 'Ribs and pockets')
+    g.isExpanded = True
+    for key, label, _default, tip in LENGTH_INPUTS:
+        vi = g.children.addValueInput(key, label, _units_mgr().defaultLengthUnits if _units_mgr() else 'mm',
+                                      adsk.core.ValueInput.createByString(_length_expr(d[key])))
+        vi.tooltip = tip
+
+    g2 = inputs.addGroupCommandInput('g_pat', 'Pattern options')
+    g2.isExpanded = True
+    ang = g2.children.addValueInput('angle', 'Pattern angle', 'deg',
+                                    adsk.core.ValueInput.createByString('%g deg' % math.degrees(d['angle'])))
+    ang.tooltip = 'Rotate the pattern.'
+    b = g2.children.addBoolValueInput('anchor', 'Align ribs to holes', True, '', bool(d['anchor']))
+    b.tooltip = ('Line the pattern up with the biggest hole and make ribs radiate from '
+                 'holes (Voronoi), so the load paths run hole to hole.')
+    b = g2.children.addBoolValueInput('hubs', 'Solid hubs on hole groups', True, '', bool(d['hubs']))
+    b.tooltip = ('Holes that sit close together (bearing + bolt pattern, motor face) get one '
+                 'clean solid hub instead of thin pockets squeezed between them.')
+    sp = g2.children.addIntegerSpinnerCommandInput('seed', 'Random seed', 0, 9999, 1, int(d['seed']))
+    sp.tooltip = 'Change to get a different Voronoi / truss layout.'
+    fs = g2.children.addFloatSpinnerCommandInput('randomness', 'Randomness', '', 0.0, 1.0, 0.1,
+                                                 float(d['randomness']))
+    fs.tooltip = '0 = regular honeycomb-like cells, 1 = fully irregular (Voronoi).'
+    sp = g2.children.addIntegerSpinnerCommandInput('relax', 'Smoothing passes', 0, 10, 1, int(d['relax']))
+    sp.tooltip = 'More passes make Voronoi / truss cells more even.'
+
+    g3 = inputs.addGroupCommandInput('g_ko', 'Keep-out regions (optional)')
+    g3.isExpanded = False
+    ko = g3.children.addSelectionInput('keepout', 'Keep solid',
+                                       'Sketch profiles or closed sketch curves that must stay solid')
+    ko.addSelectionFilter('Profiles')
+    ko.addSelectionFilter('SketchCurves')
+    ko.setSelectionLimits(0, 0)
+    ko.tooltip = ('Areas that must not be pocketed (motor bodies, standoffs, wire pass-throughs...). '
+                  'They get the same material ring as holes.')
+
+    g4 = inputs.addGroupCommandInput('g_out', 'Output')
+    g4.isExpanded = True
+    op = g4.children.addDropDownCommandInput('operation', 'Operation',
+                                             adsk.core.DropDownStyles.TextListDropDownStyle)
+    for key, label in OPERATIONS:
+        op.listItems.add(label, key == d['operation'], '')
+    g4.children.addValueInput('depth', 'Pocket depth',
+                              _units_mgr().defaultLengthUnits if _units_mgr() else 'mm',
+                              adsk.core.ValueInput.createByString(_length_expr(d['depth'])))
+    g4.children.addBoolValueInput('preview', 'Live preview', True, '', bool(d['preview']))
+
+    info = inputs.addTextBoxCommandInput('info', '', 'Select the plate face.', 3, True)
+    info.isFullWidth = True
+    update_visibility(inputs)
+
+
+def _dd_key(inp, options):
+    item = inp.selectedItem
+    if item is None:
+        return options[0][0]
+    for key, label in options:
+        if label == item.name:
+            return key
+    return options[0][0]
+
+
+def read_inputs(inputs):
+    d = {}
+    d['style'] = _dd_key(inputs.itemById('style'), patterns.STYLES)
+    for key, _l, _d, _t in LENGTH_INPUTS:
+        d[key] = inputs.itemById(key).value
+    d['angle'] = inputs.itemById('angle').value
+    d['anchor'] = inputs.itemById('anchor').value
+    d['hubs'] = inputs.itemById('hubs').value
+    d['seed'] = inputs.itemById('seed').value
+    d['randomness'] = inputs.itemById('randomness').value
+    d['relax'] = inputs.itemById('relax').value
+    d['operation'] = _dd_key(inputs.itemById('operation'), OPERATIONS)
+    d['depth'] = inputs.itemById('depth').value
+    d['preview'] = inputs.itemById('preview').value
+    return d
+
+
+def to_settings(d):
+    return engine.Settings(style=d['style'], size=d['size'], rib=d['rib'], border=d['border'],
+                           boss=d['boss'], corner_radius=d['corner_radius'],
+                           min_pocket=d['min_pocket'], angle=d['angle'], anchor=d['anchor'],
+                           hubs=d['hubs'], seed=d['seed'], randomness=d['randomness'],
+                           relax=d['relax'])
+
+
+def update_visibility(inputs):
+    style = _dd_key(inputs.itemById('style'), patterns.STYLES)
+    organic = style in ('voronoi', 'truss')
+    inputs.itemById('seed').isVisible = organic
+    inputs.itemById('relax').isVisible = organic
+    inputs.itemById('randomness').isVisible = style == 'voronoi'
+    inputs.itemById('angle').isVisible = style not in ('truss',)
+    op = _dd_key(inputs.itemById('operation'), OPERATIONS)
+    inputs.itemById('depth').isVisible = op == 'depth'
+
+
+def selections(inputs):
+    plate = inputs.itemById('plate')
+    face = bridge.plate_face_from_selection(plate.selection(0).entity) if plate.selectionCount else None
+    ko = inputs.itemById('keepout')
+    kos = [ko.selection(i).entity for i in range(ko.selectionCount)]
+    return face, kos
+
+
+def validate(inputs):
+    d = read_inputs(inputs)
+    face, _ = selections(inputs)
+    if face is None:
+        return False, 'Select the flat face of a plate.'
+    if d['rib'] <= 0:
+        return False, 'Rib width must be greater than zero.'
+    if d['size'] <= d['rib'] + 2 * d['corner_radius']:
+        return False, 'Pocket size must be larger than rib width + 2 x corner radius.'
+    if d['border'] < 0 or d['boss'] < 0 or d['corner_radius'] < 0 or d['min_pocket'] < 0:
+        return False, 'Sizes cannot be negative.'
+    if d['min_pocket'] < 2 * d['corner_radius']:
+        return False, 'Min pocket width must be at least 2 x corner radius (the tool must fit).'
+    if d['operation'] == 'depth' and d['depth'] <= 0:
+        return False, 'Pocket depth must be greater than zero.'
+    return True, ''
+
+
+def execute(inputs, final):
+    d = read_inputs(inputs)
+    face, kos = selections(inputs)
+    settings = to_settings(d)
+    label = dict(patterns.STYLES)[d['style']].split(' (')[0]
+    name = 'Auto Pocket - %s' % label
+    res, sketch, feature = bridge.run(face, kos, settings, d['operation'], d['depth'], name)
+    info = inputs.itemById('info')
+    if info:
+        info.formattedText = bridge.describe(res)
+    if final:
+        save_settings(d)
+        design = adsk.fusion.Design.cast(_app.activeProduct)
+        bridge.group_timeline(design, sketch, feature, name)
+        if res.warnings:
+            _ui.messageBox('\n'.join(res.warnings), CMD_NAME)
+        elif not res.pockets:
+            _ui.messageBox('No pockets fit on this plate with the current settings.\n'
+                           'Try a smaller pocket size, rib width, border or hole margin.', CMD_NAME)
+    return res
+
+
+# ---------------------------------------------------------------------------
+# event handlers
+# ---------------------------------------------------------------------------
+
+class CreatedHandler(adsk.core.CommandCreatedEventHandler):
+    def notify(self, args):
+        try:
+            cmd = args.command
+            cmd.isExecutedWhenPreEmpted = False
+            cmd.okButtonText = 'Pocket'
+            build_inputs(cmd.commandInputs, load_settings())
+            for event, handler in ((cmd.execute, ExecuteHandler()),
+                                   (cmd.executePreview, PreviewHandler()),
+                                   (cmd.inputChanged, InputChangedHandler()),
+                                   (cmd.validateInputs, ValidateHandler()),
+                                   (cmd.destroy, DestroyHandler())):
+                event.add(handler)
+                _handlers.append(handler)
+        except Exception:
+            _ui.messageBox('Auto Pocket failed to start:\n' + traceback.format_exc())
+
+
+class ExecuteHandler(adsk.core.CommandEventHandler):
+    def notify(self, args):
+        try:
+            execute(args.command.commandInputs, True)
+        except Exception:
+            args.executeFailed = True
+            args.executeFailedMessage = 'Auto Pocket failed.'
+            _ui.messageBox('Auto Pocket failed:\n' + traceback.format_exc())
+
+
+class PreviewHandler(adsk.core.CommandEventHandler):
+    def notify(self, args):
+        inputs = args.command.commandInputs
+        try:
+            if not inputs.itemById('preview').value:
+                return
+            ok, _msg = validate(inputs)
+            if not ok:
+                return
+            execute(inputs, False)
+        except Exception as e:
+            info = inputs.itemById('info')
+            if info:
+                info.formattedText = '<b>Preview failed:</b> %s' % e
+
+
+class InputChangedHandler(adsk.core.InputChangedEventHandler):
+    def notify(self, args):
+        try:
+            # args.inputs is only the group holding the changed input
+            inputs = args.input.parentCommand.commandInputs
+            update_visibility(inputs)
+            if args.input.id in ('plate',):
+                face, _ = selections(inputs)
+                plate = inputs.itemById('plate')
+                if plate.selectionCount and face is None:
+                    inputs.itemById('info').formattedText = \
+                        '<b>That selection has no flat face.</b> Pick a planar face or a plate body.'
+        except Exception:
+            pass
+
+
+class ValidateHandler(adsk.core.ValidateInputsEventHandler):
+    def notify(self, args):
+        try:
+            inputs = args.firingEvent.sender.commandInputs
+            ok, msg = validate(inputs)
+            args.areInputsValid = ok
+            info = inputs.itemById('info')
+            if not ok and info:
+                info.formattedText = msg
+        except Exception:
+            args.areInputsValid = False
+
+
+class DestroyHandler(adsk.core.CommandEventHandler):
+    def notify(self, args):
+        pass
+
+
+# ---------------------------------------------------------------------------
+# add-in lifecycle
+# ---------------------------------------------------------------------------
+
+def run(context):
+    global _app, _ui
+    try:
+        _app = adsk.core.Application.get()
+        _ui = _app.userInterface
+        cmd_def = _ui.commandDefinitions.itemById(CMD_ID)
+        if cmd_def:
+            cmd_def.deleteMe()
+        cmd_def = _ui.commandDefinitions.addButtonDefinition(CMD_ID, CMD_NAME, CMD_TIP, RESOURCES)
+        clip = os.path.join(RESOURCES, 'toolclip.png')
+        if os.path.exists(clip):
+            cmd_def.toolClipFilename = clip
+        handler = CreatedHandler()
+        cmd_def.commandCreated.add(handler)
+        _handlers.append(handler)
+
+        ws = _ui.workspaces.itemById(WORKSPACE_ID)
+        for pid in PANEL_IDS:
+            panel = ws.toolbarPanels.itemById(pid) if ws else None
+            if panel and not panel.controls.itemById(CMD_ID):
+                ctrl = panel.controls.addCommand(cmd_def)
+                try:
+                    ctrl.isPromoted = True
+                    ctrl.isPromotedByDefault = True
+                except Exception:
+                    pass
+    except Exception:
+        if _ui:
+            _ui.messageBox('Auto Pocket failed to load:\n' + traceback.format_exc())
+
+
+def stop(context):
+    try:
+        ws = _ui.workspaces.itemById(WORKSPACE_ID)
+        for pid in PANEL_IDS:
+            panel = ws.toolbarPanels.itemById(pid) if ws else None
+            ctrl = panel.controls.itemById(CMD_ID) if panel else None
+            if ctrl:
+                ctrl.deleteMe()
+        cmd_def = _ui.commandDefinitions.itemById(CMD_ID)
+        if cmd_def:
+            cmd_def.deleteMe()
+        _handlers.clear()
+    except Exception:
+        if _ui:
+            _ui.messageBox('Auto Pocket failed to unload:\n' + traceback.format_exc())
