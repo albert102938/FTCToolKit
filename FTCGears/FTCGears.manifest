@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "10b198aa-9d32-4f62-a0a5-0e8476c4ab52",
+	"author": "",
+	"description": {
+		"": "FTC Gear Generator: spur, helical and double-helical (herringbone) involute gears with a mating gear at the right centre distance, shaft bores (hex, round, D) and hubs. Made for FTC teams."
+	},
+	"version": "1.0.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

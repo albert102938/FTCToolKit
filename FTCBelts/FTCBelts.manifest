@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "9066b7a2-b3fe-4666-a7af-fd53931af397",
+	"author": "",
+	"description": {
+		"": "FTC Belt Generator: closed GT2, GT3 and HTD 5M timing belts around two pulleys at the exact centre distance for the tooth count, optionally with both pulleys. Made for FTC teams."
+	},
+	"version": "1.0.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

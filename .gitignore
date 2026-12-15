@@ -4,3 +4,5 @@ AutoPocket/settings.json
 .pytest_cache/
 AutoPocket/last_run.log
 AutoPocket/last_plate.json
+FTC*/settings.json
+FTC*/last_run.log

@@ -1,0 +1,587 @@
+"""Run the four FTC add-ins against a small fake ``adsk`` API.
+
+Checks what can be checked without Fusion: every dialog builds, reads back
+the values it was given, validates and describes itself; and every part is
+built as sketches whose curves form closed chains (each sketch point shared
+by exactly two curves), with the features called in a sensible order, both
+with Sweep's twist angle and with the loft fallback for helical gears.
+"""
+
+import importlib
+import math
+import os
+import re
+import sys
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, '..')
+sys.path.insert(0, ROOT)
+
+
+# ---------------------------------------------------------------- adsk.core
+class Point3D(object):
+    def __init__(self, x=0.0, y=0.0, z=0.0):
+        self.x, self.y, self.z = float(x), float(y), float(z)
+
+    @classmethod
+    def create(cls, x=0.0, y=0.0, z=0.0):
+        return cls(x, y, z)
+
+    def distanceTo(self, o):
+        return math.sqrt((self.x - o.x) ** 2 + (self.y - o.y) ** 2 + (self.z - o.z) ** 2)
+
+
+class Vector3D(Point3D):
+    pass
+
+
+class Matrix3D(object):
+    def __init__(self):
+        self.translation = Vector3D()
+        self.rotation = 0.0
+
+    @classmethod
+    def create(cls):
+        return cls()
+
+    def setToRotation(self, angle, axis, origin):
+        self.rotation = angle
+        return True
+
+
+class ValueInput(object):
+    def __init__(self, real=None, text=None):
+        self.real, self.text = real, text
+
+    @classmethod
+    def createByReal(cls, v):
+        return cls(real=float(v))
+
+    @classmethod
+    def createByString(cls, s):
+        m = re.match(r'\s*([-0-9.eE]+)\s*(deg|mm)?', s)
+        v = float(m.group(1))
+        if m.group(2) == 'deg':
+            v = math.radians(v)
+        elif m.group(2) == 'mm':
+            v *= 0.1
+        return cls(real=v, text=s)
+
+
+class ObjectCollection(list):
+    @classmethod
+    def create(cls):
+        return cls()
+
+    def add(self, o):
+        self.append(o)
+
+
+# ------------------------------------------------------- dialog inputs (fake)
+class Input(object):
+    def __init__(self, id_, value=None):
+        self.id = id_
+        self.value = value
+        self.isVisible = True
+        self.tooltip = ''
+
+
+class ListItem(object):
+    def __init__(self, name, sel):
+        self.name, self.isSelected = name, sel
+
+
+class ListItems(object):
+    def __init__(self):
+        self.items = []
+
+    def add(self, name, sel, icon=''):
+        self.items.append(ListItem(name, sel))
+
+    @property
+    def count(self):
+        return len(self.items)
+
+    def item(self, i):
+        return self.items[i]
+
+
+class DropDown(Input):
+    def __init__(self, id_):
+        Input.__init__(self, id_)
+        self.listItems = ListItems()
+
+    @property
+    def selectedItem(self):
+        for it in self.listItems.items:
+            if it.isSelected:
+                return it
+        return None
+
+
+class Inputs(object):
+    def __init__(self, registry):
+        self.reg = registry
+
+    def _add(self, inp):
+        assert inp.id not in self.reg, 'duplicate input id %s' % inp.id
+        self.reg[inp.id] = inp
+        return inp
+
+    def addValueInput(self, id_, label, unit, vi):
+        return self._add(Input(id_, vi.real))
+
+    def addIntegerSpinnerCommandInput(self, id_, label, lo, hi, step, val):
+        assert lo <= val <= hi, (id_, val)
+        return self._add(Input(id_, int(val)))
+
+    def addFloatSpinnerCommandInput(self, id_, label, unit, lo, hi, step, val):
+        return self._add(Input(id_, float(val)))
+
+    def addBoolValueInput(self, id_, label, is_check, icon, val):
+        return self._add(Input(id_, bool(val)))
+
+    def addDropDownCommandInput(self, id_, label, style):
+        return self._add(DropDown(id_))
+
+    def addGroupCommandInput(self, id_, label):
+        g = self._add(Input(id_))
+        g.children = Inputs(self.reg)
+        g.isExpanded = True
+        return g
+
+    def addTextBoxCommandInput(self, id_, label, text, rows, ro):
+        t = self._add(Input(id_))
+        t.formattedText = text
+        t.isFullWidth = False
+        return t
+
+    def itemById(self, id_):
+        return self.reg.get(id_)
+
+
+core = types.ModuleType('adsk.core')
+core.Point3D, core.Vector3D, core.Matrix3D = Point3D, Vector3D, Matrix3D
+core.ValueInput, core.ObjectCollection = ValueInput, ObjectCollection
+core.DropDownStyles = types.SimpleNamespace(TextListDropDownStyle=0)
+for _n in ('CommandCreatedEventHandler', 'CommandEventHandler', 'InputChangedEventHandler',
+           'ValidateInputsEventHandler'):
+    setattr(core, _n, object)
+
+
+# ----------------------------------------------------------- adsk.fusion
+class Ops(object):
+    NewBodyFeatureOperation = 'new'
+    JoinFeatureOperation = 'join'
+    CutFeatureOperation = 'cut'
+
+
+class Plane(object):
+    """origin + sketch x / y axes in component space (cm)."""
+
+    def __init__(self, o, ex, ey):
+        self.o, self.ex, self.ey = o, ex, ey
+
+
+class SketchPoint(object):
+    def __init__(self, p):
+        self.geometry = Point3D(p.x, p.y, 0.0)
+
+
+class Curve(object):
+    def __init__(self, kind, a, b, pts, center=None, radius=None):
+        self.kind, self.startSketchPoint, self.endSketchPoint = kind, a, b
+        self.pts, self.center, self.radius = pts, center, radius
+
+
+def _sp(p):
+    return p if isinstance(p, SketchPoint) else SketchPoint(p)
+
+
+def _xy(p):
+    g = p.geometry if isinstance(p, SketchPoint) else p
+    return (g.x, g.y)
+
+
+class Curves(object):
+    def __init__(self, sk):
+        self.sk = sk
+        self.sketchLines = types.SimpleNamespace(addByTwoPoints=self.line)
+        self.sketchArcs = types.SimpleNamespace(addByThreePoints=self.arc)
+        self.sketchCircles = types.SimpleNamespace(addByCenterRadius=self.circle)
+        self.sketchFittedSplines = types.SimpleNamespace(add=self.spline)
+
+    def _keep(self, c):
+        self.sk.curves.append(c)
+        return c
+
+    def line(self, a, b):
+        a, b = _sp(a), _sp(b)
+        return self._keep(Curve('line', a, b, [_xy(a), _xy(b)]))
+
+    def arc(self, a, m, b):
+        a, b = _sp(a), _sp(b)
+        p0, p1, p2 = _xy(a), _xy(m), _xy(b)
+        cr = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
+        assert abs(cr) > 1e-14, 'collinear arc points'
+        pts = [p0, p1, p2]
+        if cr < 0:          # Fusion keeps arcs counter-clockwise
+            a, b = b, a
+            pts = pts[::-1]
+        return self._keep(Curve('arc', a, b, pts))
+
+    def circle(self, c, r):
+        sp = SketchPoint(c)
+        cc = _xy(sp)
+        pts = [(cc[0] + r * math.cos(t * math.pi / 32), cc[1] + r * math.sin(t * math.pi / 32))
+               for t in range(64)]
+        return self._keep(Curve('circle', None, None, pts, cc, r))
+
+    def spline(self, coll):
+        assert len(coll) >= 2
+        a, b = _sp(coll[0]), _sp(coll[-1])
+        return self._keep(Curve('spline', a, b, [_xy(p) for p in coll]))
+
+
+class Profile(object):
+    def __init__(self, loops, area):
+        self.profileLoops = types.SimpleNamespace(count=len(loops))
+        self.loops = loops
+        self._area = area
+
+    def areaProperties(self, acc=None):
+        return types.SimpleNamespace(area=self._area)
+
+
+def _area(pts):
+    return 0.5 * sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
+                     for i in range(len(pts)))
+
+
+def _inside(p, pts):
+    x, y = p
+    c = False
+    j = len(pts) - 1
+    for i in range(len(pts)):
+        if (pts[i][1] > y) != (pts[j][1] > y):
+            if x < pts[i][0] + (y - pts[i][1]) * (pts[j][0] - pts[i][0]) / (pts[j][1] - pts[i][1]):
+                c = not c
+        j = i
+    return c
+
+
+class Sketch(object):
+    def __init__(self, plane):
+        self.plane = plane
+        self.curves = []
+        self.isComputeDeferred = False
+        self.name = ''
+        self.sketchCurves = Curves(self)
+
+    def modelToSketchSpace(self, p):
+        o, ex, ey = self.plane.o, self.plane.ex, self.plane.ey
+        d = (p.x - o[0], p.y - o[1], p.z - o[2])
+        return Point3D(sum(d[i] * ex[i] for i in range(3)), sum(d[i] * ey[i] for i in range(3)), 0)
+
+    def chains(self):
+        """Closed loops of curves: every sketch point must join exactly two."""
+        loops = []
+        deg = {}
+        for c in self.curves:
+            if c.kind == 'circle':
+                loops.append(c.pts)
+                continue
+            for p in (c.startSketchPoint, c.endSketchPoint):
+                deg[id(p)] = deg.get(id(p), 0) + 1
+        assert all(v == 2 for v in deg.values()), 'open chain in sketch %s' % self.name
+        rest = [c for c in self.curves if c.kind != 'circle']
+        while rest:
+            c = rest.pop(0)
+            start = c.startSketchPoint
+            pts = list(c.pts)
+            cur = c.endSketchPoint
+            while cur is not start:
+                nxt = [q for q in rest if q.startSketchPoint is cur or q.endSketchPoint is cur][0]
+                rest.remove(nxt)
+                seg = nxt.pts if nxt.startSketchPoint is cur else nxt.pts[::-1]
+                pts.extend(seg[1:])
+                cur = nxt.endSketchPoint if nxt.startSketchPoint is cur else nxt.startSketchPoint
+            loops.append(pts[:-1])
+        return loops
+
+    @property
+    def profiles(self):
+        loops = self.chains()
+        profs = []
+        for i, L in enumerate(loops):
+            inner = [M for j, M in enumerate(loops) if j != i and _inside(M[0], L)]
+            # only loops directly inside this one
+            direct = [M for M in inner if not any(_inside(M[0], K) for K in inner if K is not M)]
+            area = abs(_area(L)) - sum(abs(_area(M)) for M in direct)
+            profs.append(Profile([L] + direct, area))
+        return types.SimpleNamespace(count=len(profs), item=lambda i: profs[i])
+
+
+class Features(object):
+    def __init__(self, comp):
+        self.comp = comp
+        self.log = comp.log
+        self.extrudeFeatures = types.SimpleNamespace(addSimple=self.extrude)
+        self.sweepFeatures = types.SimpleNamespace(createInput=self.sweep_input, add=self.sweep)
+        self.loftFeatures = types.SimpleNamespace(createInput=self.loft_input, add=self.loft)
+
+    def _body(self, op):
+        if op == 'new':
+            self.comp.bodies.append(object())
+        else:
+            assert self.comp.bodies, '%s before any body' % op
+
+    def extrude(self, prof, dist, op):
+        assert isinstance(prof, Profile), 'no profile to extrude'
+        assert dist.real > 0
+        self._body(op)
+        self.log.append(('extrude', op, dist.real, prof))
+        return object()
+
+    def createPath(self, line, chain=True):
+        return types.SimpleNamespace(line=line)
+
+    def sweep_input(self, prof, path, op):
+        assert isinstance(prof, Profile)
+        return SweepFeatureInput(prof, path, op)
+
+    def sweep(self, si):
+        self._body(si.op)
+        self.log.append(('sweep', si.op, si.twistAngle.real, si.prof))
+        return object()
+
+    def loft_input(self, op):
+        return types.SimpleNamespace(op=op, loftSections=ObjectCollection(), isSolid=False)
+
+    def loft(self, li):
+        assert li.isSolid and len(li.loftSections) >= 2
+        assert all(isinstance(p, Profile) for p in li.loftSections)
+        self._body(li.op)
+        self.log.append(('loft', li.op, len(li.loftSections), None))
+        return object()
+
+
+class SweepFeatureInput(object):
+    twistAngle = None     # a property on the class, as in Fusion's API
+
+    def __init__(self, prof=None, path=None, op=None):
+        self.prof, self.path, self.op = prof, path, op
+        self.twistAngle = ValueInput(0.0)
+
+
+class Component(object):
+    def __init__(self, design):
+        self.design = design
+        self.name = ''
+        self.log = []
+        self.bodies = []
+        self.sketch_list = []
+        self.xYConstructionPlane = Plane((0, 0, 0), (1, 0, 0), (0, 1, 0))
+        self.xZConstructionPlane = Plane((0, 0, 0), (1, 0, 0), (0, 0, -1))
+        comp = self
+
+        class _Planes(object):
+            def createInput(self):
+                inp = types.SimpleNamespace()
+
+                def set_off(base, v):
+                    inp.plane = Plane((base.o[0], base.o[1], base.o[2] + v.real), base.ex, base.ey)
+                inp.setByOffset = set_off
+                return inp
+
+            def add(self, inp):
+                return inp.plane
+        self.constructionPlanes = _Planes()
+
+        class _Sketches(object):
+            def add(self, plane):
+                sk = Sketch(plane)
+                comp.sketch_list.append(sk)
+                return sk
+        self.sketches = _Sketches()
+        self.features = Features(self)
+
+    @property
+    def bRepBodies(self):
+        return types.SimpleNamespace(count=len(self.bodies), item=lambda i: self.bodies[i])
+
+
+class Design(object):
+    def __init__(self):
+        self.components = []
+        design = self
+
+        class _Occs(object):
+            def addNewComponent(self, m):
+                c = Component(design)
+                c.transform = m
+                design.components.append(c)
+                return types.SimpleNamespace(component=c)
+        self.rootComponent = types.SimpleNamespace(occurrences=_Occs())
+
+
+fusion = types.ModuleType('adsk.fusion')
+fusion.FeatureOperations = Ops
+fusion.CalculationAccuracy = types.SimpleNamespace(LowCalculationAccuracy=0)
+fusion.SweepFeatureInput = SweepFeatureInput
+fusion.Design = types.SimpleNamespace(cast=lambda x: x)
+
+adsk = types.ModuleType('adsk')
+adsk.core, adsk.fusion = core, fusion
+sys.modules['adsk'] = adsk
+sys.modules['adsk.core'] = core
+sys.modules['adsk.fusion'] = fusion
+
+
+# ----------------------------------------------------------------- helpers
+def load(name):
+    return importlib.import_module('%s.%s' % (name, name))
+
+
+def dialog(tool, overrides=None):
+    """Build the dialog from the defaults (+ overrides), read it back."""
+    d = dict(tool.DEFAULTS)
+    d.update(overrides or {})
+    reg = {}
+    inputs = Inputs(reg)
+    tool.build_inputs(inputs, d)
+    inputs.addTextBoxCommandInput('info', '', '', 5, True)
+    back = tool.read(inputs)
+    for k, v in d.items():
+        got = back.get(k)
+        if got is None and k in ('hub_dia', 'hub_len'):
+            continue          # the belt dialog has no hub
+        if isinstance(v, float):
+            assert abs(got - v) < 1e-9, (k, v, got)
+        else:
+            assert got == v, (k, v, got)
+    tool._refresh(inputs)
+    return back, inputs
+
+
+def build(tool, d):
+    design = Design()
+    tool.make(design, d)
+    for comp in design.components:
+        for sk in comp.sketch_list:
+            # (a sweep path is a single open line)
+            if sk.curves and not (len(sk.curves) == 1 and sk.curves[0].kind == 'line'):
+                sk.chains()
+    return design
+
+
+def ops(comp):
+    return [(e[0], e[1]) for e in comp.log]
+
+
+# ------------------------------------------------------------------- tests
+def test_gears():
+    tool = load('FTCGears').tool
+    for over in ({}, {'type': 'helical', 'mate': 31}, {'type': 'double', 'teeth': 13, 'mate': 40,
+                                                         'hub_dia': 14.0, 'hub_len': 5.0},
+                 {'bore': 'rhex', 'bore_size': 8.0, 'bore_size2': 8.8, 'bore_preset': 'custom'},
+                 {'bore': 'none', 'bore_preset': 'custom', 'teeth': 8, 'shift': 0.4}):
+        d, _inp = dialog(tool, over)
+        assert tool.validate(d) == '', (over, tool.validate(d))
+        assert 'pitch' in tool.info(d)
+        des = build(tool, d)
+        assert len(des.components) == (2 if d['mate'] else 1)
+        for comp in des.components:
+            o = ops(comp)
+            assert o[0][1] == 'new' and all(x[1] in ('cut', 'join') for x in o[1:]), o
+            # the teeth stay inside the outside diameter (sketch in cm)
+            teeth = [sk for sk in comp.sketch_list if sk.curves]
+            ra = max(math.hypot(*p) for sk in teeth[:1] for c in sk.curves for p in c.pts)
+            g1, g2 = tool.gears(d)
+            assert ra <= max(g.ra for g in (g1, g2) if g) * 0.1 + 1e-6
+        if d['type'] != 'spur':
+            sw = [e for c in des.components for e in c.log if e[0] == 'sweep']
+            assert sw and all(abs(e[2]) > 0 for e in sw)
+            # the mating gear twists the other way
+            if d['mate']:
+                a = [e[2] for e in des.components[0].log if e[0] == 'sweep']
+                b = [e[2] for e in des.components[1].log if e[0] == 'sweep']
+                assert a[0] * b[0] < 0
+    # the loft fallback when Sweep has no twist angle
+    saved = fusion.SweepFeatureInput
+    fusion.SweepFeatureInput = type('SweepFeatureInput', (), {})
+    try:
+        d, _ = dialog(tool, {'type': 'double', 'mate': 20})
+        des = build(tool, d)
+        assert [e[0] for e in des.components[0].log][:2] == ['loft', 'loft']
+    finally:
+        fusion.SweepFeatureInput = saved
+    # problems are reported, not built
+    d, _ = dialog(tool, {'teeth': 6, 'module': 0.5, 'bore': 'round', 'bore_size': 8.0,
+                         'bore_preset': 'custom'})
+    assert tool.validate(d)
+
+
+def test_pulleys():
+    tool = load('FTCPulleys').tool
+    for over in ({}, {'profile': 'htd5', 'teeth': 24, 'belt_width': 9.0, 'flanges': 'one'},
+                 {'profile': 'gt3', 'flanges': 'none', 'hub_dia': 16.0, 'hub_len': 6.0}):
+        d, _ = dialog(tool, over)
+        assert tool.validate(d) == '', (over, tool.validate(d))
+        des = build(tool, d)
+        o = ops(des.components[0])
+        assert o[0] == ('extrude', 'new') and o[-1] == ('extrude', 'cut'), o
+        n_flanges = {'both': 2, 'one': 1, 'none': 0}[d['flanges']]
+        assert len(o) == 2 + n_flanges + (1 if d['hub_dia'] > 0 else 0)
+
+
+def test_belts():
+    tool = load('FTCBelts').tool
+    for over in ({}, {'mode': 'center', 'center': 75.0, 'n2': 40},
+                 {'profile': 'htd5', 'n1': 18, 'n2': 36, 'belt_teeth': 80, 'pulleys': False,
+                  'belt_width': 9.0},
+                 {'teeth_shown': False}):
+        d, _ = dialog(tool, over)
+        assert tool.validate(d) == '', (over, tool.validate(d))
+        assert 'centre distance' in tool.info(d)
+        des = build(tool, d)
+        belt = des.components[-1]
+        assert ops(belt) == [('extrude', 'new')]
+        prof = belt.log[0][3]
+        assert prof.profileLoops.count == 2
+        assert len(des.components) == (3 if d['pulleys'] else 1)
+        if d['pulleys']:
+            assert abs(des.components[1].transform.translation.x * 10 - tool.belt(d)[1]) < 1e-6
+    d, _ = dialog(tool, {'belt_teeth': 30, 'n1': 40, 'n2': 40})
+    assert tool.validate(d)
+
+
+def test_sprockets():
+    tool = load('FTCSprockets').tool
+    for over in ({}, {'mate': 30, 'links': 70}, {'chain': '35', 'thickness': 4.3, 'teeth': 12,
+                                                  'mate': 20, 'mode': 'center', 'center': 120.0},
+                 {'hub_dia': 15.0, 'hub_len': 4.0}):
+        d, _ = dialog(tool, over)
+        assert tool.validate(d) == '', (over, tool.validate(d))
+        des = build(tool, d)
+        assert len(des.components) == (2 if d['mate'] else 1)
+        if d['mate'] and d['path']:
+            names = [sk.name for sk in des.components[0].sketch_list]
+            assert any(n.startswith('Chain path') for n in names)
+        if d['mode'] == 'center' and d['mate']:
+            links, C = tool.drive(d)
+            assert links % 2 == 0 and C >= d['center'] - 1e-6
+
+
+def test_shared_copies_in_sync():
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import sync_shared
+    assert sync_shared.in_sync(), 'run tools/sync_shared.py'
+
+
+if __name__ == '__main__':
+    for name, fn in sorted(globals().items()):
+        if name.startswith('test_'):
+            fn()
+            print(name, 'ok')
