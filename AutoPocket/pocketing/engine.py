@@ -52,6 +52,8 @@ class Settings(object):
         self.relax = 2
         self.hub_min_r = 0.3      # cm  ribs meet at centres of holes this big
         self.fill = True          # merge cells so no solid blocks are left
+        self.rib_angle = 35.0     # deg truss: least angle between ribs at a node
+        self.symmetry = True      # truss: mirror the layout where the holes are
         self.tol = 0.0005         # cm  arc polygonisation tolerance
         for k, v in kw.items():
             if not hasattr(self, k):
@@ -449,10 +451,11 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
     disks = set()
     band_shapes(outer, s.border, tol, shapes, disks)
     all_holes = list(holes) + list(keepouts)
-    for h in all_holes:
-        shapes.append(hole_shape(h, s.boss, tol))
+    for hi, h in enumerate(all_holes):
+        m = hole_margin(h, s) if hi < len(holes) else s.boss
+        shapes.append(hole_shape(h, m, tol))
         if not (len(h) == 1 and h[0].kind == 'circle'):
-            band_shapes(h, s.boss, tol, shapes, disks)
+            band_shapes(h, m, tol, shapes, disks)
     outer_shape = B.Shape(outer_pts)
 
     big, small = _anchors(all_holes, s)
@@ -484,7 +487,8 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
         tb, ts = _anchors(all_holes, s, 2 * s.boss + s.rib)
         cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
                         tb + ts, s.seed, s.relax, s.boss, s.rib,
-                        (s.border + s.rib * 0.5 + 2 * min_width(s)) * 0.5)
+                        (s.border + s.rib * 0.5 + 2 * min_width(s)) * 0.5, s.rib_angle,
+                        s.symmetry, s.border + s.rib * 0.5 + min_width(s))
     else:
         raise ValueError('unknown style %r' % st)
     if st in ('triangles', 'hexagons', 'pentagons') and big:
@@ -569,19 +573,50 @@ def support_arcs(c, rho, polys):
     return arcs
 
 
+MAX_SUPPORT_GAP = 160.0  # deg: the ribs holding a hole must not all sit on one side
+
+
+def largest_gap(arcs, min_len):
+    """Largest stretch of the ring with no rib: (length in samples, angle of
+    its middle). None when no rib holds the hole at all."""
+    n = SUPPORT_SAMPLES
+    arcs = sorted(a for a in arcs if a[1] >= min_len)
+    if not arcs:
+        return None
+    best = None
+    for i, (k, ln) in enumerate(arcs):
+        k2 = arcs[(i + 1) % len(arcs)][0]
+        end = k + ln
+        gap = (k2 - end) % n if len(arcs) > 1 else n - ln
+        if best is None or gap > best[0]:
+            best = (gap, (end + gap * 0.5) * 2 * math.pi / n)
+    return best
+
+
 def is_supported(arcs, min_len):
-    """Two ribs (or more) hold the hole, or it sits embedded in solid."""
-    arcs = [a for a in arcs if a[1] >= min_len]
-    if len(arcs) >= 2:
-        return True
-    return len(arcs) == 1 and arcs[0][1] > SUPPORT_SAMPLES * 200 // 360
+    """Ribs (or the frame) hold the hole from all round: at least two ribs
+    and no side without one wider than MAX_SUPPORT_GAP, or the hole sits
+    embedded in solid."""
+    g = largest_gap(arcs, min_len)
+    if g is None:
+        return False
+    return g[0] <= SUPPORT_SAMPLES * MAX_SUPPORT_GAP / 360.0
+
+
+def hole_margin(h, s):
+    """Width of the material ring around a hole: the rib width around big
+    holes (bearings), so the ring looks and works like the ribs meeting it;
+    *Material around holes* around bolt holes."""
+    if _hole_circle(h)[1] >= s.hub_min_r:
+        return s.rib
+    return s.boss
 
 
 def hole_ring(h, s):
     pts = loop_points(h)
     c = G.centroid(pts)
     R = max(G.dist(c, p) for p in pts)
-    return c, R + s.boss + 0.04
+    return c, R + hole_margin(h, s) + 0.04
 
 
 def _ray_exit(c, u, poly, t0):
@@ -614,7 +649,7 @@ def _support_pass(ctx, entries, holes):
         c, rho = hole_ring(h, s)
         min_len = max(1, int(SUPPORT_SAMPLES * (s.rib * 0.3 / rho) / (2 * math.pi)))
         ring_bb = (c[0] - rho, c[1] - rho, c[0] + rho, c[1] + rho)
-        for _attempt in range(2):
+        for _attempt in range(3):
             owners = []
             for ei, e in enumerate(entries):
                 if e is None:
@@ -626,12 +661,10 @@ def _support_pass(ctx, entries, holes):
             arcs = support_arcs(c, rho, [(p, bb) for _, p, bb in owners])
             if is_supported(arcs, min_len):
                 break
-            n = SUPPORT_SAMPLES
-            good = [a for a in arcs if a[1] >= min_len]
-            if good:
-                k, ln = good[0]
-                mid = (k + ln * 0.5) * 2 * math.pi / n
-                dirs = [mid + math.pi]
+            g = largest_gap(arcs, min_len)
+            if g is not None:
+                # into the middle of the side that has no rib
+                dirs = [g[1]]
             else:
                 q = _nearest_on_poly(c, ctx.outer_shape.pts)
                 a0 = math.atan2(q[1] - c[1], q[0] - c[0]) if q else 0.0

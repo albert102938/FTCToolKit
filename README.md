@@ -32,16 +32,27 @@ any outline, and keeps the holes that are already in it.
   would meet the edge at a shallow angle (a long solid wedge) is left out.
   The frame is only wider where ribs meet it.
 * **Material around holes:** every hole (round, slot or any shape) keeps a ring
-  of *Material around holes*.
+  of *Material around holes*. Big holes (from the *for holes from Ø* size up,
+  e.g. bearings) get a ring exactly as wide as the ribs instead.
 * **Holes stay connected:** if a hole would end up floating inside a pocket,
   connector ribs are added, so no part can fall out. A hole close to the edge
   is tied to the edge frame by one short rib; others get ribs to the corners
   of their cell.
-* **Every hole held by at least two ribs:** a hole that hangs on one rib
-  gets a second rib straight through it, on the open side, so the hole sits
-  in the middle of a rib or on a junction, never on the side of a rib. That
-  rib always runs on until it meets material (another rib or the frame); it
-  never ends in the middle of a pocket. In Truss every hole is a node.
+* **Every hole held from all sides:** each hole is held by at least two ribs
+  (or the frame), and no side of it wider than 160° is left without one. A
+  hole whose ribs all sit on one side gets an extra rib into the middle of
+  the open side, so the hole sits in the middle of a rib or on a junction,
+  never on the side of a rib. That rib always runs on until it meets
+  material (another rib or the frame); it never ends in the middle of a
+  pocket. In Truss every hole is a node.
+* **No crowded truss nodes:** ribs that would leave a truss node at less
+  than *Min angle between ribs* (default 35°) are left out, because the corner
+  fillets of the thin pocket between them would fill the node with solid
+  material. Both ends of a removed rib keep at least two ribs.
+* **Symmetry:** Truss looks for a mirror line that maps holes onto holes of
+  the same size (within 0.5 mm). Around the mirrored holes the layout is
+  mirrored too, so mirrored holes get mirrored ribs. Turn it off with
+  *Mirror where holes are symmetric*.
 * **Ribs meet in hole centres:** every hole at least *for holes from Ø* big
   (default 6 mm, so a 14 mm bearing qualifies) gets ribs that meet in its
   centre like spokes. Triangles and hexagons bend the grid locally so a rib

@@ -206,9 +206,11 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
     return [('poly', c) for c in cells if len(c) >= 3]
 
 
-def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min_h=0.0):
+def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min_h=0.0,
+          min_angle=35.0, symmetry=True, near=0.0):
     rng = random.Random(seed)
     t = size * math.sqrt(4.0 / SQ3)
+    sym = find_mirror(anchors, t) if symmetry else None
     fixed = []
     for c, r in anchors:
         fixed.append(c)
@@ -261,6 +263,9 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
                 return False
         return True
     samples = [q for q in samples if keep(q, q in corners)]
+    if sym:
+        samples = sym.points(samples, lambda q: G.poly_boundary_dist(q, outer_pts) < 1e-4,
+                             set(map(_pkey, corners)), t)
     fixed.extend(samples)
 
     bb = G.bbox(outer_pts)
@@ -297,6 +302,12 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
             new.append(p if ok(p) else pts[idx])
         pts = new
         tris = delaunay.triangulate(pts)
+    if sym:
+        # mirrored holes get mirrored ribs: the free points are mirrored too,
+        # and where the triangulation could go either way (four points on a
+        # circle) the diagonal is flipped to match the other side
+        pts = pts[:nfix] + sym.points(pts[nfix:], ok, set(), t)
+        tris = sym.flip(pts, delaunay.triangulate(pts))
 
     kept = []
     for i, j, k in tris:
@@ -307,9 +318,335 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
         if G.signed_area(tri) < 0:
             tri.reverse()
         kept.append(tri)
-    kept = _drop_edge_slivers(kept, max(t * 0.12, min_h))
+    kept = _drop_edge_slivers(kept, max(t * 0.12, min_h), outer_pts, near)
     kept = _merge_shallow(kept, outer_pts, math.radians(28))
+    if min_angle > 0:
+        kept = _merge_narrow(kept, outer_pts, math.radians(min_angle))
+    if sym:
+        kept = sym.prune(kept)
     return [('poly', c) for c in extend_to_outline(kept, outer_pts, t, rib * 0.75)]
+
+
+def _pkey(p):
+    return (round(p[0], 6), round(p[1], 6))
+
+
+class Mirror(object):
+    """A mirror line that maps several holes onto holes of the same size."""
+
+    def __init__(self, m, n, matched):
+        self.m, self.n = m, n
+        self.a = (-n[1], n[0])
+        ss = [G.dot(G.sub(c, m), self.a) for c in matched]
+        dd = [abs(G.dot(G.sub(c, m), n)) for c in matched]
+        self.lo, self.hi, self.w = min(ss), max(ss), max(dd)
+        self.count = len(matched)
+
+    def side(self, p):
+        return G.dot(G.sub(p, self.m), self.n)
+
+    def mirror(self, p):
+        d = self.side(p)
+        return (p[0] - 2 * d * self.n[0], p[1] - 2 * d * self.n[1])
+
+    def inside(self, p, pad):
+        s = G.dot(G.sub(p, self.m), self.a)
+        return self.lo - pad <= s <= self.hi + pad and abs(self.side(p)) <= self.w + pad
+
+    def points(self, pts, valid, pinned, t):
+        """Make ``pts`` symmetric near the mirrored holes: points on the far
+        side are replaced by mirror images of those on the near side,
+        points close to the line are moved onto it. ``pinned`` points (plate
+        corners) always stay."""
+        eps = t * 0.15
+        pad = t * 0.6
+        out = []
+        for q in pts:
+            if _pkey(q) in pinned or not self.inside(q, pad):
+                out.append(q)
+                continue
+            d = self.side(q)
+            if d > eps:
+                continue
+            if d >= -eps:
+                q2 = (q[0] - d * self.n[0], q[1] - d * self.n[1])
+                out.append(q2 if valid(q2) else q)
+                continue
+            out.append(q)
+        add = []
+        for q in out:
+            if _pkey(q) in pinned or not self.inside(q, pad) or self.side(q) >= -eps:
+                continue
+            q2 = self.mirror(q)
+            if valid(q2) and all(G.dist(q2, x) > t * 0.3 for x in out + add):
+                add.append(q2)
+        return out + add
+
+    def prune(self, cells):
+        """Remove ribs whose mirror image is not a rib (where no symmetric
+        triangulation exists, e.g. four points on a circle, or where an
+        earlier step removed only one of two mirrored ribs)."""
+        cells = [list(c) for c in cells]
+        for _ in range(len(cells) + 5):
+            pos = {}
+            owner = {}
+            for ci, c in enumerate(cells):
+                for i in range(len(c)):
+                    pos[_pkey(c[i])] = c[i]
+                    owner[(_pkey(c[i]), _pkey(c[(i + 1) % len(c)]))] = (ci, i)
+            cell = 0.2
+            grid = {}
+            for kk, p in pos.items():
+                grid.setdefault((int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell))), []).append(kk)
+
+            def find(q):
+                gx, gy = int(math.floor(q[0] / cell)), int(math.floor(q[1] / cell))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for kk in grid.get((gx + dx, gy + dy), ()):
+                            if G.dist(pos[kk], q) < 0.05:
+                                return kk
+                return None
+            mir = {}
+            for kk, p in pos.items():
+                if self.inside(p, 0.0):
+                    j = find(self.mirror(p))
+                    if j is not None:
+                        mir[kk] = j
+            und = {frozenset(e) for e in owner}
+            done = False
+            for (v, q) in sorted(owner):
+                if (q, v) not in owner or v not in mir or q not in mir:
+                    continue
+                if frozenset((mir[v], mir[q])) in und:
+                    continue
+                new = _merge_along(cells, owner, v, q)
+                if new is not None:
+                    cells = new
+                    done = True
+                    break
+            if not done:
+                break
+        return cells
+
+    def flip(self, pts, tris):
+        """Flip triangulation diagonals so mirrored points get mirrored edges."""
+        cell = 0.2
+        grid = {}
+        for i, p in enumerate(pts):
+            grid.setdefault((int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell))), []).append(i)
+
+        def find(q, tol):
+            gx, gy = int(math.floor(q[0] / cell)), int(math.floor(q[1] / cell))
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for i in grid.get((gx + dx, gy + dy), ()):
+                        if G.dist(pts[i], q) < tol:
+                            return i
+            return None
+        mir = {}
+        for i, p in enumerate(pts):
+            if self.inside(p, 0.0) or abs(self.side(p)) < 1e-9:
+                j = find(self.mirror(p), 0.05)
+                if j is not None:
+                    mir[i] = j
+        tris = [tuple(t) for t in tris]
+        for _ in range(4 * len(tris)):
+            edges = {}
+            for ti, (a, b, c) in enumerate(tris):
+                for e in ((a, b), (b, c), (c, a)):
+                    edges.setdefault(frozenset(e), []).append(ti)
+            done = False
+            for e in list(edges):
+                i, j = tuple(e)
+                if i not in mir or j not in mir:
+                    continue
+                a, b = mir[i], mir[j]
+                if a == b or frozenset((a, b)) in edges:
+                    continue
+                for ti in [t for t in range(len(tris)) if a in tris[t]]:
+                    p, q = [v for v in tris[ti] if v != a]
+                    other = [t for t in edges.get(frozenset((p, q)), ()) if t != ti]
+                    if not other or b not in tris[other[0]]:
+                        continue
+                    if p in mir and q in mir and frozenset((mir[p], mir[q])) in edges:
+                        continue  # that diagonal is the mirror of another one
+                    if not _segs_cross(pts[a], pts[b], pts[p], pts[q]):
+                        continue
+                    t1, t2 = (a, b, p), (a, b, q)
+                    t1 = t1 if G.signed_area([pts[v] for v in t1]) > 0 else (a, p, b)
+                    t2 = t2 if G.signed_area([pts[v] for v in t2]) > 0 else (a, q, b)
+                    tris[ti], tris[other[0]] = t1, t2
+                    done = True
+                    break
+                if done:
+                    break
+            if not done:
+                break
+        return tris
+
+
+def _merge_along(cells, owner, v, q):
+    """Join the two cells on either side of the edge v-q (vertex keys), or
+    None if the result would not be a simple polygon."""
+    if (v, q) not in owner or (q, v) not in owner:
+        return None
+    ci, i = owner[(v, q)]
+    cj, j = owner[(q, v)]
+    if ci == cj:
+        return None
+    c, d = cells[ci], cells[cj]
+    m, md = len(c), len(d)
+    pc = [c[(i + 1 + t) % m] for t in range(m)]     # q ... v
+    pd = [d[(j + 1 + t) % md] for t in range(md)]   # v ... q
+    merged = pc + pd[1:-1]
+    if len({_pkey(p) for p in merged}) != len(merged) or not _simple(merged):
+        return None
+    return [x for t, x in enumerate(cells) if t not in (ci, cj)] + [merged]
+
+
+def find_mirror(anchors, t):
+    """The mirror line that maps the most holes onto holes of the same size
+    (at least two pairs), or None."""
+    items = [(c, r) for c, r in anchors]
+    if len(items) < 4:
+        return None
+    tol = 0.05  # 0.5 mm: holes placed by eye still count as mirrored
+    cell = 0.2
+    grid = {}
+    for k, (c, r) in enumerate(items):
+        grid.setdefault((int(math.floor(c[0] / cell)), int(math.floor(c[1] / cell))), []).append(k)
+
+    def match(q, r):
+        gx, gy = int(math.floor(q[0] / cell)), int(math.floor(q[1] / cell))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for k in grid.get((gx + dx, gy + dy), ()):
+                    c2, r2 = items[k]
+                    if abs(r2 - r) < 0.02 and G.dist(c2, q) < tol:
+                        return k
+        return None
+    cands = {}
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            (ci, ri), (cj, rj) = items[i], items[j]
+            if abs(ri - rj) > 0.02:
+                continue
+            d = G.sub(cj, ci)
+            L = G.length(d)
+            if L < 0.1:
+                continue
+            n = G.mul(d, 1.0 / L)
+            if n[0] < -1e-9 or (abs(n[0]) <= 1e-9 and n[1] < 0):
+                n = G.mul(n, -1.0)
+            m = G.lerp(ci, cj, 0.5)
+            key = (round(math.atan2(n[1], n[0]) / 0.01), round(G.dot(m, n) / 0.02))
+            cands.setdefault(key, (m, n))
+    best = None
+    for m, n in cands.values():
+        matched = []
+        pairs = 0
+        for k, (c, r) in enumerate(items):
+            d = G.dot(G.sub(c, m), n)
+            q = (c[0] - 2 * d * n[0], c[1] - 2 * d * n[1])
+            j = match(q, r)
+            if j is not None:
+                matched.append(c)
+                if j != k:
+                    pairs += 1
+        if pairs < 4:
+            continue
+        aligned = 1 if max(abs(n[0]), abs(n[1])) > 0.9999 else 0
+        score = (len(matched), aligned)
+        if best is None or score > best[0]:
+            best = (score, m, n, matched)
+    if best is None:
+        return None
+    return Mirror(best[1], best[2], best[3])
+
+
+def _merge_narrow(cells, outer, min_ang):
+    """Keep ribs at least ``min_ang`` apart where they meet.
+
+    Where two ribs leave a node at a small angle, the corner fillets of the
+    thin pocket between them fill the whole wedge with material: the node
+    becomes a solid blob. One of the two ribs is removed (its two cells are
+    joined), as long as both of its ends keep at least two ribs. The rib
+    whose far end has the most ribs goes first (that node is relieved too),
+    then the longer one."""
+    outer = G.dedupe(list(outer), 1e-4)
+    no = len(outer)
+
+    def k(p):
+        return (round(p[0], 6), round(p[1], 6))
+
+    def on_outline(p):
+        for i in range(no):
+            if G.seg_dist(p, outer[i], outer[(i + 1) % no]) < 1e-5:
+                return True
+        return False
+    outl = {}
+    cells = [list(c) for c in cells]
+    for _it in range(4 * len(cells) + 10):
+        owner = {}
+        for ci, c in enumerate(cells):
+            for i in range(len(c)):
+                owner[(k(c[i]), k(c[(i + 1) % len(c)]))] = (ci, i)
+        pos = {}
+        ribs = {}
+        for (a, b) in owner:
+            if (b, a) in owner:   # shared by two cells: a rib
+                ribs.setdefault(a, set()).add(b)
+        for ci, c in enumerate(cells):
+            for p in c:
+                pos[k(p)] = p
+        cands = []
+        for v, nbs in ribs.items():
+            if len(nbs) < 2:
+                continue
+            pv = pos[v]
+            dirs = sorted(nbs, key=lambda q: math.atan2(pos[q][1] - pv[1], pos[q][0] - pv[0]))
+            m = len(dirs)
+            for i in range(m):
+                q1, q2 = dirs[i], dirs[(i + 1) % m]
+                a1 = math.atan2(pos[q1][1] - pv[1], pos[q1][0] - pv[0])
+                a2 = math.atan2(pos[q2][1] - pv[1], pos[q2][0] - pv[0])
+                gap = (a2 - a1) % (2 * math.pi)
+                if m == 2 and gap > math.pi:
+                    continue
+                if gap >= min_ang:
+                    continue
+                for q in (q1, q2):
+                    cands.append((-len(ribs.get(q, ())), -G.dist(pv, pos[q]), v, q))
+        cands.sort()
+        done = False
+        for _d, _l, v, q in cands:
+            # both ends keep two ribs (or sit on the outline, held by the frame)
+            ok = True
+            for e in (v, q):
+                if e not in outl:
+                    outl[e] = on_outline(pos[e])
+                if len(ribs.get(e, ())) - 1 < 2 and not outl[e]:
+                    ok = False
+            if not ok:
+                continue
+            ci, i = owner[(v, q)]
+            cj, j = owner[(q, v)]
+            if ci == cj:
+                continue
+            c, d = cells[ci], cells[cj]
+            m, md = len(c), len(d)
+            pc = [c[(i + 1 + t) % m] for t in range(m)]     # q ... v
+            pd = [d[(j + 1 + t) % md] for t in range(md)]   # v ... q
+            merged = pc + pd[1:-1]
+            if len({k(p) for p in merged}) != len(merged) or not _simple(merged):
+                continue
+            cells = [x for t, x in enumerate(cells) if t not in (ci, cj)] + [merged]
+            done = True
+            break
+        if not done:
+            break
+    return cells
 
 
 def _merge_shallow(cells, outer, min_ang):
@@ -384,7 +721,7 @@ def _merge_shallow(cells, outer, min_ang):
     return cells
 
 
-def _drop_edge_slivers(tris, min_h):
+def _drop_edge_slivers(tris, min_h, outer=None, near=0.0):
     """Remove flat triangles on the rim of a triangulation.
 
     Points along a straight edge give triangles too flat to pocket; they
@@ -394,6 +731,13 @@ def _drop_edge_slivers(tris, min_h):
         ka = (round(a[0], 7), round(a[1], 7))
         kb = (round(b[0], 7), round(b[1], 7))
         return (ka, kb) if ka < kb else (kb, ka)
+    dcache = {}
+
+    def dist_out(p):
+        kp = (round(p[0], 7), round(p[1], 7))
+        if kp not in dcache:
+            dcache[kp] = G.poly_boundary_dist(p, outer)
+        return dcache[kp]
     for _ in range(6):
         count = {}
         for tr in tris:
@@ -412,6 +756,12 @@ def _drop_edge_slivers(tris, min_h):
                 L = G.dist(a, b)
                 if count[key(a, b)] == 1 and L > 0 and a2 / L < min_h:
                     flat = True
+            # a rim triangle lying wholly within the edge frame (plus a rib
+            # and a pocket) has nothing to pocket: it would stay solid
+            if not flat and near > 0 and outer is not None:
+                if any(count[key(tr[i], tr[(i + 1) % 3])] == 1 for i in range(3)):
+                    if max(dist_out(p) for p in tr) < near:
+                        flat = True
             if not flat:
                 out.append(tr)
         if len(out) == len(tris):

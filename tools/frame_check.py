@@ -37,7 +37,7 @@ def frame_runs(outer, holes, s, res, step=0.04, delta=0.04):
     polys = [(p, G.bbox(p)) for p in res.polys]
     hole_pts = [engine.loop_points(h) for h in holes]
     off = s.border + delta
-    near_hole = s.boss + s.rib * 0.5 + s.corner_radius + delta
+    near_hole = max(s.boss, s.rib) + s.rib * 0.5 + s.corner_radius + delta
     samples = []
     n = len(op)
     for i in range(n):

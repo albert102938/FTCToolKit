@@ -46,7 +46,9 @@ LENGTH_INPUTS = [
      'Width of the solid frame that runs parallel to the plate outline, the '
      'same everywhere. Set it independently of the rib width (e.g. wider).'),
     ('boss', 'Material around holes', 0.3,
-     'Ring of material kept around every hole and keep-out region.'),
+     'Ring of material kept around every bolt hole and keep-out region. '
+     'Big holes (from the hub diameter up, e.g. bearings) get a ring as wide '
+     'as the ribs instead.'),
     ('corner_radius', 'Corner radius', 0.16,
      'Fillet on every pocket corner. Use at least your end mill radius '
      '(1/8" bit = 1.6 mm).'),
@@ -56,7 +58,7 @@ LENGTH_INPUTS = [
 
 DEFAULTS = {
     'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
-    'seed': 1, 'randomness': 0.6, 'relax': 2,
+    'seed': 1, 'randomness': 0.6, 'relax': 2, 'rib_angle': 35, 'symmetry': True,
     'operation': 'sketch', 'depth': 0.15, 'preview': True,
 }
 for _id, _label, _val, _tip in LENGTH_INPUTS:
@@ -163,6 +165,15 @@ def build_inputs(inputs, d):
     fs.tooltip = '0 = regular honeycomb-like cells, 1 = fully irregular (Voronoi).'
     sp = g2.children.addIntegerSpinnerCommandInput('relax', 'Smoothing passes', 0, 10, 1, int(d['relax']))
     sp.tooltip = 'More passes make Voronoi / truss cells more even.'
+    sp = g2.children.addIntegerSpinnerCommandInput('rib_angle', 'Min angle between ribs (\u00b0)',
+                                                   0, 60, 5, int(d['rib_angle']))
+    sp.tooltip = ('Ribs that would meet at a node at a smaller angle are left out: the fillets '
+                  'of the thin pocket between them would fill the node with solid material. '
+                  '0 = keep every rib.')
+    b = g2.children.addBoolValueInput('symmetry', 'Mirror where holes are symmetric', True, '',
+                                      bool(d['symmetry']))
+    b.tooltip = ('Finds a mirror line that maps the holes onto each other and gives mirrored '
+                 'holes mirrored ribs.')
 
     g3 = inputs.addGroupCommandInput('g_ko', 'Keep-out regions (optional)')
     g3.isExpanded = False
@@ -217,6 +228,8 @@ def read_inputs(inputs):
     d['seed'] = inputs.itemById('seed').value
     d['randomness'] = inputs.itemById('randomness').value
     d['relax'] = inputs.itemById('relax').value
+    d['rib_angle'] = inputs.itemById('rib_angle').value
+    d['symmetry'] = inputs.itemById('symmetry').value
     d['operation'] = _dd_key(inputs.itemById('operation'), OPERATIONS)
     d['depth'] = inputs.itemById('depth').value
     d['preview'] = inputs.itemById('preview').value
@@ -229,7 +242,8 @@ def to_settings(d):
                            min_pocket=d['min_pocket'], angle=d['angle'], anchor=d['anchor'],
                            hub_min_r=d['hub_dia'] * 0.5 - 1e-6, fill=d['fill'],
                            seed=d['seed'], randomness=d['randomness'],
-                           relax=d['relax'])
+                           relax=d['relax'], rib_angle=float(d['rib_angle']),
+                           symmetry=bool(d['symmetry']))
 
 
 def update_visibility(inputs):
@@ -239,6 +253,8 @@ def update_visibility(inputs):
     inputs.itemById('relax').isVisible = organic
     inputs.itemById('randomness').isVisible = style == 'voronoi'
     inputs.itemById('angle').isVisible = style not in ('truss',)
+    inputs.itemById('rib_angle').isVisible = style == 'truss'
+    inputs.itemById('symmetry').isVisible = style == 'truss'
     op = _dd_key(inputs.itemById('operation'), OPERATIONS)
     inputs.itemById('depth').isVisible = op == 'depth'
 

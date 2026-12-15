@@ -47,9 +47,9 @@ def check(outer, holes, s, res):
         for p in poly[::3]:
             assert G.point_in_poly(p, outer_pts), 'pocket outside plate'
             assert G.poly_boundary_dist(p, outer_pts) >= s.border - tol, 'border violated'
-            for h in hole_pts:
-                assert not G.point_in_poly(p, h), 'pocket inside hole'
-                assert G.poly_boundary_dist(p, h) >= s.boss - tol, 'boss violated'
+            for h, hp in zip(holes, hole_pts):
+                assert not G.point_in_poly(p, hp), 'pocket inside hole'
+                assert G.poly_boundary_dist(p, hp) >= engine.hole_margin(h, s) - tol, 'boss violated'
     bbs = [G.bbox(p) for p in polys]
     for i in range(len(polys)):
         for j in range(i + 1, len(polys)):
@@ -133,6 +133,27 @@ def test_frame_support_closed():
                     assert pk[i].length() >= 0.002, (name, st)
 
 
+def test_truss_symmetry_and_angles():
+    """Mirrored holes get mirrored truss pockets, and no two ribs leave a
+    truss node closer than the minimum rib angle (unless a hole would be
+    left with fewer than two)."""
+    from pocketing import patterns as P
+    outer, holes = PLATES['gearbox']()
+    s = engine.Settings(style='truss', size=3.0, rib=0.32, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    tb, ts = engine._anchors(holes, s, 2 * s.boss + s.rib)
+    m = P.find_mirror(tb + ts, 3.2)
+    assert m is not None and m.count == len(tb + ts)
+    res = engine.generate(outer, holes, s)
+    cs = [G.centroid(p) for p in res.polys]
+    for c in cs:
+        assert min(G.dist(m.mirror(c), d) for d in cs) < 0.05, c
+    outer, holes = PLATES['ftc']()
+    tb, ts = engine._anchors(holes, s, 2 * s.boss + s.rib)
+    m = P.find_mirror(tb + ts, 3.2)
+    assert m is not None and abs(m.n[0]) > 0.999 and abs(m.m[0] - 16.39) < 0.05
+
+
 if __name__ == '__main__':
     test_ribs_meet_in_bearing_centres()
     print('centres ok')
@@ -140,5 +161,7 @@ if __name__ == '__main__':
     print('default ok')
     test_frame_support_closed()
     print('frame ok')
+    test_truss_symmetry_and_angles()
+    print('symmetry ok')
     test_random_sweep()
     print('sweep ok')
