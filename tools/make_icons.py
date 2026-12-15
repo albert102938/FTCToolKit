@@ -69,6 +69,13 @@ def icon(px, ss=8):
     for i in range(4):
         tri = inset_poly([corners[i], corners[(i + 1) % 4], c], [0.0, r / 2, r / 2])
         pd.polygon([S(p) for p in tri], fill=255)
+    # the ribs meet at a centre hole with a ring of material round it
+    hole = px > 16
+    hr = 3.0
+    cc = S(c)
+    if hole:
+        R = (hr + r) * f * ss
+        pd.ellipse([cc[0] - R, cc[1] - R, cc[0] + R, cc[1] + R], fill=0)
     m = max(3, int(0.7 * one * f * ss) | 1)
     pocket = pocket.filter(ImageFilter.MinFilter(m)).filter(ImageFilter.MaxFilter(m))
     # a dark one-pixel outline around each pocket, as Fusion draws around
@@ -83,6 +90,16 @@ def icon(px, ss=8):
     # the left wall of each pocket in the darker blue, the only other shade
     wall = ImageChops.subtract(inner, ImageChops.offset(inner, int(2 * f * ss), 0))
     img.paste(Image.new('RGBA', (N, N), BLUE_DARK), (0, 0), wall)
+    if hole:
+        # outlined like the pockets, its left wall in the darker blue
+        R = hr * f * ss
+        hm = Image.new('L', (N, N), 0)
+        ImageDraw.Draw(hm).ellipse([cc[0] - R, cc[1] - R, cc[0] + R, cc[1] + R], fill=255)
+        hin = hm.filter(ImageFilter.MinFilter(2 * w + 1))
+        img.putalpha(ImageChops.subtract(img.getchannel('A'), ImageChops.subtract(hm, hin)))
+        img.paste(Image.new('RGBA', (N, N), BLUE), (0, 0), hin)
+        hw = ImageChops.subtract(hin, ImageChops.offset(hin, int(1.0 * f * ss), 0))
+        img.paste(Image.new('RGBA', (N, N), BLUE_DARK), (0, 0), hw)
     return img.resize((px, px), Image.BOX)
 
 
