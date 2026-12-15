@@ -61,6 +61,9 @@ any outline, and keeps the holes that are already in it.
   the holes around it stand well clear of it, the ribs run from hole to hole
   across the notch and the space between them and the frame becomes a
   pocket of its own, instead of being added to the pocket next to it.
+  With wider ribs there may be no room left for it (the two ribs would run
+  into each other): the truss is then worked out again without that pocket,
+  and the space goes to the pocket next to it.
 * **Symmetry:** Truss looks for a mirror line that maps holes onto holes of
   the same size (within 0.5 mm). Around the mirrored holes the layout is
   mirrored too, so mirrored holes get mirrored ribs. Turn it off with

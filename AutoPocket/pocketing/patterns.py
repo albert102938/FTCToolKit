@@ -207,7 +207,7 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
 
 
 def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min_h=0.0,
-          min_angle=35.0, symmetry=True, near=0.0, min_r=0.0):
+          min_angle=35.0, symmetry=True, near=0.0, min_r=0.0, skip_gaps=()):
     rng = random.Random(seed)
     t = size * math.sqrt(4.0 / SQ3)
     sym = find_mirror(anchors, t) if symmetry else None
@@ -326,12 +326,15 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min
         kept = sym.prune(kept)
     gaps, keep_ribs = [], set()
     if near > 0:
-        gaps, keep_ribs = _gap_cells(kept, outer_pts, near * 0.5, near + min_r, near, rib * 0.75)
+        gaps, keep_ribs = _gap_cells(kept, outer_pts, near * 0.5, near + min_r, near, rib * 0.75,
+                                     skip_gaps)
     kept = extend_to_outline(kept, outer_pts, t, rib * 0.75, keep_ribs)
-    return [('poly', c) for c in kept + gaps]
+    # gap cells carry their key: the engine passes it back in ``skip_gaps``
+    # when the gap turned out too tight for a pocket
+    return [('poly', c) for c in kept] + [(('gap', key), c) for key, c in gaps]
 
 
-def _gap_cells(cells, outer, min_inr, min_reach, near, ext):
+def _gap_cells(cells, outer, min_inr, min_reach, near, ext, skip=()):
     """Pockets of their own between the triangulation and the outline.
 
     The truss only covers the hull of its nodes; extend_to_outline grows the
@@ -345,8 +348,10 @@ def _gap_cells(cells, outer, min_inr, min_reach, near, ext):
     ``min_reach`` or more from the outline closes, with the outline between
     its ends, a gap. It is kept when its inradius (2 area / perimeter) is at
     least ``min_inr``; its outline side is pushed ``ext`` outwards like the
-    grown cells. Returns the new cells and the hull edges next to them (as
-    point keys), which extend_to_outline must leave as ribs.
+    grown cells. Gaps keyed in ``skip`` (by their end nodes) are left to
+    extend_to_outline. Returns the new cells as (key, polygon) and the hull
+    edges next to them (as point keys), which extend_to_outline must leave
+    as ribs.
     """
     outer = G.dedupe(list(outer), 1e-4)
     n = len(outer)
@@ -398,6 +403,8 @@ def _gap_cells(cells, outer, min_inr, min_reach, near, ext):
         if len(chain) < 3 or k == start or (chain[0], k) in seen:
             continue
         seen.add((chain[0], k))
+        if (chain[0], k) in skip:
+            continue
         # every node in between stands well clear of the frame: a stretch
         # that runs close along it would leave only a strip between them
         if min(proj(q)[0] for q in chain[1:-1]) < min_reach:
@@ -432,7 +439,7 @@ def _gap_cells(cells, outer, min_inr, min_reach, near, ext):
             continue
         poly = _untangle(grown + back, scale)
         if poly is not None:
-            out.append(poly)
+            out.append(((chain[0], k), poly))
             for i in range(len(chain) - 1):
                 ribs.add((chain[i], chain[i + 1]))
     return out, ribs

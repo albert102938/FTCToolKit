@@ -472,43 +472,63 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
         origin = (center[0] + (rng.random() - 0.5) * s.size,
                   center[1] + (rng.random() - 0.5) * s.size)
     st = s.style
-    if st == 'triangles':
-        cells = P.triangles(outer_pts, s.size, origin, s.angle)
-    elif st == 'hexagons':
-        cells = P.hexagons(outer_pts, s.size, origin, s.angle)
-    elif st == 'pentagons':
-        cells = P.pentagons(outer_pts, s.size, origin, s.angle)
-    elif st == 'voronoi':
-        cells = P.voronoi(outer_pts, s.size, s.angle, big + small, s.seed,
-                          s.randomness, s.relax, s.boss)
-    elif st == 'truss':
-        # the truss always runs through the holes: that is the whole point
-        # every hole is a node, unless its material ring runs into another
-        tb, ts = _anchors(all_holes, s, 2 * s.boss + s.rib)
-        cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
-                        tb + ts, s.seed, s.relax, s.boss, s.rib,
-                        (s.border + s.rib * 0.5 + 2 * min_width(s)) * 0.5, s.rib_angle,
-                        s.symmetry, s.border + s.rib * 0.5 + min_width(s),
-                        (s.rib + min_width(s)) * 0.5)
-    else:
-        raise ValueError('unknown style %r' % st)
-    if st in ('triangles', 'hexagons', 'pentagons') and big:
-        cells = warp_to_anchors(cells, big, s.size, origin)
-    cells = [(k, G.dedupe(poly, 1e-7)) for k, poly in cells]
-    cells = [c for c in cells if len(c[1]) >= 3 and G.bbox_overlap(G.bbox(c[1]), obb)]
-    res.cells = len(cells)
-
     ctx = _Ctx()
     ctx.s, ctx.tol, ctx.scale, ctx.obb = s, tol, scale, obb
     ctx.outer_shape, ctx.shapes = outer_shape, shapes
+    mw = min_width(s)
+    if st == 'truss':
+        # the truss always runs through the holes: that is the whole point
+        # every hole is a node, unless its material ring runs into another
+        tb, ts = _anchors(all_holes, s, 2 * s.boss + s.rib)
+    skip = set()
+    done = {}
+    for _round in range(4):
+        if st == 'triangles':
+            cells = P.triangles(outer_pts, s.size, origin, s.angle)
+        elif st == 'hexagons':
+            cells = P.hexagons(outer_pts, s.size, origin, s.angle)
+        elif st == 'pentagons':
+            cells = P.pentagons(outer_pts, s.size, origin, s.angle)
+        elif st == 'voronoi':
+            cells = P.voronoi(outer_pts, s.size, s.angle, big + small, s.seed,
+                              s.randomness, s.relax, s.boss)
+        elif st == 'truss':
+            cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
+                            tb + ts, s.seed, s.relax, s.boss, s.rib,
+                            (s.border + s.rib * 0.5 + 2 * mw) * 0.5, s.rib_angle,
+                            s.symmetry, s.border + s.rib * 0.5 + mw,
+                            (s.rib + mw) * 0.5, skip)
+        else:
+            raise ValueError('unknown style %r' % st)
+        if st in ('triangles', 'hexagons', 'pentagons') and big:
+            cells = warp_to_anchors(cells, big, s.size, origin)
+        cells = [(k, G.dedupe(poly, 1e-7)) for k, poly in cells]
+        cells = [c for c in cells if len(c[1]) >= 3 and G.bbox_overlap(G.bbox(c[1]), obb)]
+        res.cells = len(cells)
 
-    # --- pockets per cell --------------------------------------------------
-    entries = []
-    for _, poly in cells:
-        e = {'poly': poly, 'drop': []}
-        e['pk'] = _cell_pockets(ctx, poly, _is_convex(poly), e['drop'])
-        e['area'] = sum(a for _, _, a in e['pk'])
-        entries.append(e)
+        # --- pockets per cell ----------------------------------------------
+        entries = []
+        tight = []
+        for kind, poly in cells:
+            key = tuple(_vkey(p) for p in poly)
+            if key not in done:
+                drop = []
+                pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
+                done[key] = (pk, drop)
+            pk, drop = done[key]
+            e = {'poly': poly, 'drop': list(drop), 'pk': pk}
+            e['area'] = sum(a for _, _, a in pk)
+            entries.append(e)
+            if (isinstance(kind, tuple) and kind[0] == 'gap'
+                    and e['area'] < max(mw * mw, 0.6 * _usable(ctx, e))):
+                # a pocket between the truss and a notch of the outline that
+                # wider ribs leave too little room for: its ribs would run
+                # into each other and leave a block of solid. Do the truss
+                # again with that space given to the cell next to it.
+                tight.append(kind[1])
+        if not tight:
+            break
+        skip.update(tight)
 
     # --- merge cells that would leave solid blocks ------------------------
     if s.fill:
