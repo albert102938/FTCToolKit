@@ -2,7 +2,7 @@
 
 The command icon follows Fusion's Modify icons: a grey plate in oblique view,
 light top and darker right side, with the pockets in blue (what the command
-makes). It is laid out on the 16 px grid so the small size stays crisp."""
+makes). It is laid out on Fusion's 32 px grid so it lines up with them."""
 
 import math
 import os
@@ -15,9 +15,9 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'AutoPocket
 FRONT = (217, 217, 217, 255)
 TOP = (243, 243, 243, 255)
 SIDE = (187, 187, 187, 255)
-B_FLOOR = (137, 203, 250, 255)
-B_UP = (178, 223, 255, 255)
-B_SIDE = (103, 177, 230, 255)
+SEAM = (171, 171, 171, 255)
+BLUE = (137, 203, 250, 255)
+BLUE_DARK = (103, 177, 230, 255)
 
 
 def inset_poly(poly, ds):
@@ -39,61 +39,50 @@ def inset_poly(poly, ds):
     return out
 
 
-def icon(px, ss=16, hole=None):
+def icon(px, ss=8):
+    """Laid out like Fusion's own 32 px icons: a 24 x 24 front face in the
+    bottom-left corner and 8 px of depth up and to the right, so it fills the
+    square and lines up with them. Coordinates are in pixels of the 32 px
+    icon, y up."""
     N = px * ss
-    u = 1.0 / 16           # one pixel of the 16 px icon, in unit coords
-    hole = px > 16 if hole is None else hole
-    x0, y0 = 0.0, 1 * u
-    W, H = 14 * u, 13 * u  # front face
-    k = 2 * u              # thickness offset (up-right)
-    b, r = 1.4 * u, 1.3 * u
-    pd = 1.0 * u
-    rad = 0.6 * u
-    if px <= 16:
-        b, r, pd = 1.5 * u, 1.8 * u, 1.0 * u
+    f = px / 32.0
+    one = 32.0 / px            # one target pixel, in 32 px units
 
     def S(p):
-        return (p[0] * N, N - p[1] * N)
+        return (p[0] * f * ss, N - p[1] * f * ss)
 
     img = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    fx0, fy0, fx1, fy1 = x0, y0, x0 + W, y0 + H
-    d.polygon([S(p) for p in ((fx0, fy1), (fx1, fy1), (fx1 + k, fy1 + k), (fx0 + k, fy1 + k))], fill=TOP)
-    d.polygon([S(p) for p in ((fx1, fy0), (fx1 + k, fy0 + k), (fx1 + k, fy1 + k), (fx1, fy1))], fill=SIDE)
-    a_, c_ = S((fx0, fy1)), S((fx1, fy0))
-    d.rectangle([a_[0], a_[1], c_[0] - 1, c_[1] - 1], fill=FRONT)
+    F, K = 24, 8
+    d.polygon([S(p) for p in ((0, F), (F, F), (F + K, F + K), (K, F + K))], fill=TOP)
+    d.polygon([S(p) for p in ((F, 0), (F + K, K), (F + K, F + K), (F, F))], fill=SIDE)
+    d.line([S((F, F)), S((F + K, F + K))], fill=SEAM, width=max(1, ss))
+    d.rectangle([0, N - F * f * ss, F * f * ss - 1, N - 1], fill=FRONT)
 
-    ix0, iy0, ix1, iy1 = fx0 + b, fy0 + b, fx1 - b, fy1 - b
+    # four triangular pockets of an X truss
+    b, r = (2.0, 2.5) if px > 16 else (2.0, 3.0)
+    ix0, iy0, ix1, iy1 = b, b, F - b, F - b
     c = ((ix0 + ix1) / 2, (iy0 + iy1) / 2)
     corners = [(ix0, iy0), (ix1, iy0), (ix1, iy1), (ix0, iy1)]
     pocket = Image.new('L', (N, N), 0)
-    pdw = ImageDraw.Draw(pocket)
+    pd = ImageDraw.Draw(pocket)
     for i in range(4):
         tri = inset_poly([corners[i], corners[(i + 1) % 4], c], [0.0, r / 2, r / 2])
-        pdw.polygon([S(p) for p in tri], fill=255)
-    hr = 1.3 * u
-    if hole:
-        cc = S(c)
-        R = (hr + r) * N
-        pdw.ellipse([cc[0] - R, cc[1] - R, cc[0] + R, cc[1] + R], fill=0)
-    m = max(3, int(rad * N) | 1)
+        pd.polygon([S(p) for p in tri], fill=255)
+    m = max(3, int(0.7 * one * f * ss) | 1)
     pocket = pocket.filter(ImageFilter.MinFilter(m)).filter(ImageFilter.MaxFilter(m))
-    sh = int(round(pd * N))
-    floor = ImageChops.multiply(pocket, ImageChops.offset(pocket, sh, -sh))
-    side = ImageChops.subtract(pocket, ImageChops.offset(pocket, sh, 0))   # left walls
-    img.paste(Image.new('RGBA', (N, N), B_UP), (0, 0), pocket)
-    img.paste(Image.new('RGBA', (N, N), B_SIDE), (0, 0), side)
-    img.paste(Image.new('RGBA', (N, N), B_FLOOR), (0, 0), floor)
-    if hole:
-        cc = S(c)
-        R = hr * N
-        hm = Image.new('L', (N, N), 0)
-        ImageDraw.Draw(hm).ellipse([cc[0] - R, cc[1] - R, cc[0] + R, cc[1] + R], fill=255)
-        img.paste(Image.new('RGBA', (N, N), B_UP), (0, 0), hm)
-        hs = ImageChops.subtract(hm, ImageChops.offset(hm, sh, 0))
-        img.paste(Image.new('RGBA', (N, N), B_SIDE), (0, 0), hs)
-        img.paste(Image.new('RGBA', (N, N), B_FLOOR), (0, 0),
-                  ImageChops.multiply(hm, ImageChops.offset(hm, sh, -sh)))
+    # a dark one-pixel outline around each pocket, as Fusion draws around
+    # cut-outs: the pocket shrunk by a pixel is coloured, the ring is left
+    # open to the toolbar behind
+    # (at 16 px the ring would fill the pockets, so there they are plain)
+    w = int(one * f * ss)
+    inner = pocket.filter(ImageFilter.MinFilter(2 * w + 1)) if px > 16 else pocket
+    alpha = img.getchannel('A')
+    img.putalpha(ImageChops.subtract(alpha, ImageChops.subtract(pocket, inner)))
+    img.paste(Image.new('RGBA', (N, N), BLUE), (0, 0), inner)
+    # the left wall of each pocket in the darker blue, the only other shade
+    wall = ImageChops.subtract(inner, ImageChops.offset(inner, int(2 * f * ss), 0))
+    img.paste(Image.new('RGBA', (N, N), BLUE_DARK), (0, 0), wall)
     return img.resize((px, px), Image.BOX)
 
 
