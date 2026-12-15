@@ -206,7 +206,7 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
     return [('poly', c) for c in cells if len(c) >= 3]
 
 
-def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3):
+def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min_h=0.0):
     rng = random.Random(seed)
     t = size * math.sqrt(4.0 / SQ3)
     fixed = []
@@ -250,9 +250,17 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3):
             q = G.lerp(p0, p1, 0 if s1 - s0 < 1e-12 else (s - s0) / (s1 - s0))
             if all(G.dist(q, c) > t * 0.45 for c in samples):
                 samples.append(q)
-    samples = [q for q in samples
-               if all(G.dist(q, c) > r + margin + t * 0.25 for c, r in anchors)
-               or q in corners]
+    # no outline node next to a hole: a hole near the edge is the node there
+    # (a node right beside it would only make sliver triangles)
+    def keep(q, corner):
+        for c, r in anchors:
+            d = G.dist(q, c)
+            if d <= r + margin + t * 0.25 and not corner:
+                return False
+            if d < t * 0.6 and G.poly_boundary_dist(c, outer_pts) < t * 0.35:
+                return False
+        return True
+    samples = [q for q in samples if keep(q, q in corners)]
     fixed.extend(samples)
 
     bb = G.bbox(outer_pts)
@@ -299,7 +307,117 @@ def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3):
         if G.signed_area(tri) < 0:
             tri.reverse()
         kept.append(tri)
+    kept = _drop_edge_slivers(kept, max(t * 0.12, min_h))
+    kept = _merge_shallow(kept, outer_pts, math.radians(28))
     return [('poly', c) for c in extend_to_outline(kept, outer_pts, t, rib * 0.75)]
+
+
+def _merge_shallow(cells, outer, min_ang):
+    """Remove ribs that meet the outline at a shallow angle.
+
+    A rib leaving a point of the outline almost along the edge merges with
+    the edge frame over a long wedge that no end mill can reach: the frame
+    looks much wider there. The two cells on either side of such a rib are
+    joined into one."""
+    outer = G.dedupe(list(outer), 1e-4)
+    n = len(outer)
+
+    def k(p):
+        return (round(p[0], 6), round(p[1], 6))
+    on = {}
+    for i in range(n):
+        a, b, c = outer[i - 1], outer[i], outer[(i + 1) % n]
+        on[k(b)] = (G.norm(G.sub(a, b)), G.norm(G.sub(c, b)))
+
+    def tangents(p):
+        if k(p) in on:
+            return on[k(p)]
+        for i in range(n):
+            a, b = outer[i], outer[(i + 1) % n]
+            if G.seg_dist(p, a, b) < 1e-5:
+                d = G.norm(G.sub(b, a))
+                return (G.mul(d, -1.0), d)
+        return None
+
+    def shallow(a, b):
+        for p, q in ((a, b), (b, a)):
+            tg = tangents(p)
+            if tg is None:
+                continue
+            u = G.norm(G.sub(q, p))
+            for t in tg:
+                if math.acos(max(-1.0, min(1.0, G.dot(u, t)))) < min_ang:
+                    return True
+        return False
+
+    cells = [list(c) for c in cells]
+    for _ in range(len(cells)):
+        owner = {}
+        for ci, c in enumerate(cells):
+            for i in range(len(c)):
+                e = (k(c[i]), k(c[(i + 1) % len(c)]))
+                owner[e] = (ci, i)
+        done = False
+        for ci, c in enumerate(cells):
+            m = len(c)
+            for i in range(m):
+                a, b = c[i], c[(i + 1) % m]
+                other = owner.get((k(b), k(a)))
+                if other is None or other[0] == ci or not shallow(a, b):
+                    continue
+                cj, j = other
+                d = cells[cj]
+                # c: ... a b ...   d: ... b a ...  ->  b ..(c).. a ..(d).. b
+                pc = [c[(i + 1 + q) % m] for q in range(m)]      # b ... a
+                md = len(d)
+                pd = [d[(j + 1 + q) % md] for q in range(md)]    # a ... b
+                merged = pc + pd[1:-1]
+                if len({k(p) for p in merged}) != len(merged) or not _simple(merged):
+                    continue
+                cells = [x for q, x in enumerate(cells) if q not in (ci, cj)] + [merged]
+                done = True
+                break
+            if done:
+                break
+        if not done:
+            break
+    return cells
+
+
+def _drop_edge_slivers(tris, min_h):
+    """Remove flat triangles on the rim of a triangulation.
+
+    Points along a straight edge give triangles too flat to pocket; they
+    would stay solid and keep the triangles behind them off the edge frame.
+    Once removed, those triangles are grown out to the outline instead."""
+    def key(a, b):
+        ka = (round(a[0], 7), round(a[1], 7))
+        kb = (round(b[0], 7), round(b[1], 7))
+        return (ka, kb) if ka < kb else (kb, ka)
+    for _ in range(6):
+        count = {}
+        for tr in tris:
+            for i in range(3):
+                k = key(tr[i], tr[(i + 1) % 3])
+                count[k] = count.get(k, 0) + 1
+        out = []
+        for tr in tris:
+            # flat over its free edge: the third corner is close to that
+            # edge, so the pocket it gives is a sliver (a fat triangle on
+            # the rim stays, or the area behind it would be left solid)
+            a2 = 2.0 * abs(G.signed_area(tr))
+            flat = False
+            for i in range(3):
+                a, b = tr[i], tr[(i + 1) % 3]
+                L = G.dist(a, b)
+                if count[key(a, b)] == 1 and L > 0 and a2 / L < min_h:
+                    flat = True
+            if not flat:
+                out.append(tr)
+        if len(out) == len(tris):
+            break
+        tris = out
+    return tris
 
 
 # ---------------------------------------------------------------------------
@@ -370,6 +488,9 @@ def extend_to_outline(cells, outer, reach, ext):
     solid. Every free edge (used by one cell only) that lies near the outline
     is replaced by the outline path between its end points, pushed ``ext``
     outwards, so the pockets end exactly on the edge frame."""
+    # near-duplicate outline points (where an arc meets a line) would give
+    # zero-length edges with meaningless normals
+    outer = G.dedupe(list(outer), 1e-4)
     count = {}
 
     def key(a, b):
@@ -392,11 +513,11 @@ def extend_to_outline(cells, outer, reach, ext):
 
     out = []
     for c in cells:
-        poly = []
         m = len(c)
+        paths = []
         for i in range(m):
             a, b = c[i], c[(i + 1) % m]
-            poly.append(a)
+            paths.append(None)
             k = key(a, b)
             if count.get(min(k, k[::-1]), 0) != 1:
                 continue
@@ -418,9 +539,18 @@ def extend_to_outline(cells, outer, reach, ext):
                     j = (j + 1) % n
                     guard += 1
             path.append(G.add(pb[2], G.mul(nrm[pb[3]], ext)))
-            poly.extend(path)
+            paths[i] = path
+        poly = []
+        for i in range(m):
+            # a corner between two grown edges is dropped: both paths meet
+            # outside the outline, and keeping it would leave a zero-width
+            # spike in the cell
+            if not (paths[i - 1] and paths[i]):
+                poly.append(c[i])
+            if paths[i]:
+                poly.extend(paths[i])
         poly = G.dedupe(poly, 1e-7)
-        if len(poly) != m and len(poly) >= 3 and G.signed_area(poly) > 0 and _simple(poly):
+        if any(paths) and len(poly) >= 3 and G.signed_area(poly) > 0 and _simple(poly):
             out.append(poly)
         else:
             out.append(c)

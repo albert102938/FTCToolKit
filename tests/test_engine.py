@@ -111,10 +111,34 @@ def test_ribs_meet_in_bearing_centres():
                     assert min(G.dist(c, v) for v in verts) < 1e-6, (name, fn.__name__, ang)
 
 
+def test_frame_support_closed():
+    """On FTC side plates, in every style: every hole held by at least two
+    ribs, the edge frame only wider where ribs meet it, and every pocket a
+    closed outline with no piece too small to draw."""
+    import frame_check as F
+    for name in ('ftc', 'ftc_round', 'side', 'gearbox'):
+        outer, holes = PLATES[name]()
+        for st in ('truss', 'triangles', 'voronoi', 'hexagons', 'pentagons'):
+            s = engine.Settings(style=st, size=3.0, rib=0.32, border=0.4, boss=0.3,
+                                corner_radius=0.16, min_pocket=0.5)
+            res = engine.generate(outer, holes, s)
+            assert not F.weak_holes(holes, s, res), (name, st)
+            runs = F.frame_runs(outer, holes, s, res)
+            assert all(L <= 2.2 for L, _ in runs), (name, st, runs)
+            for pk in res.pockets:
+                if len(pk) == 1:
+                    continue
+                for i in range(len(pk)):
+                    assert pk[i].b == pk[(i + 1) % len(pk)].a, (name, st)
+                    assert pk[i].length() >= 0.002, (name, st)
+
+
 if __name__ == '__main__':
     test_ribs_meet_in_bearing_centres()
     print('centres ok')
     test_default_all_styles()
     print('default ok')
+    test_frame_support_closed()
+    print('frame ok')
     test_random_sweep()
     print('sweep ok')

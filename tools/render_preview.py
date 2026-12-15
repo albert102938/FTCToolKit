@@ -45,7 +45,7 @@ def main():
     cols = 3
     rows = (len(styles) + cols - 1) // cols
     fig, axes = plt.subplots(rows, cols, figsize=(cols * 4.2, rows * 4.2 * (0.55 if plate == 'rail' else 1.0)))
-    size = {'gearbox': 1.8, 'rail': 2.6, 'round': 2.2, 'side': 2.4}.get(plate, 2.0)
+    size = {'gearbox': 1.8, 'rail': 2.6, 'round': 2.2, 'side': 2.4}.get(plate, 3.0)
     for ax, st in zip(axes.flat, styles):
         s = engine.Settings(style=st, size=size, rib=0.3, border=0.45, boss=0.3,
                             corner_radius=0.16, min_pocket=0.45)

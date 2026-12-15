@@ -28,13 +28,20 @@ any outline, and keeps the holes that are already in it.
   the outline. Its width is set separately from the rib width, so you can
   make the frame wider than the ribs. Truss triangles on the edge are grown
   out to the outline, so holes near the edge and rounded corners don't leave
-  a strip of solid between the last rib and the frame.
+  a strip of solid between the last rib and the frame, and a truss rib that
+  would meet the edge at a shallow angle (a long solid wedge) is left out.
+  The frame is only wider where ribs meet it.
 * **Material around holes:** every hole (round, slot or any shape) keeps a ring
   of *Material around holes*.
 * **Holes stay connected:** if a hole would end up floating inside a pocket,
   connector ribs are added, so no part can fall out. A hole close to the edge
   is tied to the edge frame by one short rib; others get ribs to the corners
   of their cell.
+* **Every hole held by at least two ribs:** a hole that hangs on one rib
+  gets a second rib straight through it, on the open side, so the hole sits
+  in the middle of a rib or on a junction, never on the side of a rib. That
+  rib always runs on until it meets material (another rib or the frame); it
+  never ends in the middle of a pocket. In Truss every hole is a node.
 * **Ribs meet in hole centres:** every hole at least *for holes from Ø* big
   (default 6 mm, so a 14 mm bearing qualifies) gets ribs that meet in its
   centre like spokes. Triangles and hexagons bend the grid locally so a rib
@@ -135,7 +142,11 @@ It doesn't use Fusion, so it can be tested and previewed anywhere.
    with a neighbour and pocketed again.
 5. The result is rebuilt into lines and arcs, and every corner is filleted
    tangentially. Unreachable slivers are closed off with a single tool-radius
-   arc.
+   arc. Where a pocket has notches too small for the fillets, the pocket is
+   replaced by exactly the area the end mill can reach (shrunk by the tool
+   radius and grown back), instead of being left solid. Pieces too small to
+   draw are removed and their neighbours stretched over them, so every
+   outline stays exactly closed.
 6. Only when you press **Pocket** is a sketch created. All pockets are written
    to a temporary SVG file and imported into the sketch in one call, which is
    much faster than drawing hundreds of lines and arcs one by one. Fusion's
@@ -146,7 +157,8 @@ It doesn't use Fusion, so it can be tested and previewed anywhere.
    points, where a pocket Fusion refuses is skipped (you are told how many).
    If a cut was asked for, all pockets are extrude-cut into the selected body
    only, in one feature; if Fusion refuses it, the sketch stays and you are
-   told. The time each step took is written to `AutoPocket/last_run.log`.
+   told. The time each step took, and how many closed profiles Fusion
+   found in the sketch, is written to `AutoPocket/last_run.log`.
 
 ## Development
 
@@ -169,6 +181,11 @@ python tools/render_preview.py rail docs
 * `tests/test_engine.py` runs every style, plus a random sweep of settings, on
   sample plates. It checks rib width, border, hole ring, closed loops and that
   every pocket lies inside the plate.
+* `tools/frame_check.py` lists, for each sample plate and style, the places
+  where the edge frame is wider than a rib meeting it would explain, and any
+  hole held by fewer than two ribs. `tests/test_engine.py` runs it too.
+* `tools/solid_check.py` (needs numpy and scipy) marks solid blocks and frame
+  gaps on a rendered plate.
 * `tests/test_bridge_mock.py` runs the Fusion bridge against a fake `adsk` API
   and checks that every drawn pocket is a closed chain of shared sketch points.
 * `tools/render_preview.py` renders all styles on a sample plate to a PNG.

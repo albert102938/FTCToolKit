@@ -129,17 +129,20 @@ def rounded_polygon(pts, r):
         d1 = G.norm(G.sub(b, a))
         d2 = G.norm(G.sub(c, b))
         turn = math.atan2(G.cross(d1, d2), G.dot(d1, d2))
-        k = r * math.tan(abs(turn) / 2)
+        # smaller fillet where the edges are too short for the full radius
+        room = 0.45 * min(G.dist(a, b), G.dist(b, c))
+        rr = min(r, room / max(1e-9, math.tan(abs(turn) / 2)))
+        k = rr * math.tan(abs(turn) / 2)
         p1 = G.sub(b, G.mul(d1, k))
         p2 = G.add(b, G.mul(d2, k))
         side = G.left_normal(d1) if turn > 0 else G.mul(G.left_normal(d1), -1)
-        cen = G.add(p1, G.mul(side, r))
+        cen = G.add(p1, G.mul(side, rr))
         a0 = math.atan2(p1[1] - cen[1], p1[0] - cen[0])
-        corners.append((p1, p2, cen, a0, turn))
+        corners.append((p1, p2, cen, a0, turn, rr))
     for i in range(n):
-        p1, p2, cen, a0, turn = corners[i]
-        pts_arc = G.arc_points(cen, r, a0, turn, TOL)
-        out.append(Piece('arc', pts_arc, cen, r))
+        p1, p2, cen, a0, turn, rr = corners[i]
+        pts_arc = G.arc_points(cen, rr, a0, turn, TOL)
+        out.append(Piece('arc', pts_arc, cen, rr))
         out.append(line(p2, corners[(i + 1) % n][0]))
     return out
 

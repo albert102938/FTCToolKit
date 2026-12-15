@@ -313,8 +313,8 @@ def execute(inputs, final):
     _log_run(res, d)
     problems = []
     if failed:
-        problems.append('%d of %d pockets could not be drawn and were skipped.'
-                        % (failed, len(res.pockets)))
+        problems.append('%d of %d pockets could not be drawn as closed outlines. '
+                        'Check the sketch before cutting.' % (failed, len(res.pockets)))
     if d['operation'] != 'sketch' and not features:
         problems.append('The sketch was created but Fusion refused the cut. You can '
                         'select the pocket profiles in the sketch and Extrude > Cut them.')
@@ -328,10 +328,11 @@ def _log_run(res, d):
     try:
         st = getattr(bridge.run, 'last_stats', {})
         with open(LOG_FILE, 'w') as f:
-            f.write('pockets: %d\nengine: %.2f s\ndrawing (%s): %.2f s\ncut: %.2f s\n'
-                    'operation: %s\n' % (len(res.pockets), res.seconds, st.get('method', '?'),
-                                          st.get('draw_s', 0.0), st.get('cut_s', 0.0),
-                                          d['operation']))
+            f.write('pockets: %d\nclosed profiles in sketch: %s\nengine: %.2f s\n'
+                    'drawing (%s): %.2f s\ncut: %.2f s\noperation: %s\n' % (
+                        len(res.pockets), st.get('profiles'), res.seconds,
+                        st.get('method', '?'), st.get('draw_s', 0.0), st.get('cut_s', 0.0),
+                        d['operation']))
     except Exception:
         pass
 

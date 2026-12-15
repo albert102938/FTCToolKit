@@ -236,8 +236,41 @@ class Sketch(object):
         self.sketchCurves = SketchCurves(self)
         self.isComputeDeferred = False
         self.transform = transform
-        self.profiles = []
         self.name = ''
+
+    @property
+    def profiles(self):
+        """Closed chains of curves, like Fusion's profiles (no tolerance)."""
+        adj = {}
+        n_circ = 0
+        for c in self.curves:
+            if isinstance(c, CircleC):
+                n_circ += 1
+                continue
+            a, b = c.startSketchPoint.geometry, c.endSketchPoint.geometry
+            ka, kb = (round(a.x, 9), round(a.y, 9)), (round(b.x, 9), round(b.y, 9))
+            adj.setdefault(ka, []).append(kb)
+            adj.setdefault(kb, []).append(ka)
+        seen = set()
+        loops = 0
+        for k in adj:
+            if k in seen:
+                continue
+            comp, stack = [], [k]
+            seen.add(k)
+            while stack:
+                q = stack.pop()
+                comp.append(q)
+                for r in adj[q]:
+                    if r not in seen:
+                        seen.add(r)
+                        stack.append(r)
+            if all(len(adj[q]) == 2 for q in comp):
+                loops += 1
+        out = ObjectCollection()
+        for _ in range(loops + n_circ):
+            out.add(types.SimpleNamespace(profileLoops=types.SimpleNamespace(count=1)))
+        return out
 
     def project(self, vertex):
         out = ObjectCollection()
@@ -373,6 +406,8 @@ core.Plane = type('Plane', (), {'cast': _caster(Plane)})
 for nm in ('Line3D', 'Arc3D', 'Circle3D'):
     setattr(core, nm, type(nm, (), {'cast': _caster(Geo)}))
 core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType=0)
+fusion.ExtentDirections = types.SimpleNamespace(NegativeExtentDirection=0, PositiveExtentDirection=1)
+fusion.FeatureOperations = types.SimpleNamespace(CutFeatureOperation=1)
 for name, cls in (('SketchCurve', Curve), ('SketchPoint', SketchPoint),
                   ('Profile', type('P', (), {})), ('BRepFace', Face),
                   ('BRepBody', type('B', (), {}))):
@@ -482,6 +517,9 @@ def test_svg_import():
             assert failed == 0
             n = sum(len(bridge._sanitize(lp)) for lp in job.res.pockets)
             assert len(sketch.curves) == n, (len(sketch.curves), n)
+            # every pocket is a closed profile
+            assert sketch.profiles.count == len(job.res.pockets), (
+                sketch.profiles.count, len(job.res.pockets))
             outer_pts = engine.loop_points(outer)
             for ent in sketch.curves:
                 for sp in (ent.startSketchPoint, ent.endSketchPoint):

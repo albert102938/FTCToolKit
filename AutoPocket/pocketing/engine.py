@@ -21,7 +21,7 @@ import time
 from . import geom as G
 from . import boolean as B
 from . import patterns as P
-from .prims import loop_to_prims, fillet_loop, prims_polygon
+from .prims import loop_to_prims, fillet_loop, prims_polygon, clean_loop
 
 
 class Piece(object):
@@ -200,20 +200,22 @@ def _hole_circle(pieces):
     return c, max(G.dist(c, p) for p in pts)
 
 
-def _anchors(holes, s):
+def _anchors(holes, s, gap=None):
     """Split holes into anchors.
 
     big   : holes with radius >= s.hub_min_r. Ribs should meet at their centre.
     small : remaining holes (bolt holes), grouped when close together; small
             holes sitting next to a big hole are left to that big hole.
     """
+    if gap is None:
+        gap = 2 * s.boss + s.size * 0.35
     items = [_hole_circle(h) for h in holes]
     big = [(c, r) for c, r in items if r >= s.hub_min_r]
     small = []
     for c, r in items:
         if r >= s.hub_min_r:
             continue
-        if any(G.dist(c, bc) < br + r + 2 * s.boss + s.size * 0.35 for bc, br in big):
+        if any(G.dist(c, bc) < br + r + gap for bc, br in big):
             continue
         small.append([c, r])
     parent = list(range(len(small)))
@@ -227,7 +229,7 @@ def _anchors(holes, s):
     for i in range(len(small)):
         for j in range(i + 1, len(small)):
             (ci, ri), (cj, rj) = small[i], small[j]
-            if G.dist(ci, cj) < ri + rj + 2 * s.boss + s.size * 0.35:
+            if G.dist(ci, cj) < ri + rj + gap:
                 parent[find(i)] = find(j)
     groups = {}
     for i in range(len(small)):
@@ -478,9 +480,11 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
                           s.randomness, s.relax, s.boss)
     elif st == 'truss':
         # the truss always runs through the holes: that is the whole point
-        tb, ts = _anchors(all_holes, s)
+        # every hole is a node, unless its material ring runs into another
+        tb, ts = _anchors(all_holes, s, 2 * s.boss + s.rib)
         cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
-                        tb + ts, s.seed, s.relax, s.boss, s.rib)
+                        tb + ts, s.seed, s.relax, s.boss, s.rib,
+                        (s.border + s.rib * 0.5 + 2 * min_width(s)) * 0.5)
     else:
         raise ValueError('unknown style %r' % st)
     if st in ('triangles', 'hexagons', 'pentagons') and big:
@@ -505,6 +509,9 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
     if s.fill:
         _merge_pass(ctx, entries)
 
+    # --- every hole held by at least two ribs ------------------------------
+    _support_pass(ctx, entries, all_holes)
+
     for e in entries:
         if e is None:
             continue
@@ -512,11 +519,188 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
             res.dropped += 1
             res.reasons[why] = res.reasons.get(why, 0) + 1
         for fl, fpoly, a in e['pk']:
+            fl = clean_loop(fl)
+            if fl is None:
+                res.dropped += 1
+                res.reasons['tiny'] = res.reasons.get('tiny', 0) + 1
+                continue
             res.pockets.append(fl)
             res.polys.append(fpoly)
             res.pocket_area += a
     res.seconds = time.time() - t0
     return res
+
+
+SUPPORT_SAMPLES = 120
+
+
+def support_arcs(c, rho, polys):
+    """Solid arcs on the circle (c, rho): list of (first sample, length).
+
+    A sample is solid when it is in no pocket polygon. ``polys`` are
+    (polygon, bbox) pairs."""
+    n = SUPPORT_SAMPLES
+    solid = []
+    for k in range(n):
+        a = 2.0 * math.pi * k / n
+        p = (c[0] + rho * math.cos(a), c[1] + rho * math.sin(a))
+        inside = False
+        for poly, bb in polys:
+            if bb[0] <= p[0] <= bb[2] and bb[1] <= p[1] <= bb[3] and G.point_in_poly(p, poly):
+                inside = True
+                break
+        solid.append(not inside)
+    if all(solid):
+        return [(0, n)]
+    k0 = solid.index(False)
+    arcs = []
+    run = None
+    for j in range(1, n + 1):
+        k = (k0 + j) % n
+        if solid[k]:
+            if run is None:
+                run = [k, 0]
+            run[1] += 1
+        elif run is not None:
+            arcs.append(tuple(run))
+            run = None
+    if run is not None:
+        arcs.append(tuple(run))
+    return arcs
+
+
+def is_supported(arcs, min_len):
+    """Two ribs (or more) hold the hole, or it sits embedded in solid."""
+    arcs = [a for a in arcs if a[1] >= min_len]
+    if len(arcs) >= 2:
+        return True
+    return len(arcs) == 1 and arcs[0][1] > SUPPORT_SAMPLES * 200 // 360
+
+
+def hole_ring(h, s):
+    pts = loop_points(h)
+    c = G.centroid(pts)
+    R = max(G.dist(c, p) for p in pts)
+    return c, R + s.boss + 0.04
+
+
+def _ray_exit(c, u, poly, t0):
+    """First distance > t0 where the ray c + t*u crosses the polygon edge."""
+    best = None
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i - 1], poly[i]
+        e = G.sub(b, a)
+        den = G.cross(u, e)
+        if abs(den) < 1e-15:
+            continue
+        w = G.sub(a, c)
+        t = G.cross(w, e) / den
+        v = G.cross(w, u) / den
+        if t > t0 and -1e-12 <= v <= 1 + 1e-12 and (best is None or t < best):
+            best = t
+    return best
+
+
+def _support_pass(ctx, entries, holes):
+    """Add ribs to holes that hang on a single rib (or float).
+
+    Around each hole a circle just outside its material ring is sampled;
+    every stretch that is not pocket is a rib (or the edge frame) holding the
+    hole. With fewer than two, a rib is run through the hole into the pocket
+    on the open side, so the hole sits in the middle of a rib."""
+    s = ctx.s
+    for h in holes:
+        c, rho = hole_ring(h, s)
+        min_len = max(1, int(SUPPORT_SAMPLES * (s.rib * 0.3 / rho) / (2 * math.pi)))
+        ring_bb = (c[0] - rho, c[1] - rho, c[0] + rho, c[1] + rho)
+        for _attempt in range(2):
+            owners = []
+            for ei, e in enumerate(entries):
+                if e is None:
+                    continue
+                for _, fpoly, _ in e['pk']:
+                    bb = G.bbox(fpoly)
+                    if G.bbox_overlap(bb, ring_bb, s.rib):
+                        owners.append((ei, fpoly, bb))
+            arcs = support_arcs(c, rho, [(p, bb) for _, p, bb in owners])
+            if is_supported(arcs, min_len):
+                break
+            n = SUPPORT_SAMPLES
+            good = [a for a in arcs if a[1] >= min_len]
+            if good:
+                k, ln = good[0]
+                mid = (k + ln * 0.5) * 2 * math.pi / n
+                dirs = [mid + math.pi]
+            else:
+                q = _nearest_on_poly(c, ctx.outer_shape.pts)
+                a0 = math.atan2(q[1] - c[1], q[0] - c[0]) if q else 0.0
+                dirs = [a0, a0 + math.pi]
+            changed = False
+            allp = [(ei, fp, G.bbox(fp)) for ei, e in enumerate(entries) if e is not None
+                    for _, fp, _ in e['pk']]
+
+            def to_solid(u, t):
+                """Distance along u from the hole to the first solid point:
+                the rib must end on material (a rib, the frame), never in
+                the middle of a pocket."""
+                for _k in range(40):
+                    q = G.add(c, G.mul(u, t + 0.02))
+                    hit = None
+                    for _ei, fp, bb in allp:
+                        if (bb[0] <= q[0] <= bb[2] and bb[1] <= q[1] <= bb[3]
+                                and G.point_in_poly(q, fp)):
+                            hit = fp
+                            break
+                    if hit is None:
+                        return t
+                    t2 = _ray_exit(c, u, hit, t + 0.01)
+                    if t2 is None:
+                        return None
+                    t = t2
+                return None
+
+            for phi0 in dirs:
+                # the shortest rib to solid within +-60 degrees of the
+                # wanted direction: the hole still sits on a rib, and the
+                # pockets lose as little as possible
+                best = None
+                for step in range(-4, 5):
+                    phi = phi0 + math.radians(15) * step
+                    u = (math.cos(phi), math.sin(phi))
+                    probe = G.add(c, G.mul(u, rho + 0.02))
+                    if not any(G.point_in_poly(probe, fp) for _, fp, _ in owners):
+                        continue
+                    t = to_solid(u, rho)
+                    if t is None:
+                        continue
+                    score = t * (1.0 + 0.15 * abs(step))  # prefer straight through
+                    if best is None or score < best[0]:
+                        best = (score, u, t)
+                if best is None:
+                    continue
+                _, u, t = best
+                strip = _strip(c, G.add(c, G.mul(u, t - s.rib * 0.2)), s.rib)
+                sbb = strip.bb
+                for ei in sorted({ei for ei, fp, bb in allp if G.bbox_overlap(bb, sbb)}):
+                    e = entries[ei]
+                    e['more'] = e.get('more', []) + [strip]
+                    drop = []
+                    pk = _cell_pockets(ctx, e['poly'], _is_convex(e['poly']), drop, e['more'])
+                    e['pk'], e['drop'] = pk, drop
+                    e['area'] = sum(a for _, _, a in pk)
+                allp = [(ei, fp, G.bbox(fp)) for ei, e in enumerate(entries) if e is not None
+                        for _, fp, _ in e['pk']]
+                changed = True
+            if not changed:
+                break
+
+
+def _touches_plate(ctx, poly):
+    inner = ctx.outer_shape
+    if any(inner.contains(p) for p in poly):
+        return True
+    return inner.contains(G.centroid(poly))
 
 
 def _usable(ctx, e):
@@ -543,6 +727,12 @@ def _merge_pass(ctx, entries):
                 continue
             ua = _usable(ctx, e)
             if ua <= s.rib * min_width(s) * 0.5:
+                # a cell with (almost) nothing to pocket, e.g. a thin strip
+                # inside the edge frame: merging it away removes the rib
+                # between it and its neighbour, whose pocket then reaches
+                # the frame
+                if e['area'] == 0 and _touches_plate(ctx, e['poly']):
+                    weak.append((0.0, i))
                 continue
             ratio = e['area'] / ua
             if ratio < 0.5:
@@ -555,6 +745,7 @@ def _merge_pass(ctx, entries):
                 continue
             cand = sorted(((L, j) for j, L in nb.get(i, {}).items()
                            if j not in used and entries[j] is not None), reverse=True)
+            best = None
             for L, j in cand[:4]:
                 if L < s.rib * 1.5:
                     continue
@@ -564,20 +755,24 @@ def _merge_pass(ctx, entries):
                 drop = []
                 pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
                 area = sum(a for _, _, a in pk)
-                if area - entries[i]['area'] - entries[j]['area'] > min_gain:
-                    entries[j] = {'poly': poly, 'pk': pk, 'area': area, 'drop': drop}
-                    entries[i] = None
-                    used.update((i, j))
-                    merged_any = True
-                    break
+                gain = area - entries[i]['area'] - entries[j]['area']
+                if gain > min_gain and (best is None or gain > best[0]):
+                    best = (gain, j, {'poly': poly, 'pk': pk, 'area': area, 'drop': drop})
+            if best is not None:
+                _, j, ent = best
+                entries[j] = ent
+                entries[i] = None
+                used.update((i, j))
+                merged_any = True
         if not merged_any:
             break
 
 
-def _cell_pockets(ctx, poly, convex, dropped=None):
+def _cell_pockets(ctx, poly, convex, dropped=None, more=()):
     """Pockets for one cell: list of (prims, polygon, area).
 
-    Reasons for skipped pieces are appended to ``dropped`` when given."""
+    Reasons for skipped pieces are appended to ``dropped`` when given;
+    ``more`` are extra keep-out shapes (support ribs) for this cell."""
     s, tol = ctx.s, ctx.tol
     if dropped is None:
         dropped = []
@@ -598,7 +793,8 @@ def _cell_pockets(ctx, poly, convex, dropped=None):
             _stadium(poly[i], poly[(i + 1) % n], half, tol, extra, dk)
     if not G.bbox_overlap(cand.bb, ctx.obb):
         return []
-    pieces = _clip_with_connectors(cand, ctx.outer_shape, ctx.shapes + extra, ctx.scale,
+    pieces = _clip_with_connectors(cand, ctx.outer_shape, ctx.shapes + extra + list(more),
+                                   ctx.scale,
                                    poly, s.rib, tol, s.border + min_width(s))
     out = []
     mw = min_width(s)
@@ -618,10 +814,119 @@ def _cell_pockets(ctx, poly, convex, dropped=None):
                 fpoly = prims_polygon(fl, tol)
                 if not _inside(fpoly, lpoly, tol * 10 + ctx.scale * 1e-7):
                     why = 'inside'
+            if why is not None:
+                # notches too small for the corner fillets: cut what the
+                # end mill can reach instead of leaving the cell solid
+                alt = _tool_reach(ctx, lpoly)
+                if alt:
+                    out.extend(alt)
+                    continue
         if why is not None:
             dropped.append(why)
             continue
         out.append((fl, fpoly, abs(G.signed_area(fpoly))))
+    return out
+
+
+def _reverse_loop(loop):
+    """A CW hole loop of clip() as a CCW loop (tags follow their edges)."""
+    rv = loop[::-1]
+    n = len(rv)
+    return [(rv[j][0], rv[(j + 1) % n][1]) for j in range(n)]
+
+
+def _band(poly, r, tol, reflex):
+    """Rectangles of half width r along every edge of a CCW polygon, plus
+    disks at its reflex corners (``reflex``: the band eats into the polygon)
+    or at its convex corners (otherwise: the band grows it). Elsewhere the
+    rectangles already cover everything within r."""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        d = G.sub(b, a)
+        L = G.length(d)
+        if L > 1e-9:
+            nn = G.mul(G.left_normal(G.mul(d, 1.0 / L)), r)
+            out.append(B.Shape([G.add(a, nn), G.sub(a, nn), G.sub(b, nn), G.add(b, nn)]))
+        turn = G.cross(G.sub(a, poly[i - 1]), d)
+        if (turn < 0) == reflex:
+            out.append(_disk(a, r, tol))
+    return out
+
+
+def _simplify(poly, eps):
+    """Douglas-Peucker on a closed polygon."""
+    n = len(poly)
+    if n < 5:
+        return list(poly)
+    # split at the point farthest from the first
+    far = max(range(n), key=lambda i: G.dist(poly[0], poly[i]))
+    keep = [False] * n
+    keep[0] = keep[far] = True
+
+    def rec(i, j):
+        stack = [(i, j)]
+        while stack:
+            i, j = stack.pop()
+            a, b = poly[i % n], poly[j % n]
+            best, bi = -1.0, None
+            for k in range(i + 1, j):
+                dd = G.seg_dist(poly[k % n], a, b)
+                if dd > best:
+                    best, bi = dd, k
+            if bi is not None and best > eps:
+                keep[bi % n] = True
+                stack.append((i, bi))
+                stack.append((bi, j))
+    rec(0, far)
+    rec(far, n)
+    out = [poly[i] for i in range(n) if keep[i]]
+    return out if len(out) >= 3 else list(poly)
+
+
+def _tool_reach(ctx, lpoly):
+    """The part of ``lpoly`` an end mill of radius corner_radius can cut
+    (morphological opening): shrink by the radius, grow back by it. Its
+    convex corners are arcs of the tool radius. Returns pockets like
+    _cell_pockets, or [] if nothing usable is left."""
+    s, tol = ctx.s, ctx.tol
+    r = s.corner_radius
+    if r <= 0:
+        return []
+    if G.signed_area(lpoly) < 0:
+        lpoly = list(reversed(lpoly))
+    dtol = max(tol, r * 0.02)
+    lpoly = _simplify(lpoly, dtol)
+    shape = B.Shape(lpoly)
+    ks = _band(lpoly, r * 1.01, dtol, reflex=True)
+    out = []
+    mw = min_width(s)
+    for lp, hs in B.clip(shape, None, ks, ctx.scale):
+        epoly = [p for p, _ in lp]
+        if hs or len(epoly) < 3 or abs(G.signed_area(epoly)) < (tol * 10) ** 2:
+            continue
+        epoly = _simplify(epoly, dtol)
+        if G.signed_area(epoly) < 0:
+            epoly.reverse()
+        grow = [B.Shape(epoly)] + _band(epoly, r, dtol, reflex=False)
+        bb = G.bbox(epoly)
+        pad = 2 * r + 1.0
+        box = B.Shape([(bb[0] - pad, bb[1] - pad), (bb[2] + pad, bb[1] - pad),
+                       (bb[2] + pad, bb[3] + pad), (bb[0] - pad, bb[3] + pad)])
+        for _lp2, hs2 in B.clip(box, None, grow, ctx.scale):
+            for hl in hs2:
+                loop = _reverse_loop(hl)
+                prims = loop_to_prims(loop, tol * 2)
+                if not prims:
+                    continue
+                fpoly = prims_polygon(prims, tol)
+                area = abs(G.signed_area(fpoly))
+                if area < (mw ** 2) * 0.25 or not _wide_enough(fpoly, mw):
+                    continue
+                if not _inside(fpoly, lpoly, tol * 10 + ctx.scale * 1e-7):
+                    continue
+                out.append((prims, fpoly, area))
     return out
 
 

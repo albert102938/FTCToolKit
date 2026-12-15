@@ -18,7 +18,7 @@ import adsk.fusion
 
 from .pocketing import engine
 from .pocketing.engine import Piece
-from .pocketing.prims import Line
+from .pocketing.prims import clean_loop
 
 STROKE_TOL = 0.0005  # cm
 
@@ -328,19 +328,9 @@ def _sketch_mapper(sketch, job):
 
 
 def _sanitize(loop):
-    """Avoid geometry Fusion refuses: tiny lines and almost-flat arcs."""
-    if len(loop) == 1 and loop[0].kind == 'circle':
-        return loop
-    out = []
-    for pr in loop:
-        if pr.kind == 'arc' and (abs(pr.sweep) < math.radians(1.5) or pr.length() < 0.003):
-            pr = Line(pr.a, pr.b)
-        if pr.kind == 'line' and pr.length() < 0.0005:
-            continue  # neighbours get glued by the shared sketch points
-        out.append(pr)
-    if len(out) < 2 or (len(out) < 3 and all(p.kind == 'line' for p in out)):
-        return None
-    return out
+    """Avoid geometry Fusion refuses (tiny lines, almost-flat arcs) without
+    opening the loop: removed pieces are bridged by a neighbour."""
+    return clean_loop(list(loop), 0.002)
 
 
 def _arc_swapped(rule, ent, a, m, b):
@@ -478,7 +468,8 @@ SVG_K = 10.0  # SVG units per cm (1 unit = 1 mm)
 
 
 def _fmt(v):
-    return ('%.5f' % v).rstrip('0').rstrip('.')
+    s = ('%.6f' % v).rstrip('0').rstrip('.')
+    return '0' if s in ('-0', '') else s
 
 
 def _svg_doc(paths, box):
@@ -543,17 +534,29 @@ def _svg_paths(loops, sx, sy):
                 _fmt(u + r * k), _fmt(v), R, R, _fmt(u - r * k), _fmt(v), R, R,
                 _fmt(u + r * k), _fmt(v)))
             continue
-        d = ['M ' + pt(loop[0][1])]
+        # start right after a straight line so that 'Z' itself draws that
+        # line and closes the loop exactly
+        li = [i for i, pr in enumerate(loop) if pr[0] == 'line']
+        if li:
+            loop = loop[li[-1] + 1:] + loop[:li[-1] + 1]
+        start = pt(loop[0][1])
+        d = ['M ' + start]
         n = len(loop)
         for i, pr in enumerate(loop):
+            last = i == n - 1
+            # the loop must end on exactly the same digits it started on, or
+            # Fusion sees a tiny gap and the pocket is not a closed profile
+            end = start if last else pt(pr[2])
             if pr[0] == 'line':
-                d.append('Z' if i == n - 1 else 'L ' + pt(pr[2]))
+                if not last:
+                    d.append('L ' + end)
             else:
                 _, a, b, m, r, large = pr
                 ua, um, ub = uv(a), uv(m), uv(b)
                 ccw = (um[0] - ua[0]) * (ub[1] - um[1]) - (um[1] - ua[1]) * (ub[0] - um[0]) > 0
                 d.append('A %s %s 0 %d %d %s' % (_fmt(r * k), _fmt(r * k), 1 if large else 0,
-                                                 1 if ccw else 0, pt(b)))
+                                                 1 if ccw else 0, end))
+        d.append('Z')
         paths.append(' '.join(d))
     return paths
 
@@ -598,6 +601,13 @@ def _import_svg(sketch, text, xpos, ypos, scale):
 def _all_curves(sketch):
     sc = sketch.sketchCurves
     return [sc.item(i) for i in range(sc.count)]
+
+
+def _profile_count(sketch):
+    try:
+        return sketch.profiles.count
+    except Exception:
+        return None
 
 
 def _xy(sp):
@@ -767,6 +777,11 @@ def run(job, operation, depth, name, fast=True):
                 done = _draw_svg(sketch, loops)
             finally:
                 sketch.isComputeDeferred = False
+            if done:
+                # every pocket must be a closed profile, or it cannot be cut
+                n = _profile_count(sketch)
+                if n is not None and n < len(loops):
+                    done = False
         except Exception:
             done = False
         if done:
@@ -787,7 +802,12 @@ def run(job, operation, depth, name, fast=True):
             mp = _sketch_mapper(sketch, job)
     if not done:
         failed = draw_pockets(sketch, job.res.pockets, mp)
+        n = _profile_count(sketch)
+        if n is not None:
+            # pockets drawn but not closed count as failed too
+            failed = max(failed, len(job.res.pockets) - n)
     stats['draw_s'] = time.time() - t0
+    stats['profiles'] = _profile_count(sketch)
     t1 = time.time()
     features = []
     if operation != 'sketch' and job.res.pockets:

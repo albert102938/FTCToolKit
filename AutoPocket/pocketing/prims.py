@@ -490,3 +490,42 @@ def prims_polygon(prims, tol):
     for p in prims:
         pts.extend(p.points(tol))
     return pts
+
+
+def clean_loop(prims, tiny=0.002, flat=math.radians(1.5)):
+    """Remove pieces too small to draw, keeping the loop exactly closed.
+
+    Almost-flat or very short arcs become lines; a piece shorter than
+    ``tiny`` is removed and a neighbour stretched over its place (a line if
+    there is one), so every piece still starts exactly where the one before
+    it ends. Returns None if too little is left."""
+    if len(prims) == 1 and prims[0].kind == 'circle':
+        return prims
+    out = []
+    for pr in prims:
+        if pr.kind == 'arc' and (abs(pr.sweep) < flat or pr.length() < tiny * 1.5):
+            pr = Line(pr.a, pr.b)
+        out.append(pr)
+    k = 0
+    while k < len(out) and len(out) > 3:
+        if out[k].length() >= tiny:
+            k += 1
+            continue
+        n = len(out)
+        i, j = (k - 1) % n, (k + 1) % n
+        if out[i].kind == 'line':
+            out[i] = Line(out[i].a, out[k].b)
+        elif out[j].kind == 'line':
+            out[j] = Line(out[k].a, out[j].b)
+        else:
+            out[j] = out[j].with_ends(out[k].a, out[j].b)
+        del out[k]
+        k = 0
+    if len(out) < 2 or (len(out) < 3 and all(p.kind == 'line' for p in out)):
+        return None
+    # the loop must close on exactly the same point
+    for i in range(len(out)):
+        nx = out[(i + 1) % len(out)]
+        if out[i].b != nx.a:
+            out[(i + 1) % len(out)] = nx.with_ends(out[i].b, nx.b)
+    return out
