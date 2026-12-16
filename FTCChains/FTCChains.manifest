@@ -4,7 +4,7 @@
 	"id": "75016228-3e50-4dfb-8c0b-7f937819bd6b",
 	"author": "",
 	"description": {
-		"": "FTC Chain Generator: a closed goBILDA 8 mm (steel or plastic), #25 or #35 roller chain around two sprockets at the exact centre distance, with rollers, plates and pins, and optionally both sprockets. Made for FTC teams."
+		"": "FTC Chain Generator: a closed goBILDA 8 mm (steel or plastic), #25 or #35 roller chain around two sprockets at the exact centre distance, modelled link by link (goBILDA's moulded plastic links too), and optionally both sprockets. Made for FTC teams."
 	},
 	"version": "1.0.0",
 	"runOnStartup": true,

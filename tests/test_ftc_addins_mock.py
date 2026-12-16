@@ -628,6 +628,7 @@ def test_sprockets():
 
 def test_chains():
     tool = load('FTCChains').tool
+    SP = sys.modules['FTCChains.ftccad.sprockets']
     for over in ({}, {'mode': 'center', 'center': 120.0, 'n1': 14, 'n2': 30},
                  {'chain': '35', 'thickness': 4.3, 'n1': 12, 'n2': 24, 'links': 50,
                   'sprockets': False},
@@ -646,14 +647,25 @@ def test_chains():
         if d['sprockets']:
             assert abs(des.components[1].transform.translation.x * 10 - C) < 1e-6
         o = ops(chain)
-        assert o == [('extrude', 'new')] + [('extrude', 'join')] * 5, o
         counts = [len(e[3]) for e in chain.log]
-        assert counts == [links, links // 2, links // 2, links // 2, links // 2, links], counts
+        if SP.BY_KEY[d['chain']].plastic:
+            assert o == [('extrude', 'new')] + [('extrude', 'join')] * 7, o
+            assert counts == [links] * 8, counts
+        else:
+            assert o == [('extrude', 'new')] + [('extrude', 'join')] * 5, o
+            assert counts == [links, links // 2, links // 2, links // 2, links // 2, links], counts
         if d['mode'] == 'center':
             assert C >= d['center'] - 0.1
-    # odd chains are refused
+    # odd steel chains are refused, odd plastic ones are fine
     d, _ = dialog(tool, {'links': 61})
     assert tool.validate(d)
+    d, _ = dialog(tool, {'links': 61, 'chain': '05bp'})
+    assert tool.validate(d) == '', tool.validate(d)
+    des = build(tool, d)
+    assert [len(e[3]) for e in des.components[-1].log] == [61] * 8
+    d, _ = dialog(tool, {'mode': 'center', 'center': 101.0, 'chain': '05bp'})
+    exact = SP.chain_links(SP.BY_KEY['05bp'], d['n1'], d['n2'], 101.0)
+    assert tool.links_for(d) == math.ceil(exact - 1e-9)
     d, _ = dialog(tool, {'links': 20, 'n1': 30, 'n2': 30})
     assert tool.validate(d)
 

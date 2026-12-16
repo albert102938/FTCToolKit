@@ -146,7 +146,8 @@ many teeth are in mesh on the smaller pulley (6 or more is recommended).
   tip on both faces, as machined sprockets such as goBILDA's are, so the chain
   finds its way onto the teeth. Turn it off for flat-sided teeth.
 * **Second sprocket**: its teeth, and either the **chain length in links** or
-  a **centre distance** (rounded up to the next even number of links). It is
+  a **centre distance** (rounded up to the next number of links, even for
+  steel chain; plastic chain can have any number). It is
   placed on +X at the exact centre distance for that chain, turned so a roller
   sits in a seat of both. **Sketch the chain path** adds the chain's pitch line.
 
@@ -166,15 +167,18 @@ face that narrows the tip by 0.1 P per side (less on thin plates).
 Works like the belt generator:
 
 * **Chain**, **Sprocket 1 / 2 teeth**, and either the **chain length in
-  links** (even) or a **centre distance**: the nearest even chain at or above
-  it is used, and the dialog shows the two nearest chains and their centre
-  distances.
+  links** or a **centre distance**: the nearest chain at or above it is
+  used, and the dialog shows the two nearest chains and their centre
+  distances. Steel chain needs an even number of links (an odd one needs an
+  offset link); goBILDA's plastic chain can have any number, since all its
+  links are the same.
 * The chain is laid out tight: every link exactly one pitch long, every
   roller on a straight span or in a sprocket seat. The centre distance comes
   from that layout and agrees with the standard chain length formula to
   within 0.02 %.
-* It is modelled as rollers, inner plates, outer plates and pins (one body,
-  in its own component), centred on the sprocket teeth.
+* Steel chain is modelled as rollers, inner plates, outer plates and pins;
+  goBILDA plastic chain as its moulded links (below). Either way it is one
+  body, in its own component, centred on the sprocket teeth.
 * **Also make both sprockets** builds them with the same options as the
   sprocket generator, turned so the rollers sit in their seats.
 * The dialog shows the ratio and how many teeth the chain wraps on the smaller
@@ -182,9 +186,16 @@ Works like the belt generator:
 
 Chain sizes used (ISO 606 / ANSI): goBILDA 8 mm steel (05B) roller 5.0 mm,
 3.0 mm between the inner plates, pin 2.31 mm, plates 0.8 × 7.1 mm; goBILDA
-8 mm plastic: same pitch, rollers and inner width, plates modelled 1.3 × 7.6 mm
-(goBILDA publishes no drawing of them); #25 3.30 / 3.18 / 2.31 mm, plates
-0.76 × 5.9 mm; #35 5.08 / 4.77 / 3.58 mm, plates 1.27 × 9.0 mm.
+8 mm plastic: see below; #25 3.30 / 3.18 / 2.31 mm, plates 0.76 × 5.9 mm;
+#35 5.08 / 4.77 / 3.58 mm, plates 1.27 × 9.0 mm.
+
+goBILDA plastic chain (3309 series), from goBILDA's link drawing: every link
+is the same moulded piece, 8 mm pitch, 6.5 mm tall and 9 mm wide overall.
+Its **narrow end** holds a Ø5 mm roller between two 1.45 mm plates (3.1 mm
+apart), with a Ø3 mm pin standing out of each plate. The plates then step
+outwards in a Z-shaped **joggle** into the **wide end**, which wraps round
+the next link's narrow end (0.1 mm clear of it) and takes its pins in its
+Ø3 mm holes. The small fillets of the moulding are left off.
 
 ## Limits
 

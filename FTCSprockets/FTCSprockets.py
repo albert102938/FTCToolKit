@@ -49,7 +49,8 @@ class SprocketTool(addin.Tool):
         self.integer(mc, 'mate', 'Teeth (0 = none)', 0, 200, d['mate'])
         self.choice(mc, 'mode', 'Size by', MODES, d['mode'])
         self.integer(mc, 'links', 'Chain links', 10, 1000, d['links'],
-                     'Use an even number: an odd one needs an offset (half) link.')
+                     'Steel chain: use an even number, an odd one needs an offset (half) link. '
+                     'Plastic chain: any number.')
         self.length(mc, 'center', 'Centre distance', d['center'])
         self.check(mc, 'path', 'Sketch the chain path', d['path'],
                    'A sketch of the chain pitch line around both sprockets, for checking clearances.')
@@ -97,7 +98,7 @@ class SprocketTool(addin.Tool):
         else:
             exact = SP.chain_links(ch, d['teeth'], d['mate'], max(d['center'], 1e-3))
             links = int(math.ceil(exact - 1e-9))
-            if links % 2:
+            if links % 2 and not ch.plastic:
                 links += 1
         lay = SP.chain_layout(ch, d['teeth'], d['mate'], links)
         if lay is None:
@@ -135,9 +136,10 @@ class SprocketTool(addin.Tool):
                 lines.append('<b>%d links</b> (%.1f mm of chain): centre distance <b>%.3f mm</b>'
                              % (links, links * ch.pitch, C))
                 if d['mode'] == 'center':
-                    lines.append('Your %.2f mm needs %.2f links; rounded up to an even number.'
-                                 % (d['center'], SP.chain_links(ch, n, d['mate'], d['center'])))
-                if links % 2:
+                    lines.append('Your %.2f mm needs %.2f links; rounded up%s.'
+                                 % (d['center'], SP.chain_links(ch, n, d['mate'], d['center']),
+                                    '' if ch.plastic else ' to an even number'))
+                if links % 2 and not ch.plastic:
                     lines.append('Odd number of links: needs an offset (half) link.')
                 lines.append('Ratio %d:%d = %.3f' % (d['mate'], n, d['mate'] / float(n)))
         return '<br>'.join(lines)

@@ -7,6 +7,7 @@ draw the toolkit's own icons and tooltip picture. Run after changing any tool:
 """
 
 import filecmp
+import math
 import os
 import shutil
 import sys
@@ -64,20 +65,29 @@ def copy_parts():
             f.write('# %s inside the FTC Toolkit add-in (copied by tools/make_toolkit.py)\n' % name)
 
 
+def _toolbox_scene():
+    """A toolbox: blue box, grey lid with a carry handle and two latches on
+    the front, drawn like the tools' own icons."""
+    import make_toolclips as TC
+
+    def rect(x0, x1, y0, y1):
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    B, G = (TC.BLUE_TOP, TC.BLUE_WALL), (TC.GREY_TOP, TC.GREY_WALL)
+    body = TC.Solid(rect(-15, 15, -7, 7), [], 0, 13, *B)
+    lid = TC.Solid(rect(-15.6, 15.6, -7.6, 7.6), [], 13, 16, *G)
+    latches = [TC.Solid(rect(c - 1.7, c + 1.7, 7.6, 8.6), [], 9.5, 14.5, *G) for c in (-9.5, 9.5)]
+    posts = [TC.Solid(rect(c - 1.0, c + 1.0, -0.9, 0.9), [], 16, 21, *G) for c in (-8, 8)]
+    bar = TC.Solid(rect(-9, 9, -0.9, 0.9), [], 20, 22, *G)
+    ang = math.radians(10)
+    return [[TC.rot_solid(x, ang) for x in g] for g in ([body], [lid], latches, posts, [bar])]
+
+
 def _icon(px):
-    """Four of the tools' own icons in a 2 x 2 grid (one icon at 16 px)."""
-    res = os.path.join(KIT, 'resources')
-    if px <= 16:
-        return Image.open(os.path.join(ROOT, 'FTCGears', 'resources', '16x16.png')).convert('RGBA')
-    half = px // 2
-    src = '%dx%d.png' % (half, half) if half in (16, 32) else '32x32.png'
-    img = Image.new('RGBA', (px, px), (0, 0, 0, 0))
-    for i, name in enumerate(['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCChains']):
-        im = Image.open(os.path.join(ROOT, name, 'resources', src)).convert('RGBA')
-        im = im.resize((half, half), Image.LANCZOS)
-        img.paste(im, ((i % 2) * half, (i // 2) * half), im)
-    del res
-    return img
+    """The toolkit's toolbar icon: a toolbox."""
+    import make_toolclips as TC
+    ss = 16 if px <= 32 else 8
+    lw = 0.75 if px <= 16 else (0.85 if px <= 32 else 0.9)
+    return TC.render(_toolbox_scene(), px, px, (0.5, 0.5, px - 0.5, px - 0.5), ss=ss, lw=lw)
 
 
 def _font(size):

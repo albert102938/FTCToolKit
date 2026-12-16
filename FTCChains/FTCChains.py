@@ -3,10 +3,12 @@
 A closed roller chain (goBILDA 8 mm steel or plastic, #25, #35) around two
 sprockets:
 give the chain length in links, or the centre distance you would like and it
-picks the nearest even number of links. The chain is laid out tight at the
-exact centre distance for its length, every link one pitch long and every
-roller in a sprocket seat, and modelled with rollers, inner and outer link
-plates and pins. It can make both sprockets too.
+picks the nearest number of links (even for steel chain). The chain is laid
+out tight at the exact centre distance for its length, every link one pitch
+long and every roller in a sprocket seat. Steel chain is modelled with
+rollers, inner and outer link plates and pins; goBILDA plastic chain as its
+moulded links, each with a narrow end, a joggle and a wide end. It can make
+both sprockets too.
 """
 
 import math
@@ -37,9 +39,11 @@ class ChainTool(addin.Tool):
         self.integer(c, 'n2', 'Sprocket 2 teeth', 6, 200, d['n2'])
         self.choice(c, 'mode', 'Size by', MODES, d['mode'],
                     'Chain length: the centre distance follows. Centre distance: the nearest '
-                    'even number of links at or above it is used, at its exact centre distance.')
+                    'number of links at or above it is used (even for steel chain), at its exact '
+                    'centre distance.')
         self.integer(c, 'links', 'Chain links', 10, 1000, d['links'],
-                     'Even numbers only: an odd chain needs an offset (half) link.')
+                     'Steel chain: even numbers only, an odd one needs an offset (half) link. '
+                     'Plastic chain: any number, every link is the same.')
         self.length(c, 'center', 'Centre distance', d['center'])
         p = inputs.addGroupCommandInput('g_sprockets', 'Sprockets')
         p.isExpanded = True
@@ -91,7 +95,7 @@ class ChainTool(addin.Tool):
             return int(d['links'])
         exact = SP.chain_links(ch, d['n1'], d['n2'], max(d['center'], 1e-3))
         n = int(math.ceil(exact - 1e-9))
-        return n + (n % 2)
+        return n if ch.plastic else n + (n % 2)
 
     def layout(self, d):
         """(links, centre distance, phase 1, phase 2, rollers) or Nones."""
@@ -109,8 +113,8 @@ class ChainTool(addin.Tool):
         if d['thickness'] > ch.inner - 0.1:
             return 'The teeth are wider than the gap between the chain plates (%.2f mm).' % ch.inner
         links, C, _a, _b, _r = self.layout(d)
-        if links % 2:
-            return 'Use an even number of links (an odd chain needs an offset link).'
+        if links % 2 and not ch.plastic:
+            return 'Use an even number of links (an odd steel chain needs an offset link).'
         if C is None or C < SP.outer_radius(ch, d['n1']) + SP.outer_radius(ch, d['n2']) + 2:
             return 'That chain is too short for these sprockets (they would touch).'
         if d['sprockets']:
@@ -130,15 +134,16 @@ class ChainTool(addin.Tool):
                  % (links, links * ch.pitch, C)]
         if d['mode'] == 'center':
             exact = SP.chain_links(ch, d['n1'], d['n2'], d['center'])
+            step = 1 if ch.plastic else 2
             lo = int(math.floor(exact))
-            lo -= lo % 2
+            lo -= lo % step
             opts = []
-            for k in (lo, lo + 2):
+            for k in (lo, lo + step):
                 lay = SP.chain_layout(ch, d['n1'], d['n2'], k)
                 if lay:
                     opts.append('%d links at %.2f mm' % (k, lay[0]))
-            lines.append('Your %.2f mm needs %.2f links; nearest even chains: %s'
-                         % (d['center'], exact, ', '.join(opts)))
+            lines.append('Your %.2f mm needs %.2f links; nearest %schains: %s'
+                         % (d['center'], exact, '' if ch.plastic else 'even ', ', '.join(opts)))
         lines.append('Pitch Ø %.3f / %.3f mm'
                      % (2 * SP.pitch_radius(ch, d['n1']), 2 * SP.pitch_radius(ch, d['n2'])))
         lines.append('Ratio %d:%d = %.3f' % (d['n2'], d['n1'], d['n2'] / float(d['n1'])))
@@ -186,6 +191,9 @@ def build_chain(design, ch, rollers, zc, links):
             sk.draw(SP.link_plate(ch, rollers[i], rollers[(i + 1) % n]))
         return sk
 
+    if ch.plastic:
+        build_plastic(comp, ch, rollers, zc, circles)
+        return comp
     BU.extrude_all(comp, circles(ch.roller / 2.0, z_roll, 'Rollers'), wi, BU.NEW)
     BU.extrude_all(comp, plates(0, z_roll + wi, 'Inner plates (top)'), pt, BU.JOIN)
     BU.extrude_all(comp, plates(0, z_roll - pt, 'Inner plates (bottom)'), pt, BU.JOIN)
@@ -195,6 +203,27 @@ def build_chain(design, ch, rollers, zc, links):
     BU.extrude_all(comp, circles(ch.pin / 2.0, z_roll - 2 * pt - head, 'Pins'),
                    wi + 4 * pt + 2 * head, BU.JOIN)
     return comp
+
+
+def build_plastic(comp, ch, rollers, zc, circles):
+    """goBILDA plastic chain: every link the same moulded piece, a narrow
+    end round the roller, a Z-shaped joggle and a wide end round the next
+    link (SP.plastic_link). One sketch per layer holds that layer of every
+    link, so the whole chain is eight extrusions."""
+    n = len(rollers)
+    links = [SP.plastic_link(ch, rollers[i], rollers[(i + 1) % n]) for i in range(n)]
+    lay = SP.plastic_layers(ch)
+    z0, z1 = lay['roller']
+    BU.extrude_all(comp, circles(ch.roller / 2.0, zc + z0, 'Rollers'), z1 - z0, BU.NEW)
+    for part, k in (('narrow', 0), ('joggle', 1), ('wide', 2)):
+        z0, z1 = lay[part]
+        for side, zs in (('top', zc + z0), ('bottom', zc - z1)):
+            sk = BU.Sketch(comp, zs, '%s plates (%s)' % (part.capitalize(), side))
+            for link in links:
+                sk.draw(link[k])
+            BU.extrude_all(comp, sk, z1 - z0, BU.JOIN)
+    z0, z1 = lay['pin']
+    BU.extrude_all(comp, circles(ch.pin / 2.0, zc + z0, 'Pins'), z1 - z0, BU.JOIN)
 
 
 tool = ChainTool(HERE)

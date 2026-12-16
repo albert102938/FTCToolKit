@@ -31,12 +31,13 @@ class Chain(object):
 
 # goBILDA uses 8 mm pitch chain (ISO 05B): steel (3308 series) and moulded
 # plastic (3309 series), both on the same sprockets. Steel sizes are ISO 606
-# 05B; the plastic chain's plates are modelled thicker and taller (goBILDA
-# publishes no drawing of them), its pitch and rollers match the steel chain.
-# #25 is what ServoCity uses; #35 for heavier drives.
+# 05B. The plastic chain follows goBILDA's link drawing: 6.5 mm tall plates,
+# 9 mm wide overall, Ø3 mm pins, a Ø5 mm roller, and every link the same
+# cranked shape (see plastic_link). #25 is what ServoCity uses; #35 for
+# heavier drives.
 CHAINS = [
     Chain('05b', '8 mm goBILDA steel (05B)', 8.0, 5.0, 2.6, 3.0, 2.31, 0.8, 7.1),
-    Chain('05bp', '8 mm goBILDA plastic (3309)', 8.0, 5.0, 2.6, 3.0, 2.6, 1.3, 7.6, plastic=True),
+    Chain('05bp', '8 mm goBILDA plastic (3309)', 8.0, 5.0, 2.6, 3.1, 3.0, 1.45, 6.5, plastic=True),
     Chain('25', '#25 (1/4 in, ServoCity)', 6.35, 3.30, 2.8, 3.18, 2.31, 0.76, 5.9),
     Chain('35', '#35 (3/8 in)', 9.525, 5.08, 4.3, 4.77, 3.58, 1.27, 9.0),
 ]
@@ -260,3 +261,51 @@ def link_plate(chain, c1, c2, height=None, waist=0.39):
             S.arc_from_to(wt, Rw, t2t, t1t, ccw=False),
             S.arc_from_to(c1, re, t1t, t1b, ccw=True),
             S.arc_from_to(wb, Rw, t1b, t2b, ccw=False)]
+
+
+# ---------------------------------------------------------------------------
+# goBILDA plastic chain: every link is one moulded piece. Its narrow end holds
+# the roller between two plates with a pin sticking out of each; the plates
+# then step outwards (a Z-shaped joggle) into the wide end, which wraps round
+# the next link's narrow end and takes its pins. Overall width 9 mm.
+PLASTIC_WIDTH = 9.0
+PLASTIC_GAP = 0.1      # between a narrow end and the wide end round it
+
+
+def plastic_layers(chain):
+    """Heights (mm, from the chain's centre plane, upper side; the lower side
+    mirrors it) of the parts of a plastic link: roller, narrow plate, joggle,
+    wide plate and pin, each as (z0, z1)."""
+    zi = chain.inner / 2.0                  # roller ends / narrow plate inside
+    zn = zi + chain.plate_t                 # narrow plate outside
+    zo = PLASTIC_WIDTH / 2.0                # wide plate outside
+    return {'roller': (-zi, zi), 'narrow': (zi, zn), 'joggle': (zn, zo),
+            'wide': (zn + PLASTIC_GAP, zo), 'pin': (-zo, zo)}
+
+
+def plastic_link(chain, c1, c2):
+    """Plan outlines of one plastic link from roller c1 (its narrow end) to
+    roller c2 (its wide end): (narrow, joggle, wide). The narrow plate runs
+    from round c1 to the joggle, the joggle is the step across the plate,
+    the wide plate runs from the joggle to round c2. The joggle sits just
+    clear of the round ends of the links on either side, so neighbouring
+    links never overlap however far the chain bends."""
+    h = chain.plate_h / 2.0
+    d = S.dist(c1, c2)
+    xo, xi = h + PLASTIC_GAP, d - h - PLASTIC_GAP   # outer and inner step
+    ux, uy = (c2[0] - c1[0]) / d, (c2[1] - c1[1]) / d
+
+    def at(x, y):
+        return (c1[0] + ux * x - uy * y, c1[1] + uy * x + ux * y)
+
+    def box(x0, x1):
+        a, b, c, e = at(x0, -h), at(x1, -h), at(x1, h), at(x0, h)
+        return [S.Line(a, b), S.Line(b, c), S.Line(c, e), S.Line(e, a)]
+    narrow = [S.Line(at(0, -h), at(xi, -h)), S.Line(at(xi, -h), at(xi, h)),
+              S.Line(at(xi, h), at(0, h)),
+              S.arc_from_to(c1, h, at(0, h), at(0, -h), ccw=True)]
+    joggle = box(xo, xi)
+    wide = [S.Line(at(xi, -h), at(d, -h)),
+            S.arc_from_to(c2, h, at(d, -h), at(d, h), ccw=True),
+            S.Line(at(d, h), at(xi, h)), S.Line(at(xi, h), at(xi, -h))]
+    return narrow, joggle, wide

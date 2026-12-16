@@ -152,6 +152,39 @@ def test_chain_layout():
                     assert not any(S.point_in_poly(q, plates[j]) for q in plates[i])
 
 
+def test_plastic_chain():
+    """goBILDA plastic links: the sizes of goBILDA's drawing, closed outlines,
+    and no two links overlap at any height however far the chain bends."""
+    ch = SP.BY_KEY['05bp']
+    lay = SP.plastic_layers(ch)
+    assert abs(lay['pin'][1] * 2 - 9.0) < 1e-9 and abs(ch.plate_h - 6.5) < 1e-9
+    assert abs(lay['roller'][1] * 2 - ch.inner) < 1e-9
+    assert lay['narrow'][1] < lay['wide'][0]            # narrow end fits in the wide end
+    assert lay['narrow'][1] == lay['joggle'][0] and lay['joggle'][1] == lay['wide'][1]
+    for n1, n2, L in ((9, 15, 40), (14, 28, 61), (6, 40, 75), (20, 20, 37)):
+        C, a, b, R = SP.chain_layout(ch, n1, n2, L)
+        assert len(R) == L
+        for i in range(L):
+            assert abs(S.dist(R[i], R[(i + 1) % L]) - ch.pitch) < 1e-9
+        parts = [[S.loop_points(lp, 0.02) for lp in SP.plastic_link(ch, R[i], R[(i + 1) % L])]
+                 for i in range(L)]
+        for i in range(L):
+            for lp in SP.plastic_link(ch, R[i], R[(i + 1) % L]):
+                assert S.loop_gaps(lp) < 1e-9
+            j = (i + 1) % L
+            nar, jog, wid = parts[i]
+            nar2, jog2, _w2 = parts[j]
+            # same layer, next link: narrow ends and joggles apart
+            for A, B in ((nar, nar2), (jog, jog2)):
+                assert not any(S.point_in_poly(q, B) for q in A)
+                assert min(S.poly_dist(q, B) for q in A) > 0.05
+            # the wide end round the next roller clears the next link's joggle
+            assert not any(S.point_in_poly(q, jog2) for q in wid)
+            assert min(S.poly_dist(q, jog2) for q in wid) > 0.05
+            # the joggle clears the next link's narrow plate
+            assert min(S.poly_dist(q, nar2) for q in jog) > 0.05
+
+
 def test_tooth_side_profile():
     for key in ('25', '35', '05b'):
         ch = SP.BY_KEY[key]
