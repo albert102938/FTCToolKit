@@ -158,7 +158,9 @@ class BeltTool(addin.Tool):
     def make(self, design, d):
         prof = TM.BY_KEY[d['profile']]
         n, _C = self.belt(d)
-        outer, inner, C, ph1, ph2 = DR.belt_loops(prof, d['n1'], d['n2'], n, d['teeth_shown'])
+        light = d.get('light', False)       # dragging the move arrow
+        outer, inner, C, ph1, ph2 = DR.belt_loops(prof, d['n1'], d['n2'], n,
+                                                  d['teeth_shown'] and not light)
         fr = self.placed(d)
         # on picked shafts: pulley 2 on shaft 2, the drive centred on the
         # plane of the move arrow
@@ -167,7 +169,13 @@ class BeltTool(addin.Tool):
         mid = (tf + (d['belt_width'] + 1.0) / 2.0) if d['pulleys'] else d['belt_width'] / 2.0
         zs = -mid if fr else 0.0
         z0 = zs
-        if d['pulleys']:
+        if d['pulleys'] and light:
+            h = d['belt_width'] + 1.0 + 2 * tf
+            for k, (n_k, x) in enumerate(((d['n1'], 0.0), (d['n2'], x2))):
+                parts.stand_in(design, 'Pulley %d' % (k + 1), TM.outer_radius(prof, n_k), h,
+                               x=x, z=zs, frame=fr)
+            z0 = zs + tf + 0.5
+        elif d['pulleys']:
             pd = dict(d, teeth=d['n1'], extra=1.0, fit=0.0, flange_h=prof.thickness + 0.3,
                       flange_t=1.0, hub_dia=0.0, hub_len=0.0)
             _o, tf = parts.build_pulley(design, pd, z=zs, phase=ph1, frame=fr)

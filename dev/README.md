@@ -11,7 +11,8 @@ Repository layout:
 |---|---|
 | `src/AutoPocket/` | The Auto Pocket add-in; the geometry engine is in `src/AutoPocket/pocketing` (plain Python, no Fusion needed) |
 | `src/FTCGears/`, `FTCPulleys/`, `FTCBelts/`, `FTCSprockets/`, `FTCChains/` | The five generator add-ins |
-| `src/ftccad/` | Geometry and Fusion helpers shared by the five generators |
+| `src/FTCExportDXF/` | DXF Export: many plates to DXF files |
+| `src/ftccad/` | Geometry and Fusion helpers shared by the generators and DXF Export |
 | `src/FTCToolkit/` | The one-button toolkit: `FTCToolkit.py` is the menu |
 | `dev/tests/` | Tests, runnable without Fusion |
 | `dev/tools/` | The build script, picture and icon makers, debugging helpers |
@@ -230,9 +231,9 @@ python dev/tools/build.py
   `dev/tools/render_ftc_preview.py` draws every part on one sheet.
   `dev/tools/build.py` puts the add-ins together in `build/` and zips them
   into `downloads/`.
-* `src/FTCToolkit/FTCToolkit.py` is the menu. The build copies Auto Pocket
-  and the five generators into the toolkit as sub-folders (without their own
-  `.manifest`, so Fusion lists only the toolkit); `dev/tools/make_toolkit.py`
+* `src/FTCToolkit/FTCToolkit.py` is the menu. The build copies Auto Pocket,
+  the five generators and DXF Export into the toolkit as sub-folders
+  (without their own `.manifest`, so Fusion lists only the toolkit); `dev/tools/make_toolkit.py`
   draws the toolkit's icon and tooltip picture. The tests build the add-ins
   into a scratch folder and load them from there.
   `dev/tests/test_toolkit_mock.py` checks that the toolkit puts only its menu

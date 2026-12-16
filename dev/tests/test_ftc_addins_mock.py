@@ -174,6 +174,9 @@ class Inputs(object):
     def addDistanceValueCommandInput(self, id_, label, vi):
         return self._add(Distance(id_, vi.real))
 
+    def addStringValueInput(self, id_, label, text):
+        return self._add(Input(id_, text))
+
     def _add(self, inp):
         assert inp.id not in self.reg, 'duplicate input id %s' % inp.id
         self.reg[inp.id] = inp
@@ -520,6 +523,9 @@ fusion.ConstructionAxis = _caster(Axis)
 for _n in ('BRepFace', 'BRepBody', 'SketchLine'):
     setattr(fusion, _n, _caster(type(_n, (), {})))
 core.Cylinder = _caster(type('Cylinder', (), {}))
+core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType='plane', CylinderSurfaceType='cylinder')
+core.DialogResults = types.SimpleNamespace(DialogOK=0)
+fusion.DistanceUnits = types.SimpleNamespace(MillimeterDistanceUnits='mm')
 
 adsk = types.ModuleType('adsk')
 adsk.core, adsk.fusion = core, fusion
@@ -777,6 +783,11 @@ def test_drive_on_picked_shafts():
             assert t.axes[2] == u
             assert 0.0 < t.translation.y < 0.5, t.translation.y
         assert des.components[2].transform.axes[2] == u
+        # while the arrow is dragged: three plain bodies, in the same places
+        light = build(tool, dict(d, light=True))
+        assert [len(c.log) for c in light.components] == [1, 1, 1]
+        for a, b in zip(light.components, des.components):
+            assert abs(a.transform.translation.x - b.transform.translation.x) < 1e-9
         # the belt or chain fits the shafts' distance
         C = tool.belt(d)[1] if name == 'FTCBelts' else tool.layout(d)[1]
         assert abs(C - 90.0) < 5.0
@@ -793,6 +804,114 @@ def test_drive_on_picked_shafts():
         assert d['place'] is None and inputs.itemById('mode').isVisible
         tool.save(dict(d, place={'dist': 1}, offset=3.0))
         assert 'place' not in json.load(open(tool.settings_file))
+
+
+# ------------------------------------------------------------- DXF export
+class Face(object):
+    def __init__(self, kind, area):
+        self.geometry = types.SimpleNamespace(surfaceType=kind)
+        self.area = area
+
+
+class Body(object):
+    """A plate: its top and bottom faces (cm2), edges, volume (cm3)."""
+
+    def __init__(self, name, comp, area, thick_mm, flat=True):
+        self.name, self.parentComponent = name, comp
+        kind = 'plane' if flat else 'cylinder'
+        fl = [Face(kind, area), Face(kind, area), Face('plane', area * 0.01)][:3 if flat else 2]
+        self.faces = types.SimpleNamespace(count=len(fl), item=lambda i: fl[i])
+        self.volume = area * thick_mm / 10.0
+        comp.bodies.append(self)
+
+
+class Comp(object):
+    def __init__(self, name, design):
+        self.name, self.parentDesign, self.bodies = name, design, []
+
+    @property
+    def bRepBodies(self):
+        return types.SimpleNamespace(count=len(self.bodies))
+
+
+class ExportDesign(object):
+    def __init__(self):
+        self.fusionUnitsManager = types.SimpleNamespace(distanceDisplayUnits='in')
+        self.sketches_made = []
+        design = self
+
+        class _Sketch(object):
+            def __init__(self, face):
+                self.face, self.curves, self.deleted = face, [], False
+                self.isComputeDeferred = False
+
+            @property
+            def sketchCurves(self):
+                cs = self.curves
+                return types.SimpleNamespace(count=len(cs), item=lambda i: cs[i])
+
+            def project(self, face):
+                assert face is self.face
+                self.curves = [types.SimpleNamespace(isReference=True) for _ in range(4)]
+
+            def saveAsDXF(self, path):
+                # the units are millimetres while the file is written
+                assert design.fusionUnitsManager.distanceDisplayUnits == 'mm'
+                assert self.curves and not any(c.isReference for c in self.curves)
+                with open(path, 'w') as f:
+                    f.write('dxf')
+                return True
+
+            def deleteMe(self):
+                self.deleted = True
+
+        class _Sketches(object):
+            def add(self, face):
+                sk = _Sketch(face)
+                design.sketches_made.append(sk)
+                return sk
+        self.rootComponent = Comp('root', self)
+        self.rootComponent.sketches = _Sketches()
+
+
+def test_dxf_export():
+    tool = load('FTCExportDXF').tool
+    messages = []
+    tool.ui = types.SimpleNamespace(messageBox=lambda *a: messages.append(a[0]))
+    design = ExportDesign()
+    root = design.rootComponent
+    side = Comp('Side plate', design)
+    two = Comp('Bracket', design)
+    bodies = [Body('Base plate', root, 120.0, 4.0), Body('Body1', side, 60.0, 3.175),
+              Body('Body1', side, 60.0, 3.175), Body('Left', two, 10.0, 2.0),
+              Body('Right', two, 10.0, 2.0)]
+    side.bodies = side.bodies[:1]       # the same component used twice
+    out = tempfile.mkdtemp(prefix='dxf_')
+    d, inputs = dialog(tool, {'folder': out, 'open_folder': False})
+    assert 'Pick at least one plate' in tool.validate(d)
+    inputs.itemById('bodies').picked = list(bodies)
+    d = tool._refresh(inputs)
+    assert tool.validate(d) == ''
+    names = ['Base plate - 4 mm.dxf', 'Side plate - 3.18 mm.dxf', 'Side plate - 3.18 mm (2).dxf',
+             'Bracket - Left - 2 mm.dxf', 'Bracket - Right - 2 mm.dxf']
+    got = load('FTCExportDXF').file_names(d['bodies'])
+    assert got == names, got
+    assert '5 DXF files' in tool.info(d)
+    tool.make(design, d)
+    assert sorted(os.listdir(out)) == sorted(names)
+    assert design.fusionUnitsManager.distanceDisplayUnits == 'in'      # put back
+    assert all(sk.deleted for sk in design.sketches_made)
+    assert 'Exported 5 DXF files' in messages[-1]
+    # every sketch was on the plate's big face
+    assert all(sk.face.area >= 10.0 for sk in design.sketches_made)
+    # without the thickness; a body with no flat face is refused
+    assert load('FTCExportDXF').file_names(bodies[:1], False) == ['Base plate.dxf']
+    inputs.itemById('bodies').picked.append(Body('Tube', root, 5.0, 1.0, flat=False))
+    assert 'no flat face' in tool.validate(tool.read(inputs))
+    # the picked bodies are never saved with the settings
+    tool.save(d)
+    saved = json.load(open(tool.settings_file))
+    assert 'bodies' not in saved and saved['folder'] == out
 
 
 def test_build_gives_each_generator_ftccad():

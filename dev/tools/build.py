@@ -5,8 +5,8 @@
 Fusion loads each add-in from one folder, so the build puts together what
 each needs:
 
-* build/AutoPocket, build/FTCGears, ...: one folder per add-in; the five
-  generators each get their own copy of src/ftccad.
+* build/AutoPocket, build/FTCGears, ...: one folder per add-in; the ones
+  built on src/ftccad each get their own copy of it.
 * build/FTCToolkit: the toolkit menu with every tool above inside it as a
   sub-package (without the tools' own manifests, so Fusion lists only the
   toolkit).
@@ -28,7 +28,8 @@ SRC = os.path.join(ROOT, 'src')
 BUILD = os.path.join(ROOT, 'build')
 DOWNLOADS = os.path.join(ROOT, 'downloads')
 
-GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains']
+# the add-ins built on src/ftccad (each gets its own copy)
+GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCExportDXF']
 TOOLS = ['AutoPocket'] + GENERATORS
 ADDINS = ['FTCToolkit'] + TOOLS
 # written next to the add-in while it runs in Fusion; never shipped

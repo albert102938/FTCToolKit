@@ -7,6 +7,7 @@
 * [Belts](belts.md)
 * [Sprockets](sprockets.md)
 * [Chains](chains.md)
+* [DXF Export](export-dxf.md): plates to DXF files for CNC
 * [Shafts, mounting holes and hubs](shafts-and-mounting.md)
 * [Troubleshooting](troubleshooting.md)
 * [What's new](changelog.md): the changes in each version

@@ -1,8 +1,8 @@
 # FTC Toolkit for Fusion 360
 
-Six design tools for FTC robots, behind one button in Fusion 360:
+Seven tools for FTC robots, behind one button in Fusion 360:
 
-![Auto Pocket, gears, pulleys, belts, sprockets and chains](docs/img/tools.png)
+![Auto Pocket, gears, pulleys, belts, sprockets, chains and DXF export](docs/img/tools.png)
 
 | | Tool | What it does | Guide |
 |---|---|---|---|
@@ -12,6 +12,7 @@ Six design tools for FTC robots, behind one button in Fusion 360:
 | <img src="src/FTCBelts/resources/32x32@2x.png" width="40"> | **Belts** | A closed timing belt around two pulleys, at the exact centre distance | [Belts guide](docs/belts.md) |
 | <img src="src/FTCSprockets/resources/32x32@2x.png" width="40"> | **Sprockets** | Sprockets for goBILDA 8 mm chain (steel or plastic), #25 and #35 | [Sprockets guide](docs/sprockets.md) |
 | <img src="src/FTCChains/resources/32x32@2x.png" width="40"> | **Chains** | A closed roller chain around two sprockets, link by link, at the exact centre distance | [Chains guide](docs/chains.md) |
+| <img src="src/FTCExportDXF/resources/32x32@2x.png" width="40"> | **DXF Export** | Exports many plates at once, one DXF per plate, into one folder for the CNC | [DXF Export guide](docs/export-dxf.md) |
 
 Every part fits goBILDA hardware out of the box: the default shaft hole is
 goBILDA's **8 mm REX** shaft, and gears, pulleys and sprockets can get
@@ -62,6 +63,7 @@ you already have.
 * **Two shafts further apart, high load:** a chain.
   [Sprockets](docs/sprockets.md) for single sprockets,
   [Chains](docs/chains.md) for the chain with both sprockets.
+* **Plates ready to be cut on the CNC:** [DXF Export](docs/export-dxf.md).
 
 ## Something not working?
 

@@ -5,13 +5,14 @@ button (↓).
 
 | File | What you get |
 |---|---|
-| **[FTCToolkit.zip](FTCToolkit.zip)** | **All six tools behind one button. Take this one.** |
+| **[FTCToolkit.zip](FTCToolkit.zip)** | **All seven tools behind one button. Take this one.** |
 | [AutoPocket.zip](AutoPocket.zip) | Only Auto Pocket (button in Solid → Modify) |
 | [FTCGears.zip](FTCGears.zip) | Only the gear generator |
 | [FTCPulleys.zip](FTCPulleys.zip) | Only the pulley generator |
 | [FTCBelts.zip](FTCBelts.zip) | Only the belt generator |
 | [FTCSprockets.zip](FTCSprockets.zip) | Only the sprocket generator |
 | [FTCChains.zip](FTCChains.zip) | Only the chain generator |
+| [FTCExportDXF.zip](FTCExportDXF.zip) | Only DXF Export |
 
 Install either the toolkit or the single add-ins, not both. How to install:
 [installation guide](../docs/install.md).

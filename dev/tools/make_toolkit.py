@@ -16,8 +16,9 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 SRC = os.path.join(ROOT, 'src')
 KIT = os.path.join(SRC, 'FTCToolkit')
-PARTS = ['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains']
-LABELS = ['Auto Pocket', 'Gears', 'Pulleys', 'Belts', 'Sprockets', 'Chains']
+PARTS = ['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains',
+         'FTCExportDXF']
+LABELS = ['Auto Pocket', 'Gears', 'Pulleys', 'Belts', 'Sprockets', 'Chains', 'DXF Export']
 
 
 def _toolbox_scene():
@@ -55,13 +56,14 @@ def _font(size):
 
 def _toolclip():
     """The menu's tooltip picture: every tool's icon with its name."""
-    W, H = 300, 170
+    W, H = 400, 170
     img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     f = _font(12)
     for i, (name, label) in enumerate(zip(PARTS, LABELS)):
-        cx = 50 + (i % 3) * 100
-        cy = 8 + (i // 3) * 82
+        row, col = divmod(i, 4)
+        cx = 50 + col * 100 + (50 if row else 0)      # 4 on top, 3 below, centred
+        cy = 8 + row * 82
         im = Image.open(os.path.join(SRC, name, 'resources', '64x64.png')).convert('RGBA')
         img.paste(im, (cx - 32, cy), im)
         w = d.textlength(label, font=f)

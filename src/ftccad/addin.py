@@ -33,6 +33,7 @@ class Tool(object):
         self.ui = None
         self.handlers = []
         self.last = None
+        self.last_changed = None
 
     # -- to fill in ------------------------------------------------------------
     def build_inputs(self, inputs, d):
@@ -260,9 +261,10 @@ class Tool(object):
 
     def save(self, d):
         try:
-            out = dict(d, _version=self.SETTINGS_VERSION)
-            for k in ('place', 'offset'):     # picked shafts belong to this design only
-                out.pop(k, None)
+            # only the tool's own settings: never picked shafts or bodies,
+            # which belong to this design only
+            out = dict((k, v) for k, v in d.items() if k in self.DEFAULTS)
+            out['_version'] = self.SETTINGS_VERSION
             with open(self.settings_file, 'w') as f:
                 json.dump(out, f, indent=2)
         except Exception:
@@ -297,6 +299,7 @@ class Tool(object):
                     cmd = args.command
                     cmd.okButtonText = tool.OK_TEXT
                     inputs = cmd.commandInputs
+                    tool.last_changed = None
                     tool.build_inputs(inputs, tool.load())
                     box = inputs.addTextBoxCommandInput('info', '', '', 5, True)
                     box.isFullWidth = True
@@ -327,10 +330,13 @@ class Tool(object):
                     d = tool.read(inputs)
                     if not d.get('preview', True) or tool.validate(d):
                         return
+                    # while the move arrow is dragged: a light stand-in, quick
+                    # to rebuild at every step; OK then builds the real parts
+                    d['light'] = tool.last_changed == 'offset'
                     tool.make(adsk.fusion.Design.cast(tool.app.activeProduct), d)
                     tool.save(d)
                     # OK keeps this result instead of building it again
-                    args.isValidResult = True
+                    args.isValidResult = not d['light']
                 except Exception as e:
                     tool._log()
                     box = inputs.itemById('info')
@@ -341,6 +347,7 @@ class Tool(object):
             def notify(self, args):
                 try:
                     inputs = args.input.parentCommand.commandInputs
+                    tool.last_changed = args.input.id
                     tool.on_input(inputs, args.input.id)
                     tool._refresh(inputs)
                 except Exception:

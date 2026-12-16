@@ -44,7 +44,9 @@ If the shafts are already in your design, the drive can be built on them:
    little shorter or longer than the shafts are apart it sits that much off
    shaft 2.
 4. Drag the **arrow** on shaft 1, or type a distance in **Move along
-   shafts**, to slide the drive along the shafts.
+   shafts**, to slide the drive along the shafts. While you drag, the
+   preview shows plain stand-ins (no teeth), so it follows the mouse
+   quickly; the real parts are made when you press **Create**.
 
 Clear the selection to go back to building the drive at the origin.
 

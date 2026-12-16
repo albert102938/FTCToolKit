@@ -188,10 +188,28 @@ class ChainTool(addin.Tool):
         # plane of the move arrow
         x2 = fr['dist'] if fr else C
         zs = -d['thickness'] / 2.0 if fr else 0.0
+        if d.get('light'):        # dragging the move arrow: sprockets as discs, rollers only
+            if d['sprockets']:
+                for k, (n_k, x) in enumerate(((d['n1'], 0.0), (d['n2'], x2))):
+                    parts.stand_in(design, 'Sprocket %d' % (k + 1), SP.pitch_radius(ch, n_k),
+                                   d['thickness'], x=x, z=zs, frame=fr)
+            build_rollers(design, ch, rollers, zs + d['thickness'] / 2.0, frame=fr)
+            return
         if d['sprockets']:
             parts.build_sprocket(design, d, d['n1'], z=zs, phase=a, frame=fr)
             parts.build_sprocket(design, d, d['n2'], x=x2, z=zs, phase=b, frame=fr)
         build_chain(design, ch, rollers, zs + d['thickness'] / 2.0, links, frame=fr)
+
+
+def build_rollers(design, ch, rollers, zc, frame=None):
+    """Just the rollers of the chain: the stand-in while it is being moved."""
+    from .ftccad import shapes as S
+    _occ, comp = BU.new_component(design, 'Chain', frame=frame)
+    sk = BU.Sketch(comp, zc - ch.inner / 2.0, 'Rollers')
+    for c in rollers:
+        sk.draw([S.Circle(c, ch.roller / 2.0)])
+    BU.extrude_all(comp, sk, ch.inner, BU.NEW)
+    return comp
 
 
 def build_chain(design, ch, rollers, zc, links, frame=None):

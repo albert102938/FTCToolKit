@@ -236,6 +236,35 @@ def autopocket_scene(icon=True):
     return [[Solid(engine.loop_points(outer), hs, 0, 0.38, BLUE_TOP, BLUE_WALL)]]
 
 
+def _rounded_rect(x0, y0, x1, y1, r, n=8):
+    """Corner points of a rectangle with rounded corners."""
+    pts_ = []
+    for cx, cy, a0 in ((x1 - r, y0 + r, -math.pi / 2), (x1 - r, y1 - r, 0.0),
+                       (x0 + r, y1 - r, math.pi / 2), (x0 + r, y0 + r, math.pi)):
+        for i in range(n + 1):
+            a = a0 + (math.pi / 2) * i / n
+            pts_.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts_
+
+
+def export_scene(icon=True):
+    """DXF Export: a stack of plates with their holes, spread apart like
+    sheets ready to be cut."""
+    w, h, t, gap = 4.0, 2.6, 0.22, 0.75
+    out = []
+    for k in range(3):
+        dx, dy, z = -0.35 * k, 0.35 * k, k * gap
+        outer = moved(_rounded_rect(0, 0, w, h, 0.35), dx, dy)
+        holes = [moved(circle((x, y), r, 0.01), dx, dy)
+                 for x, y, r in ((0.55, 0.55, 0.2), (w - 0.55, 0.55, 0.2), (0.55, h - 0.55, 0.2),
+                                 (w - 0.55, h - 0.55, 0.2), (w / 2, h / 2, 0.55))]
+        if not icon:
+            holes += [moved(_rounded_rect(x0, 0.95, x0 + 0.5, h - 0.95, 0.15), dx, dy)
+                      for x0 in (0.75, w - 1.25)]
+        out.append([Solid(outer, holes, z, z + t, BLUE_TOP, BLUE_WALL)])
+    return out
+
+
 def rot_solid(s, ang):
     r = lambda p: S.rot(p, ang)
     out = Solid([r(p) for p in s.outer], [], s.z0, s.z1, s.top, s.wall)
@@ -369,6 +398,8 @@ pulleys_clip = lambda: render(pulley_scene(False), W, H, (60, 8, 240, 162))  # n
 belts_clip = clip(belt_scene)
 sprockets_clip = lambda: render(sprocket_scene(False), W, H, (55, 10, 245, 160))  # noqa: E731
 chains_clip = clip(chain_scene)
+export_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in export_scene(False)],  # noqa: E731
+                             W, H, (40, 8, 260, 162))
 
 
 CLIPS = {
@@ -378,6 +409,7 @@ CLIPS = {
     'FTCBelts': belts_clip,
     'FTCSprockets': sprockets_clip,
     'FTCChains': chains_clip,
+    'FTCExportDXF': export_clip,
 }
 
 

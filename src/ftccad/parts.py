@@ -33,6 +33,15 @@ def build_pulley(design, d, x=0.0, y=0.0, z=0.0, phase=0.0, name=None, angle=0.0
     return _occ, tf
 
 
+def stand_in(design, name, r, h, x=0.0, z=0.0, frame=None):
+    """A plain disc standing in for a pulley or sprocket while the drive is
+    being moved (quick to rebuild at every step of the drag)."""
+    from . import shapes as S
+    _occ, comp = BU.new_component(design, name, x=x, z=z, frame=frame)
+    BU.prism(comp, [S.Circle((0.0, 0.0), r)], 0.0, h, BU.NEW, name)
+    return comp
+
+
 def cut_mount(comp, d, top):
     """Cut the shaft bore and the mounting holes through 0..top mm."""
     BU.cut_loop(comp, BO.shaft_loop(d['bore_preset'], d['bore_dia'], d['bore_clear']), 0.0, top,

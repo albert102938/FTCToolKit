@@ -208,7 +208,7 @@ def test_toolkit():
     ids = sorted(ui.defs)
     assert kit.MENU_ID in ids
     tools = [i for i in ids if i != kit.MENU_ID]
-    assert len(tools) == 6 and all(i.startswith('FTCToolkit_') for i in tools), ids
+    assert len(tools) == 7 and all(i.startswith('FTCToolkit_') for i in tools), ids
     # one toolbar button, the menu; none for the tools themselves
     ctrls = [c.id for p in ui.panels.values() for c in p.ctrls]
     assert ctrls == [kit.MENU_ID], ctrls
@@ -225,7 +225,8 @@ def test_toolkit():
     ui.defs[kit.MENU_ID].commandCreated.fire(types.SimpleNamespace(command=cmd))
     rows = cmd.commandInputs.items
     assert [r.label for r in rows] == ['Auto Pocket', 'Gear Generator', 'Pulley Generator',
-                                       'Belt Generator', 'Sprocket Generator', 'Chain Generator']
+                                       'Belt Generator', 'Sprocket Generator', 'Chain Generator',
+                                       'DXF Export']
     assert not cmd.isOKButtonVisible
     assert all(os.path.isfile(r.toolClipFilename) for r in rows)
 
@@ -238,7 +239,7 @@ def test_toolkit():
         APP.pump()
         assert ui.terminated == before + 1
         assert ui.executed[-1] == kit._cmd_id(key)
-    assert len(set(ui.executed)) == 6
+    assert len(set(ui.executed)) == 7
 
     kit.stop(None)
     assert ui.defs == {}, sorted(ui.defs)

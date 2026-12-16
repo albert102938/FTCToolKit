@@ -10,6 +10,9 @@
   with the belt or chain in between. An arrow on the shaft slides the whole
   drive along the shafts. See [Belts](belts.md#on-shafts-you-already-have)
   and [Chains](chains.md#on-shafts-you-already-have).
+* New tool, **DXF Export**: pick any number of plates and get one DXF file
+  per plate, all in one folder, named after the plates and their thickness.
+  See [DXF Export](export-dxf.md).
 
 ## v1.0
 
