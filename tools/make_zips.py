@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-ADDINS = ['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets']
+ADDINS = ['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains']
 SKIP = {'settings.json', 'last_run.log', 'last_plate.json'}
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

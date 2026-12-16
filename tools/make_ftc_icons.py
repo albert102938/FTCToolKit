@@ -179,8 +179,47 @@ def sprocket_icon(px):
     return cv.done()
 
 
+def chain_icon(px):
+    """Three links of roller chain on the diagonal: the outer plates in front
+    (blue), the inner plate behind them, each plate outlined so its waist
+    reads, and the pins showing."""
+    cv = Canvas(px)
+    ch = SP.BY_KEY['25']
+    n = 3 if px > 32 else 2
+    a, b = ((5.5, 5.5), (25.0, 25.0)) if n == 3 else ((7.5, 7.5), (23.5, 23.5))
+    L = S.dist(a, b)
+    s = L / n / ch.pitch                     # mm -> icon units
+    pts = [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+    small = px <= 16
+    h = ch.pitch * s * (0.95 if small else 0.9)
+    px1 = max(1, int(round(32.0 / cv.px * cv.f * cv.ss)))
+
+    def plate(i, color, dz):
+        lp = SP.link_plate(ch, pts[i], pts[i + 1], h, waist=0.34 if small else 0.27)
+        poly = [(q[0] + dz, q[1] + dz) for q in S.loop_points(lp, 0.05)]
+        m = cv.mask([poly])
+        side = ImageChops.subtract(cv.shift(m, 1.5, 1.5), m)
+        cv.paint(side, BLUE_SIDE)
+        cv.paint(m, color)
+        if not small:
+            ring = ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(2 * px1 + 1)))
+            cv.paint(ring, DARK)
+    for i in range(1, n, 2):
+        plate(i, BLUE_SIDE, 1.2)             # inner plates, set back
+    for i in range(0, n, 2):
+        plate(i, BLUE, 0.0)
+    if not small:
+        d = ImageDraw.Draw(cv.img)
+        for c in pts:
+            q = cv.S(c)
+            R = 0.3 * h * cv.f * cv.ss
+            d.ellipse([q[0] - R, q[1] - R, q[0] + R, q[1] + R], fill=GREY, outline=DARK,
+                      width=px1)
+    return cv.done()
+
+
 ICONS = {'FTCGears': gear_icon, 'FTCPulleys': pulley_icon, 'FTCBelts': belt_icon,
-         'FTCSprockets': sprocket_icon}
+         'FTCSprockets': sprocket_icon, 'FTCChains': chain_icon}
 
 
 def main(names=None):

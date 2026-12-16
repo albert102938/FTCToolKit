@@ -124,6 +124,49 @@ class Sketch(object):
         return best
 
 
+class SectionSketch(Sketch):
+    """A sketch on the component's XZ plane drawing in (radius, z) mm, for
+    profiles turned about the Z axis."""
+
+    def __init__(self, comp, name=None):
+        self.comp = comp
+        self.z = 0.0
+        self.sk = comp.sketches.add(comp.xZConstructionPlane)
+        if name:
+            self.sk.name = name
+        o = self.sk.modelToSketchSpace(adsk.core.Point3D.create(0, 0, 0))
+        ex = self.sk.modelToSketchSpace(adsk.core.Point3D.create(1, 0, 0))
+        ey = self.sk.modelToSketchSpace(adsk.core.Point3D.create(0, 0, 1))
+        self._o = (o.x, o.y)
+        self._ex = (ex.x - o.x, ex.y - o.y)
+        self._ey = (ey.x - o.x, ey.y - o.y)
+
+
+def revolve_cut(comp, loops, name=None):
+    """Cut the rings made by turning each (radius, z) loop once about Z."""
+    loops = [lp for lp in loops if lp]
+    if not loops:
+        return None
+    sk = SectionSketch(comp, name)
+    for lp in loops:
+        sk.draw(lp)
+    coll = adsk.core.ObjectCollection.create()
+    for p in sk.profiles():
+        coll.add(p)
+    rev = comp.features.revolveFeatures
+    inp = rev.createInput(coll, comp.zConstructionAxis, CUT)
+    inp.setAngleExtent(False, adsk.core.ValueInput.createByReal(2 * math.pi))
+    return rev.add(inp)
+
+
+def extrude_all(comp, sk, height, op=NEW):
+    """Extrude every profile of a sketch (many separate loops) at once."""
+    coll = adsk.core.ObjectCollection.create()
+    for p in sk.profiles():
+        coll.add(p)
+    return comp.features.extrudeFeatures.addSimple(coll, vi(height), op)
+
+
 def _degenerate(pc):
     if pc.kind == 'line':
         return S.dist(pc.a, pc.b) < 1e-5

@@ -6,8 +6,8 @@ and hole sizes. The add-in draws a sketch of filleted pockets and cuts them
 through the plate (or to a depth you set). It works on any plate thickness and
 any outline, and keeps the holes that are already in it.
 
-**Also in this repository:** FTC gear, pulley, belt and sprocket generators,
-four more add-ins. See [FTC_TOOLS.md](FTC_TOOLS.md).
+**Also in this repository:** FTC gear, pulley, belt, sprocket and chain
+generators, five more add-ins. See [FTC_TOOLS.md](FTC_TOOLS.md).
 
 ![Pattern styles on a drivetrain side plate](docs/preview_rail.png)
 ![Pattern styles on a gearbox plate](docs/preview_gearbox.png)

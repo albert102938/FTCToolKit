@@ -1,4 +1,4 @@
-"""Overview picture of the FTC gear / pulley / belt / sprocket generators
+"""Overview picture of the FTC gear / pulley / belt / sprocket / chain generators
 (needs matplotlib): python3 tools/render_ftc_preview.py docs/ftc_tools.png"""
 
 import math
@@ -91,20 +91,22 @@ def main(out):
     ax.set_xlim(-2, 9)
     ax.set_ylim(2, 9)
     ax.set_title('Belt teeth sit in the pulley grooves (zoom)', fontsize=14)
-    # sprockets with the chain path and rollers
+    # the chain generator: a tight chain on two goBILDA-style sprockets
     ax = axs[1, 2]
     ch = SP.BY_KEY['25']
     n1, n2, links = 12, 24, 40
-    C = SP.center_for_links(ch, n1, n2, links)
-    fill(ax, SP.sprocket_profile(ch, n1, 0.05), [BO.bore_loop('hex', 5, clearance=0.1)])
-    fill(ax, SP.sprocket_profile(ch, n2, 0.05), [BO.bore_loop('hex', 5, clearance=0.1)], dx=C, rot=math.pi)
-    path = S.loop_points(DR.Path(SP.pitch_radius(ch, n1), SP.pitch_radius(ch, n2), C).loop(), 0.01)
-    ax.plot([q[0] for q in path] + [path[0][0]], [q[1] for q in path] + [path[0][1]], 'r--', lw=0.8, zorder=6)
-    for n, cx, rot in ((n1, 0.0, 0.0), (n2, C, math.pi)):
-        for k in range(n):
-            c = S.polar(SP.pitch_radius(ch, n), rot + 2 * math.pi * k / n)
-            ax.add_patch(plt.Circle((c[0] + cx, c[1]), ch.roller / 2, fill=False, color='r', lw=0.6, zorder=7))
-    ax.set_title('#25 sprockets 12T + 24T, %d links: centre distance %.2f mm' % (links, C), fontsize=14)
+    C, a1, a2, rollers = SP.chain_layout(ch, n1, n2, links)
+    holes = [BO.bore_loop('round', 14.0)] + BO.pattern_loops('gb16')
+    fill(ax, SP.sprocket_profile(ch, n1, 0.05), [BO.bore_loop('hex', 5, clearance=0.1)], rot=a1)
+    fill(ax, SP.sprocket_profile(ch, n2, 0.05), holes, dx=C, rot=a2)
+    for i in range(links):
+        pl = S.loop_points(SP.link_plate(ch, rollers[i], rollers[(i + 1) % links]), 0.01)
+        ax.fill([q[0] for q in pl], [q[1] for q in pl], color='#8a96a8' if i % 2 else '#b7c0cc',
+                ec='#3b4453', lw=0.5, zorder=6 + (i % 2))
+    for c in rollers:
+        ax.add_patch(plt.Circle(c, ch.pin / 2, color='#3b4453', zorder=8))
+    ax.set_title('#25 chain, %d links on 12T + 24T: centre distance %.2f mm' % (links, C),
+                 fontsize=14)
     fig.tight_layout()
     fig.savefig(out, dpi=60)
 

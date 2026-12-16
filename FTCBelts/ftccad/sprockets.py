@@ -12,17 +12,22 @@ from . import shapes as S
 
 
 class Chain(object):
-    def __init__(self, key, label, pitch, roller, width):
+    def __init__(self, key, label, pitch, roller, width, inner, pin, plate_t, plate_h):
         self.key, self.label = key, label
         self.pitch = pitch      # chain pitch
         self.roller = roller    # roller diameter
         self.width = width      # suggested sprocket tooth width
+        self.inner = inner      # width between the inner plates (roller length)
+        self.pin = pin          # pin diameter
+        self.plate_t = plate_t  # link plate thickness
+        self.plate_h = plate_h  # link plate height
 
 
+# ANSI B29.1 / ISO 606 sizes. goBILDA (and ServoCity) use #25 chain.
 CHAINS = [
-    Chain('25', '#25 (1/4 in)', 6.35, 3.30, 2.8),
-    Chain('35', '#35 (3/8 in)', 9.525, 5.08, 4.3),
-    Chain('05b', '05B (8 mm)', 8.0, 5.0, 2.6),
+    Chain('25', '#25 (1/4 in, goBILDA)', 6.35, 3.30, 2.8, 3.18, 2.31, 0.76, 5.9),
+    Chain('35', '#35 (3/8 in)', 9.525, 5.08, 4.3, 4.77, 3.58, 1.27, 9.0),
+    Chain('05b', '05B (8 mm)', 8.0, 5.0, 2.6, 3.0, 2.31, 0.8, 7.1),
 ]
 BY_KEY = dict((c.key, c) for c in CHAINS)
 
@@ -107,3 +112,140 @@ def check(chain, teeth):
     if teeth < 8:
         msgs.append('Use at least 8 teeth: small sprockets wear the chain fast and run rough.')
     return msgs
+
+
+# -- tooth side profile ---------------------------------------------------------
+def tooth_chamfer(chain, teeth, thickness):
+    """The ANSI tooth side profile: each face of the teeth is rounded off
+    towards the tip by an arc of radius Rc = P (in a plane through the axis),
+    so the tip is narrower than the plate by ``g`` on each side and the chain
+    slides onto the teeth. Returns (r_start, r_tip, g, Rc): the arc leaves the
+    flat face at radius r_start and reaches the outside radius g in from the
+    face. None when the plate is too thin for it."""
+    P = chain.pitch
+    g = min(0.1 * P, 0.3 * thickness)
+    if g <= 0.05:
+        return None
+    Rc = P
+    Ro = outer_radius(chain, teeth)
+    run = math.sqrt(2 * Rc * g - g * g)
+    return Ro - run, Ro, g, Rc
+
+
+def chamfer_section(chain, teeth, thickness, top=True):
+    """The ring cut away by the tooth side profile on one face, as a closed
+    loop in the (radius, z) plane, z = 0 on the bottom face. Revolved about
+    the axis it trims every tooth at once."""
+    c = tooth_chamfer(chain, teeth, thickness)
+    if c is None:
+        return None
+    r0, Ro, g, Rc = c
+    over = 1.0
+    if top:
+        z = thickness
+        cen = (r0, z - Rc)
+        p0, p1 = (r0, z), (Ro, z - g)
+        arc = S.arc_from_to(cen, Rc, p0, p1, ccw=False)
+        return [arc, S.Line(p1, (Ro + over, z - g)), S.Line((Ro + over, z - g), (Ro + over, z + over)),
+                S.Line((Ro + over, z + over), (r0, z + over)), S.Line((r0, z + over), p0)]
+    cen = (r0, Rc)
+    p0, p1 = (r0, 0.0), (Ro, g)
+    return [S.Line(p0, (r0, -over)), S.Line((r0, -over), (Ro + over, -over)),
+            S.Line((Ro + over, -over), (Ro + over, g)), S.Line((Ro + over, g), p1),
+            S.arc_from_to(cen, Rc, p1, p0, ccw=False)]
+
+
+# -- chain around two sprockets -------------------------------------------------
+def chain_layout(chain, n1, n2, links):
+    """A tight chain of ``links`` pitches around sprocket 1 (at the origin)
+    and sprocket 2 (on +x): every roller sits in a seat of a sprocket or on a
+    straight span, and every link is exactly one pitch long.
+
+    The chain is laid out symmetric about the line of centres: w1 links wrap
+    sprocket 1, w2 wrap sprocket 2 and k run straight on each side
+    (w1 + w2 + 2k = links); the centre distance then follows from the span
+    length k * P. Of the splits that give a real chain the one whose spans
+    best rest on both sprockets (no seat beyond the span line) is used.
+
+    Returns (C, phase1, phase2, rollers): the centre distance, the turn of
+    each sprocket (its profile has a seat on +x) and the roller centres in
+    order around the chain (counter-clockwise), or None if nothing fits."""
+    P = chain.pitch
+    R1, R2 = pitch_radius(chain, n1), pitch_radius(chain, n2)
+    s1, s2 = 2 * math.pi / n1, 2 * math.pi / n2
+    best = None
+    for w1 in range(1, n1):
+        for w2 in range(1, n2):
+            rest = links - w1 - w2
+            if rest < 2 or rest % 2:
+                continue
+            k = rest // 2
+            a = math.pi - w1 * s1 / 2.0          # top roller of sprocket 1
+            b = w2 * s2 / 2.0                   # top roller of sprocket 2
+            A = (R1 * math.cos(a), R1 * math.sin(a))
+            dy = R2 * math.sin(b) - A[1]
+            L = k * P
+            if L * L <= dy * dy:
+                continue
+            C = A[0] - R2 * math.cos(b) + math.sqrt(L * L - dy * dy)
+            if C < R1 + R2 + 0.2 * P:
+                continue
+            B = (C + R2 * math.cos(b), R2 * math.sin(b))
+            # how far a seat of either sprocket pokes past the upper span line
+            ux, uy = (A[0] - B[0]) / L, (A[1] - B[1]) / L
+            nx, ny = uy, -ux                    # up, away from the sprockets
+
+            def poke(cx, R, ang0, step, n):
+                worst = 0.0
+                for j in range(n):
+                    q = (cx + R * math.cos(ang0 + j * step), R * math.sin(ang0 + j * step))
+                    worst = max(worst, (q[0] - B[0]) * nx + (q[1] - B[1]) * ny)
+                return worst
+            score = max(poke(0.0, R1, a, s1, n1), poke(C, R2, b, s2, n2))
+            if best is None or score < best[0] - 1e-9:
+                best = (score, w1, w2, k, a, b, C)
+    if best is None:
+        return None
+    _sc, w1, w2, k, a, b, C = best
+    A = (R1 * math.cos(a), R1 * math.sin(a))
+    B = (C + R2 * math.cos(b), R2 * math.sin(b))
+    rollers = []
+    for j in range(w1):                         # round sprocket 1, top to bottom
+        rollers.append(S.polar(R1, a + j * s1))
+    A2 = (A[0], -A[1])
+    B2 = (B[0], -B[1])
+    for j in range(k):                          # lower span, left to right
+        t = j / float(k)
+        rollers.append((A2[0] + (B2[0] - A2[0]) * t, A2[1] + (B2[1] - A2[1]) * t))
+    for j in range(w2):                         # round sprocket 2, bottom to top
+        q = S.polar(R2, -b + j * s2)
+        rollers.append((C + q[0], q[1]))
+    for j in range(k):                          # upper span, right to left
+        t = j / float(k)
+        rollers.append((B[0] + (A[0] - B[0]) * t, B[1] + (A[1] - B[1]) * t))
+    return C, a, b, rollers
+
+
+def link_plate(chain, c1, c2, height=None, waist=0.39):
+    """Outline of a link plate joining roller centres c1 and c2: round ends
+    and a waist, like a real chain plate (counter-clockwise)."""
+    h = height or chain.plate_h
+    re = h / 2.0
+    hw = waist * h                              # half height at the waist
+    d = S.dist(c1, c2)
+    ux, uy = (c2[0] - c1[0]) / d, (c2[1] - c1[1]) / d
+    nx, ny = -uy, ux
+    m = ((c1[0] + c2[0]) / 2.0, (c1[1] + c2[1]) / 2.0)
+    Rw = ((d / 2.0) ** 2 + hw * hw - re * re) / (2 * (re - hw))
+    wt = (m[0] + nx * (hw + Rw), m[1] + ny * (hw + Rw))
+    wb = (m[0] - nx * (hw + Rw), m[1] - ny * (hw + Rw))
+
+    def touch(w, c):
+        L = S.dist(w, c)
+        return (w[0] + (c[0] - w[0]) * Rw / L, w[1] + (c[1] - w[1]) * Rw / L)
+    t1t, t2t = touch(wt, c1), touch(wt, c2)
+    t1b, t2b = touch(wb, c1), touch(wb, c2)
+    return [S.arc_from_to(c2, re, t2b, t2t, ccw=True),
+            S.arc_from_to(wt, Rw, t2t, t1t, ccw=False),
+            S.arc_from_to(c1, re, t1t, t1b, ccw=True),
+            S.arc_from_to(wb, Rw, t1b, t2b, ccw=False)]

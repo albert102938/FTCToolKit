@@ -8,7 +8,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SRC = os.path.join(ROOT, 'shared', 'ftccad')
-ADDINS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets']
+ADDINS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains']
 
 
 def files():

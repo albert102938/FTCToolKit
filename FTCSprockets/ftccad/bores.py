@@ -24,7 +24,31 @@ PRESETS = [
     ('d6', '6 mm D', ('d', 6.0, 5.5)),
     ('hex12', '1/2 in hex', ('hex', 12.7, 0.0)),
     ('bearing', '14 mm (8 mm bearing)', ('round', 14.0, 0.0)),
+    ('gobilda', 'goBILDA hub mount (14 mm)', ('round', 14.0, 0.0)),
 ]
+
+# bolt patterns around the bore: (key, label, holes, bolt circle, hole dia, start angle deg)
+PATTERNS = [
+    ('none', 'None', 0, 0.0, 0.0, 0.0),
+    ('gb16', 'goBILDA 16 mm (4 x M4)', 4, 16.0, 4.3, 0.0),
+]
+
+
+def pattern_loops(key):
+    """The bolt holes of a pattern, each a circle loop."""
+    for k, _t, n, bc, hd, a0 in PATTERNS:
+        if k == key and n:
+            return [[S.Circle(S.polar(bc / 2.0, math.radians(a0) + 2 * math.pi * i / n), hd / 2.0)]
+                    for i in range(n)]
+    return []
+
+
+def pattern_radius(key):
+    """Outer radius of a pattern's holes (0 for none)."""
+    for k, _t, n, bc, hd, _a in PATTERNS:
+        if k == key and n:
+            return bc / 2.0 + hd / 2.0
+    return 0.0
 
 
 def bore_loop(kind, size, size2=0.0, clearance=0.0):

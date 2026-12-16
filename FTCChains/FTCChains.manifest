@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "75016228-3e50-4dfb-8c0b-7f937819bd6b",
+	"author": "",
+	"description": {
+		"": "FTC Chain Generator: a closed #25 (goBILDA), #35 or 05B roller chain around two sprockets at the exact centre distance, with rollers, plates and pins, and optionally both sprockets. Made for FTC teams."
+	},
+	"version": "1.0.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

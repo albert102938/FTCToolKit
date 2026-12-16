@@ -169,6 +169,27 @@ class Tool(object):
         from . import bores as BO
         return BO.bore_loop(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
 
+    @staticmethod
+    def select(inp, options, key):
+        """Select the item of a drop-down whose key is ``key``."""
+        name = dict(options).get(key)
+        for i in range(inp.listItems.count):
+            it = inp.listItems.item(i)
+            it.isSelected = it.name == name
+
+    def pattern_follows_preset(self, inputs):
+        """The goBILDA shaft preset brings its bolt pattern along."""
+        from . import bores as BO
+        pat = inputs.itemById('pattern')
+        if pat is None:
+            return
+        key = self.key_of(inputs.itemById('bore_preset'), [(k, t) for k, t, _v in BO.PRESETS])
+        opts = [(k, t) for k, t, _n, _b, _h, _a in BO.PATTERNS]
+        if key == 'gobilda':
+            self.select(pat, opts, 'gb16')
+        elif key != 'custom':
+            self.select(pat, opts, 'none')
+
     def bore_problem(self, d, room):
         """A message if the bore (or hub) doesn't fit inside radius ``room``."""
         from . import bores as BO
@@ -294,6 +315,12 @@ class Tool(object):
                 cmd_def.deleteMe()
             cmd_def = self.ui.commandDefinitions.addButtonDefinition(
                 self.CMD_ID, self.NAME, self.TIP, self.resources)
+            clip = os.path.join(self.resources, 'toolclip.png')
+            if os.path.exists(clip):
+                try:
+                    cmd_def.toolClipFilename = clip      # picture in the hover tooltip
+                except Exception:
+                    pass
             h = Created()
             cmd_def.commandCreated.add(h)
             self.handlers.append(h)

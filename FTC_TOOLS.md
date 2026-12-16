@@ -1,27 +1,29 @@
-# FTC gear, pulley, belt and sprocket generators for Fusion 360
+# FTC gear, pulley, belt, sprocket and chain generators for Fusion 360
 
-Four more add-ins next to Auto Pocket, each installed on its own:
+Five more add-ins next to Auto Pocket, each installed on its own:
 
 | Add-in | Makes |
 | --- | --- |
 | **FTC Gear Generator** (`FTCGears`) | Spur, helical and double-helical (herringbone) involute gears, optionally with the gear it meshes with, placed at the right centre distance |
 | **FTC Pulley Generator** (`FTCPulleys`) | GT2, GT3 and HTD 5M timing belt pulleys with flanges |
 | **FTC Belt Generator** (`FTCBelts`) | A closed GT2 / GT3 / HTD 5M belt around two pulleys, at the exact centre distance for its tooth count, optionally with both pulleys |
-| **FTC Sprocket Generator** (`FTCSprockets`) | #25, #35 and 05B roller chain sprockets, optionally a second one at the centre distance for a whole number of links, with the chain path |
+| **FTC Sprocket Generator** (`FTCSprockets`) | #25 (goBILDA), #35 and 05B roller chain sprockets with the real tooth profile, the goBILDA 14 mm bore and bolt pattern, optionally a second one at the exact centre distance for a whole number of links |
+| **FTC Chain Generator** (`FTCChains`) | A closed #25 (goBILDA) / #35 / 05B roller chain around two sprockets, with rollers, plates and pins, at the exact centre distance for its number of links, optionally with both sprockets |
 
 Gears, pulleys and sprockets all get a **shaft bore** (5 mm hex, 8 mm round,
-6 mm D, 1/2 in hex, 14 mm bearing seat, or any round / hex / rounded hex / D
-size, with clearance) and an optional **hub**. Every part goes into its own new
+6 mm D, 1/2 in hex, 14 mm bearing seat, goBILDA hub mount, or any round / hex /
+rounded hex / D size, with clearance) and an optional **hub**. Hovering a
+button shows a picture of what it makes, like Fusion's own commands. Every part goes into its own new
 component. A plate made with them can then be lightened with Auto Pocket.
 
-![Gears, pulleys, a belt drive and sprockets](docs/ftc_tools.png)
+![Gears, pulleys, a belt drive and a chain drive](docs/ftc_tools.png)
 
 ## Installing
 
 Same as Auto Pocket, once per add-in:
 
 1. Download the ZIP from this branch (`FTCGears.zip`, `FTCPulleys.zip`,
-   `FTCBelts.zip`, `FTCSprockets.zip`) and unzip it. You get a folder with the
+   `FTCBelts.zip`, `FTCSprockets.zip`, `FTCChains.zip`) and unzip it. You get a folder with the
    same name, holding e.g. `FTCGears.py` and `FTCGears.manifest`.
 2. In Fusion press **Shift+S**, open the **Add-Ins** tab and click the green
    **+** next to *My Add-Ins*.
@@ -99,17 +101,22 @@ many teeth are in mesh on the smaller pulley (6 or more is recommended).
 
 ## Sprocket Generator
 
-* **Chain**: #25 (1/4 in), #35 (3/8 in) or 05B (8 mm). Thickness defaults to a
-  typical tooth width for the chain.
+* **Chain**: #25 (1/4 in, the chain goBILDA and ServoCity use), #35 (3/8 in)
+  or 05B (8 mm). Thickness defaults to a typical tooth width for the chain.
 * **Seat clearance** gives the rollers extra room (raise it a little for
   3D-printed sprockets).
+* **Tooth side profile** (on by default) rounds every tooth off towards its
+  tip on both faces, as machined sprockets such as goBILDA's are, so the chain
+  finds its way onto the teeth. Turn it off for flat-sided teeth.
+* **Shaft**: the default is goBILDA's hub mount, a 14 mm bore with the
+  **bolt pattern** of 4 holes for M4 screws on a 16 mm circle, to bolt the
+  sprocket to a goBILDA hub. Any other bore works too.
 * **Second sprocket**: its teeth, and either the **chain length in links** or
   a **centre distance** (rounded up to the next even number of links). It is
-  placed on +X at the centre distance for that chain. **Sketch the chain path**
-  adds a sketch of the chain's pitch line around both, for checking
-  clearances.
+  placed on +X at the exact centre distance for that chain, turned so a roller
+  sits in a seat of both. **Sketch the chain path** adds the chain's pitch line.
 
-Tooth form (ANSI):
+Tooth form (ANSI B29.1), in the plane:
 
 * Each roller seat is an arc a little larger than the roller (1.005 × roller
   + 0.003 in).
@@ -117,8 +124,31 @@ Tooth form (ANSI):
   the seat.
 * The tips are cut at the ANSI outside diameter, P (0.6 + cot(180°/N)).
 
-The chain length uses the standard formula (2C/P + (N1+N2)/2 +
-P/C·((N2−N1)/2π)²), which is accurate to a small fraction of a link.
+And across the tooth (the tooth side profile): an arc of radius P on each
+face that narrows the tip by 0.1 P per side (less on thin plates).
+
+## Chain Generator
+
+Works like the belt generator:
+
+* **Chain**, **Sprocket 1 / 2 teeth**, and either the **chain length in
+  links** (even) or a **centre distance**: the nearest even chain at or above
+  it is used, and the dialog shows the two nearest chains and their centre
+  distances.
+* The chain is laid out tight: every link exactly one pitch long, every
+  roller on a straight span or in a sprocket seat. The centre distance comes
+  from that layout and agrees with the standard chain length formula to
+  within 0.02 %.
+* It is modelled as rollers, inner plates, outer plates and pins (one body,
+  in its own component), centred on the sprocket teeth.
+* **Also make both sprockets** builds them with the same options as the
+  sprocket generator, turned so the rollers sit in their seats.
+* The dialog shows the ratio and how many teeth the chain wraps on the smaller
+  sprocket.
+
+Chain sizes used (ANSI / ISO): #25 roller 3.30 mm, 3.18 mm between the inner
+plates, pin 2.31 mm, plates 0.76 × 5.9 mm; #35 5.08 / 4.77 / 3.58 mm, plates
+1.27 × 9.0 mm; 05B 5.0 / 3.0 / 2.31 mm, plates 0.8 × 7.1 mm.
 
 ## Limits
 
@@ -128,12 +158,17 @@ P/C·((N2−N1)/2π)²), which is accurate to a small fraction of a link.
   Please send it.
 * The shaft presets are nominal sizes. Check them against your hardware and
   set the clearance for how you make the part.
-* Gears: external gears only (no internal gears or racks). Pulleys and belts:
-  two-pulley drives only (no idlers).
+* Gears: external gears only (no internal gears or racks). Pulleys, belts
+  and chains: two-wheel drives only (no idlers or tensioners).
+* goBILDA's own drawings weren't available while writing this. The chain is
+  the standard #25 and the teeth follow ANSI B29.1, which goBILDA's #25
+  sprockets are made to; the 14 mm bore with 4 × M4 on a 16 mm circle is
+  goBILDA's 16 mm hub pattern. Check one printed or cut part against your
+  hardware before making many.
 
 ## Development
 
-The geometry is plain Python in `shared/ftccad` and is shared by the four
+The geometry is plain Python in `shared/ftccad` and is shared by the five
 add-ins:
 
 * `gears.py`, `timing.py`, `sprockets.py`, `bores.py`: tooth and bore outlines.
@@ -158,11 +193,15 @@ python tools/make_zips.py
 
 * `tests/test_ftccad.py`: the involute matches the formula; gear pairs don't
   interfere; pulleys, belts, sprockets and bores are closed outlines with the
-  published sizes; belt teeth sit in the pulley grooves.
+  published sizes; belt teeth sit in the pulley grooves; chain links are
+  exactly one pitch, no roller runs into a tooth and the link plates of a
+  layer never touch.
 * `tests/test_ftc_addins_mock.py`: runs every add-in against a fake `adsk`.
   Each dialog builds, reads back and validates; every sketch is closed chains
   of shared sketch points; features run in order, with both the Sweep and the
   Loft way of making helical gears.
-* `tools/make_ftc_icons.py` draws the toolbar icons.
+* `tools/make_ftc_icons.py` draws the toolbar icons and
+  `tools/make_toolclips.py` the tooltip pictures (all add-ins, Auto Pocket's
+  too).
   `tools/render_ftc_preview.py` draws `docs/ftc_tools.png`.
   `tools/make_zips.py` syncs `ftccad` and builds every add-in's ZIP.

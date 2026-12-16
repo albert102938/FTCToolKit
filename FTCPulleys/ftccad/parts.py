@@ -31,3 +31,44 @@ def build_pulley(design, d, x=0.0, y=0.0, z=0.0, phase=0.0, name=None, angle=0.0
     loop = BO.bore_loop(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
     BU.cut_loop(comp, loop, 0.0, top, 'Bore')
     return _occ, tf
+
+
+def build_sprocket(design, d, teeth, x=0.0, y=0.0, z=0.0, phase=0.0, name=None):
+    """Make one roller chain sprocket from settings ``d`` (shared with the
+    chain add-in): ANSI teeth, the tooth side profile on both faces (the
+    teeth narrow towards the tip, so the chain finds its way on), an optional
+    hub, the shaft bore and a bolt pattern. Returns the occurrence."""
+    from . import shapes as S
+    from . import sprockets as SP
+    ch = SP.BY_KEY[d['chain']]
+    t = d['thickness']
+    name = name or '%s sprocket %dT' % (ch.label.split(' (')[0], teeth)
+    occ, comp = BU.new_component(design, name, x=x, y=y, z=z)
+    loop = SP.sprocket_profile(ch, teeth, d.get('seat', 0.0))
+    if phase:
+        loop = S.rotate_loop(loop, phase)
+    BU.prism(comp, loop, 0.0, t, BU.NEW, 'Teeth')
+    top = t
+    hub_r = d['hub_dia'] / 2.0 if d.get('hub_dia', 0) > 0 and d.get('hub_len', 0) > 0 else 0.0
+    if d.get('chamfer', True):
+        c = SP.tooth_chamfer(ch, teeth, t)
+        if c is not None:
+            secs = [SP.chamfer_section(ch, teeth, t, top=False)]
+            if hub_r < c[0] - 0.2:
+                secs.append(SP.chamfer_section(ch, teeth, t, top=True))
+            try:
+                BU.revolve_cut(comp, secs, 'Tooth side profile')
+            except Exception:
+                pass        # flat-sided teeth still work; never lose the part over it
+    if hub_r:
+        BU.disc(comp, top, d['hub_len'], hub_r, BU.JOIN, 'Hub')
+        top += d['hub_len']
+    bore = BO.bore_loop(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
+    BU.cut_loop(comp, bore, 0.0, top, 'Bore')
+    holes = BO.pattern_loops(d.get('pattern', 'none'))
+    if holes:
+        sk = BU.Sketch(comp, 0.0, 'Bolt pattern')
+        for h in holes:
+            sk.draw(h)
+        BU.extrude_all(comp, sk, top, BU.CUT)
+    return occ

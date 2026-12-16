@@ -123,6 +123,54 @@ def test_sprockets():
     assert abs(SP.center_for_links(ch, 15, 30, L) - 100.0) < 1e-6
 
 
+def test_chain_layout():
+    """Every link exactly one pitch, the length matches the usual chain
+    formula, and no roller runs into a tooth."""
+    for key in ('25', '35', '05b'):
+        ch = SP.BY_KEY[key]
+        for n1, n2, L in ((16, 16, 60), (10, 24, 52), (12, 36, 80), (9, 13, 34), (20, 40, 120)):
+            C, a, b, R = SP.chain_layout(ch, n1, n2, L)
+            assert len(R) == L
+            for i in range(L):
+                assert abs(S.dist(R[i], R[(i + 1) % L]) - ch.pitch) < 1e-9
+            approx = SP.center_for_links(ch, n1, n2, L)
+            assert abs(C - approx) / approx < 1e-3, (key, n1, n2, L, C, approx)
+            t1 = S.loop_points(S.rotate_loop(SP.sprocket_profile(ch, n1), a), 0.02)
+            t2 = [(x + C, y) for x, y in
+                  S.loop_points(S.rotate_loop(SP.sprocket_profile(ch, n2), b), 0.02)]
+            for r in R:
+                for pts in (t1, t2):
+                    assert not S.point_in_poly(r, pts)
+                    assert min(S.dist(r, q) for q in pts) > ch.roller / 2.0 - 1e-6
+            # link plates of one layer never touch each other
+            for first in (0, 1):
+                plates = [S.loop_points(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02)
+                          for i in range(first, L, 2)]
+                for i in range(len(plates)):
+                    j = (i + 1) % len(plates)
+                    assert min(S.poly_dist(q, plates[j]) for q in plates[i]) > 0.1
+                    assert not any(S.point_in_poly(q, plates[j]) for q in plates[i])
+
+
+def test_tooth_side_profile():
+    for key in ('25', '35', '05b'):
+        ch = SP.BY_KEY[key]
+        for n in (9, 16, 40):
+            r0, Ro, g, Rc = SP.tooth_chamfer(ch, n, ch.width)
+            assert 0 < g < ch.width / 2 and r0 < Ro
+            # it starts above the bottom of the roller seats
+            assert r0 > SP.pitch_radius(ch, n) - SP.seat_radius(ch) - 0.5
+            for top in (True, False):
+                lp = SP.chamfer_section(ch, n, ch.width, top)
+                assert S.loop_gaps(lp) < 1e-9
+                pts = S.loop_points(lp, 0.01)
+                zs = [p[1] for p in pts]
+                if top:
+                    assert min(zs) > ch.width - g - 1e-9
+                else:
+                    assert max(zs) < g + 1e-9
+
+
 def test_bores():
     for args, area in ((('round', 8), math.pi * 16), (('hex', 5), 25 * math.sqrt(3) / 2)):
         loop = BO.bore_loop(*args)

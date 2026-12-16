@@ -330,6 +330,7 @@ class Features(object):
         self.extrudeFeatures = types.SimpleNamespace(addSimple=self.extrude)
         self.sweepFeatures = types.SimpleNamespace(createInput=self.sweep_input, add=self.sweep)
         self.loftFeatures = types.SimpleNamespace(createInput=self.loft_input, add=self.loft)
+        self.revolveFeatures = types.SimpleNamespace(createInput=self.revolve_input, add=self.revolve)
 
     def _body(self, op):
         if op == 'new':
@@ -338,10 +339,29 @@ class Features(object):
             assert self.comp.bodies, '%s before any body' % op
 
     def extrude(self, prof, dist, op):
-        assert isinstance(prof, Profile), 'no profile to extrude'
+        if isinstance(prof, ObjectCollection):
+            assert len(prof) and all(isinstance(p, Profile) for p in prof), 'no profile to extrude'
+        else:
+            assert isinstance(prof, Profile), 'no profile to extrude'
         assert dist.real > 0
         self._body(op)
         self.log.append(('extrude', op, dist.real, prof))
+        return object()
+
+    def revolve_input(self, profs, axis, op):
+        assert axis == 'z-axis'
+        assert len(profs) and all(isinstance(p, Profile) for p in profs)
+        inp = types.SimpleNamespace(profs=profs, op=op, angle=None)
+
+        def ext(sym, v):
+            inp.angle = v.real
+        inp.setAngleExtent = ext
+        return inp
+
+    def revolve(self, inp):
+        assert abs(inp.angle - 2 * math.pi) < 1e-9
+        self._body(inp.op)
+        self.log.append(('revolve', inp.op, len(inp.profs), inp.profs))
         return object()
 
     def createPath(self, line, chain=True):
@@ -384,6 +404,7 @@ class Component(object):
         self.sketch_list = []
         self.xYConstructionPlane = Plane((0, 0, 0), (1, 0, 0), (0, 1, 0))
         self.xZConstructionPlane = Plane((0, 0, 0), (1, 0, 0), (0, 0, -1))
+        self.zConstructionAxis = 'z-axis'
         comp = self
 
         class _Planes(object):
@@ -559,19 +580,77 @@ def test_belts():
 
 def test_sprockets():
     tool = load('FTCSprockets').tool
+    SP = sys.modules['FTCSprockets.ftccad.sprockets']
     for over in ({}, {'mate': 30, 'links': 70}, {'chain': '35', 'thickness': 4.3, 'teeth': 12,
                                                   'mate': 20, 'mode': 'center', 'center': 120.0},
-                 {'hub_dia': 15.0, 'hub_len': 4.0}):
+                 {'hub_dia': 22.0, 'hub_len': 4.0, 'pattern': 'none'},
+                 {'chamfer': False, 'teeth': 10, 'pattern': 'none', 'bore_preset': 'hex5',
+                  'bore': 'hex', 'bore_size': 5.0}):
         d, _ = dialog(tool, over)
         assert tool.validate(d) == '', (over, tool.validate(d))
         des = build(tool, d)
         assert len(des.components) == (2 if d['mate'] else 1)
+        for comp in des.components:
+            o = ops(comp)
+            assert o[0] == ('extrude', 'new'), o
+            rev = [e for e in comp.log if e[0] == 'revolve']
+            assert len(rev) == (1 if d['chamfer'] else 0), o
+            if rev:
+                # both faces, each a ring outside the roller seats
+                assert rev[0][2] == 2
+                for prof in rev[0][3]:
+                    r_min = min(p[0] for p in prof.loops[0]) * 10
+                    assert r_min > SP.pitch_radius(SP.BY_KEY[d['chain']], d['teeth']) - 3
+            holes = [e for e in comp.log if e[0] == 'extrude' and e[1] == 'cut'
+                     and isinstance(e[3], ObjectCollection)]
+            assert len(holes) == (1 if d['pattern'] == 'gb16' else 0)
+            if holes:
+                assert len(holes[0][3]) == 4
         if d['mate'] and d['path']:
             names = [sk.name for sk in des.components[0].sketch_list]
-            assert any(n.startswith('Chain path') for n in names)
-        if d['mode'] == 'center' and d['mate']:
-            links, C = tool.drive(d)
-            assert links % 2 == 0 and C >= d['center'] - 1e-6
+            assert any(n.startswith('Chain pitch line') for n in names)
+        if d['mate']:
+            links, C, _a, _b, rollers = tool.drive(d)
+            assert len(rollers) == links
+            assert abs(des.components[1].transform.translation.x * 10 - C) < 1e-6
+            if d['mode'] == 'center':
+                assert links % 2 == 0 and C >= d['center'] - 0.1
+    # the goBILDA shaft preset brings its bolt pattern
+    d, inputs = dialog(tool, {'bore_preset': 'hex5', 'pattern': 'none'})
+    tool.select(inputs.itemById('bore_preset'), [('gobilda', 'goBILDA hub mount (14 mm)')], 'gobilda')
+    tool.on_input(inputs, 'bore_preset')
+    assert tool.read(inputs)['pattern'] == 'gb16'
+
+
+def test_chains():
+    tool = load('FTCChains').tool
+    for over in ({}, {'mode': 'center', 'center': 120.0, 'n1': 14, 'n2': 30},
+                 {'chain': '35', 'thickness': 4.3, 'n1': 12, 'n2': 24, 'links': 50,
+                  'sprockets': False},
+                 {'chain': '05b', 'thickness': 2.6, 'n1': 9, 'n2': 15, 'links': 40,
+                  'chamfer': False, 'pattern': 'none', 'bore_preset': 'hex5', 'bore': 'hex',
+                  'bore_size': 5.0}):
+        d, _ = dialog(tool, over)
+        assert tool.validate(d) == '', (over, tool.validate(d))
+        assert 'centre distance' in tool.info(d)
+        des = build(tool, d)
+        links, C, _a, _b, rollers = tool.layout(d)
+        assert len(rollers) == links and links % 2 == 0
+        chain = des.components[-1]
+        assert len(des.components) == (3 if d['sprockets'] else 1)
+        if d['sprockets']:
+            assert abs(des.components[1].transform.translation.x * 10 - C) < 1e-6
+        o = ops(chain)
+        assert o == [('extrude', 'new')] + [('extrude', 'join')] * 5, o
+        counts = [len(e[3]) for e in chain.log]
+        assert counts == [links, links // 2, links // 2, links // 2, links // 2, links], counts
+        if d['mode'] == 'center':
+            assert C >= d['center'] - 0.1
+    # odd chains are refused
+    d, _ = dialog(tool, {'links': 61})
+    assert tool.validate(d)
+    d, _ = dialog(tool, {'links': 20, 'n1': 30, 'n2': 30})
+    assert tool.validate(d)
 
 
 def test_shared_copies_in_sync():
