@@ -23,12 +23,15 @@ class StandoffTool(addin.Tool):
 
     def build_inputs(self, inputs, d):
         circles = inputs.addSelectionInput('circles', 'On holes',
-                                           'Pick the holes (their round edges) or sketch circles')
-        for f in ('CircularEdges', 'SketchCircles'):
+                                           'Pick the holes (their round edges), sketch circles, or '
+                                           'a plate\'s face for all its M4 holes')
+        for f in ('CircularEdges', 'SketchCircles', 'PlanarFaces'):
             circles.addSelectionFilter(f)
         circles.setSelectionLimits(1, 0)
-        circles.tooltip = ('Click the round edge of each hole on the plate (or a sketch circle). A '
-                           'standoff stands on each, on the side of the plate you clicked.')
+        circles.tooltip = ('Click the round edge of each hole on the plate, one after the other '
+                           '(or sketch circles): a standoff stands on each, on the side of the '
+                           'plate you clicked. Or click the plate\'s face: a standoff on every M4 '
+                           'hole in it (%g to %g mm across).' % PL.M4_HOLE)
         self.choice(inputs, 'kind', 'Standoff', SO.KEYS, d['kind'],
                     'Round 6 mm: goBILDA 1501 Series. 8 mm REX: goBILDA 1516 Series. Both take M4 '
                     'screws at each end.')
@@ -48,12 +51,19 @@ class StandoffTool(addin.Tool):
         sel = inputs.itemById('circles')
         spots, bad = [], 0
         for i in range(sel.selectionCount):
-            c = PL.circle_on_plate(sel.selection(i).entity)
-            if c is None:
+            e = sel.selection(i).entity
+            found = PL.holes_on_face(e)
+            if found is None:
+                c = PL.circle_on_plate(e)
+                found = [c] if c else None
+            if found is None:
                 bad += 1
-            else:
-                spots.append(PL.standing(c[0], c[1], d['flip']))
-        d['spots'], d['bad'] = spots, bad
+                continue
+            for c, n in found:
+                # the same hole picked twice (its edge and its face): one standoff
+                if all(sum((a - b) ** 2 for a, b in zip(c, s_['origin'])) > 1e-6 for s_ in spots):
+                    spots.append(PL.standing(c, n, d['flip']))
+        d['spots'], d['bad'], d['picked'] = spots, bad, sel.selectionCount
         return d
 
     def on_input(self, inputs, changed_id):
@@ -63,8 +73,10 @@ class StandoffTool(addin.Tool):
 
     def validate(self, d):
         if d['bad']:
-            return 'Pick round edges of holes, or sketch circles.'
+            return 'Pick round edges of holes, sketch circles or a plate\'s face.'
         if not d['spots']:
+            if d['picked']:
+                return 'No M4 holes on the face picked: pick the holes\' edges instead.'
             return 'Pick the holes the standoffs stand on.'
         return SO.problem(d['kind'], d['length'])
 
@@ -85,11 +97,20 @@ class StandoffTool(addin.Tool):
     def make(self, design, d):
         key, L = d['kind'], d['length']
         name = 'Standoff %s (%s %g mm)' % (SO.sku(key, L), 'REX' if key == 'rex8' else 'round', L)
+        try:
+            body = BU.solid_body(SO.solid_plan(key, L))     # fast: made in memory
+        except Exception:
+            self._log()
+            body = None
         _occ, comp = BU.new_component(design, name, frame=d['spots'][0])
-        sk = BU.Sketch(comp, 0.0, 'Standoff')
-        sk.draw(SO.outline(key))
-        BU.extrude(comp, sk.profile(), L, BU.NEW)
-        BU.revolve_cut(comp, SO.cuts(key, L), 'Holes and chamfers')
+        if body is not None:
+            BU.add_body(design, comp, body, 'Standoff')
+        else:
+            # the slower way: a sketch, an extrusion and a turned cut
+            sk = BU.Sketch(comp, 0.0, 'Standoff')
+            sk.draw(SO.outline(key))
+            BU.extrude(comp, sk.profile(), L, BU.NEW)
+            BU.revolve_cut(comp, SO.cuts(key, L), 'Holes and chamfers')
         for fr in d['spots'][1:]:
             BU.add_copy(design, comp, fr)
 

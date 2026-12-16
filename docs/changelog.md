@@ -18,8 +18,11 @@
   past the end of a shaft (for a screw into it). See [Spacers](spacers.md).
 * New tool, **Standoffs**: goBILDA round 6 mm (1501 Series) or 8 mm REX
   (1516 Series) standoffs standing on the holes you pick, square to the
-  plate. Only the lengths goBILDA sells can be typed. See
+  plate: pick the holes one by one, or a plate's face for all its M4
+  holes. Only the lengths goBILDA sells can be typed. See
   [Standoffs](standoffs.md).
+* Every tool's cuts (bores, holes) now change only the part being made,
+  never a plate or shaft it touches.
 * New tool, **DXF Export**: pick any number of plates and get one DXF file
   per plate, all in one folder, named after the plates and their thickness.
   See [DXF Export](export-dxf.md).

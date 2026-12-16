@@ -179,7 +179,14 @@ def revolve_cut(comp, loops, name=None):
     rev = comp.features.revolveFeatures
     inp = rev.createInput(coll, comp.zConstructionAxis, CUT)
     inp.setAngleExtent(False, adsk.core.ValueInput.createByReal(2 * math.pi))
+    _own_bodies(comp, inp)
     return rev.add(inp)
+
+
+def _own_bodies(comp, inp):
+    """A cut changes only the part being made: never a plate, shaft or
+    anything else of the design it happens to touch."""
+    inp.participantBodies = bodies(comp)
 
 
 def extrude_all(comp, sk, height, op=NEW):
@@ -187,7 +194,7 @@ def extrude_all(comp, sk, height, op=NEW):
     coll = adsk.core.ObjectCollection.create()
     for p in sk.profiles():
         coll.add(p)
-    return comp.features.extrudeFeatures.addSimple(coll, vi(height), op)
+    return extrude(comp, coll, height, op)
 
 
 def _degenerate(pc):
@@ -210,8 +217,15 @@ def _ends(curve, p_start, p_end):
 
 
 def extrude(comp, profile, height, op=NEW):
-    """Extrude up by ``height`` mm from the profile's plane."""
-    return comp.features.extrudeFeatures.addSimple(profile, vi(height), op)
+    """Extrude up by ``height`` mm from the profile's plane. A cut changes
+    only this component's own bodies."""
+    ext = comp.features.extrudeFeatures
+    if op != CUT:
+        return ext.addSimple(profile, vi(height), op)
+    inp = ext.createInput(profile, op)
+    inp.setDistanceExtent(False, vi(height))
+    _own_bodies(comp, inp)
+    return ext.add(inp)
 
 
 def disc(comp, z, height, radius, op=JOIN, name=None):
@@ -268,6 +282,61 @@ def prism(comp, loop, z0, length, op=NEW, name=None):
     sk = Sketch(comp, z0, name)
     sk.draw(loop)
     return extrude(comp, sk.profile(), length, op)
+
+
+def solid_body(plan):
+    """A body built in memory from ``standoffs.solid_plan``-style steps
+    (mm): no sketch, no feature, nothing else in the design touched."""
+    tbm = adsk.fusion.TemporaryBRepManager.get()
+    kinds = {'intersect': adsk.fusion.BooleanTypes.IntersectionBooleanType,
+             'subtract': adsk.fusion.BooleanTypes.DifferenceBooleanType}
+    body = None
+    for step in plan:
+        tool = _solid(tbm, step)
+        if body is None:
+            body = tool
+        elif not tbm.booleanOperation(body, tool, kinds[step[0]]):
+            raise RuntimeError('could not %s a %s' % step[:2])
+    return body
+
+
+def _solid(tbm, step):
+    P = adsk.core.Point3D.create
+    if step[1] == 'cone':
+        _op, _k, z0, r0, z1, r1 = step
+        try:
+            return tbm.createCylinderOrCone(P(0, 0, z0 * MM), r0 * MM, P(0, 0, z1 * MM), r1 * MM)
+        except Exception:
+            if min(r0, r1) > 0:
+                raise
+            # a cone to a point: just short of it
+            return tbm.createCylinderOrCone(P(0, 0, z0 * MM), max(r0, 1e-3) * MM,
+                                            P(0, 0, z1 * MM), max(r1, 1e-3) * MM)
+    _op, _k, ang, width, z0, z1 = step
+    box = adsk.core.OrientedBoundingBox3D.create(
+        P(0, 0, (z0 + z1) / 2.0 * MM), adsk.core.Vector3D.create(math.cos(ang), math.sin(ang), 0),
+        adsk.core.Vector3D.create(-math.sin(ang), math.cos(ang), 0), width * MM, 100 * width * MM,
+        (z1 - z0) * MM)
+    return tbm.createBox(box)
+
+
+def add_body(design, comp, body, name):
+    """Put a body made in memory into ``comp`` (in a base feature, for a
+    design with a timeline)."""
+    try:
+        parametric = design.designType == adsk.fusion.DesignTypes.ParametricDesignType
+    except Exception:
+        parametric = True
+    if not parametric:
+        return comp.bRepBodies.add(body)
+    bf = comp.features.baseFeatures.add()
+    bf.startEdit()
+    try:
+        out = comp.bRepBodies.add(body, bf)
+    finally:
+        bf.finishEdit()
+    bf.name = name
+    return out
 
 
 def bodies(comp):

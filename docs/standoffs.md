@@ -15,8 +15,13 @@ model, you can buy.
 
 1. Open **Standoff Generator**.
 2. **On holes**: click the round edge of each hole the standoffs stand on,
-   on the side of the plate they go. You can pick as many as you want. A
-   sketch circle works too.
+   one after the other, on the side of the plate they go. You can pick as
+   many as you want. A sketch circle works too.
+
+   To put one on **every M4 hole of a plate** at once, click the plate's
+   face instead. Every hole 3.9 to 5 mm across in that face gets a standoff;
+   bigger holes (bearings, shafts) are skipped. You can mix both: the face,
+   plus a few hole edges elsewhere.
 3. **Standoff**: **Round 6 mm (1501 Series)** or **8 mm REX (1516 Series)**.
 4. **Length**: type the length. If goBILDA doesn't sell it, the window says
    so and gives the nearest lengths it does sell.
@@ -27,13 +32,17 @@ model, you can buy.
 Every standoff is a copy of the same part: change one and they all change.
 That also keeps the design light.
 
+The standoff is made in one go, as a ready-made body, with no sketch and no
+cut in the timeline. So it's quick, and it never changes the plate or
+anything else it touches.
+
 ## What they look like
 
 | | Round 6 mm (1501 Series) | 8 mm REX (1516 Series) |
 |---|---|---|
 | Outside | Ø6 mm round | 7 mm across the flats, Ø8 mm across the rounded corners |
 | Threads | M4 x 0.7, 8 mm deep at each end | M4 x 0.7, 9 mm deep at each end |
-| Ends | 0.3 mm chamfer | 0.5 mm chamfer on the corners |
+| Ends | 0.3 mm chamfer | 0.45 mm chamfer on the corners |
 | Part number | 1501-0006-XXXX | 1516-4008-XXXX |
 
 XXXX is the length × 10, so 0160 means 16 mm.

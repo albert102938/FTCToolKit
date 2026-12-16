@@ -365,11 +365,31 @@ def test_standoff_shapes():
     zs = [z for pc in deep[0] for z in (pc.a[1], pc.b[1])]
     assert abs(max(zs) - (9.0 + 1.65 / math.tan(math.radians(59)))) < 1e-9
     assert len(deep) == 4 and len(SO.cuts('rex8', 16)) == 3
-    # the chamfer cone passes 0.5 mm in from the REX corners at its end
+    # the chamfer cone passes 0.45 mm in from the REX corners at its end
     cone = deep[2]
     a, b = cone[2].a, cone[2].b               # its slanted side
     t = (0.0 - a[1]) / (b[1] - a[1])
-    assert abs(a[0] + t * (b[0] - a[0]) - 3.5) < 1e-9
+    assert abs(a[0] + t * (b[0] - a[0]) - 3.55) < 1e-9
+
+
+
+def test_standoff_solid_plan():
+    """The in-memory recipe: a REX standoff is a cylinder cut to a hex by
+    three slabs, chamfered by two cones, with two blind drilled holes."""
+    plan = SO.solid_plan('rex8', 40)
+    assert plan[0] == ('start', 'cone', 0.0, 4.0, 40.0, 4.0)
+    slabs = [p for p in plan if p[1] == 'slab']
+    assert len(slabs) == 3 and all(p[3] == 7.0 for p in slabs)
+    holes = [p for p in plan if p[0] == 'subtract']
+    assert len(holes) == 4 and holes[1][5] == 0.0         # a drill point
+    assert abs(holes[1][4] - (9.0 + 1.65 / math.tan(math.radians(59)))) < 1e-9
+    # the chamfer cones start 0.45 mm in from the REX corners, clear of its
+    # 3.5 mm flats
+    cones = [p for p in plan if p[0] == 'intersect' and p[1] == 'cone']
+    assert cones[0][3] == 3.55 and cones[1][5] == 3.55
+    rnd = SO.solid_plan('round6', 10)                      # short: through
+    assert not [p for p in rnd if p[1] == 'slab']
+    assert [p[0] for p in rnd].count('subtract') == 1
 
 
 if __name__ == '__main__':

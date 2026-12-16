@@ -30,7 +30,7 @@ FAMILIES = [
                  32, 36, 38, 40, 43, 48, 50, 54, 56, 58, 60]},
     {'key': 'rex8', 'label': '8 mm REX (1516 Series)', 'series': '1516', 'sku': '1516-4008',
      'name': '8mm REX Standoff (M4 x 0.7mm Threads)', 'od': 8.0, 'flats': 7.0, 'depth': 9.0,
-     'chamfer': 0.5,
+     'chamfer': 0.45,
      'lengths': [6, 8, 10, 12, 14, 16, 18, 19, 20, 22, 24, 26, 27, 28, 32, 36, 40, 43, 48, 50,
                  56, 64, 72, 80, 88, 96, 120, 144, 168, 240, 264, 288]},
 ]
@@ -116,3 +116,42 @@ def cuts(key, length):
     loops.append(_poly([(r0 - e, -e), (rm, -e), (rm, h)]))
     loops.append(_poly([(r0 - e, L + e), (rm, L - h), (rm, L + e)]))
     return loops
+
+
+def solid_plan(key, length):
+    """The standoff as a few simple solids, for Fusion to build straight away
+    (no sketches, no timeline cuts: fast, and it cannot touch anything else
+    in the design). A list of steps, millimetres, the standoff on z = 0 ..
+    length about the z axis; the first step is the starting solid:
+
+    * ``('start' | 'intersect' | 'subtract', 'cone', z0, r0, z1, r1)``: a
+      cylinder or cone from radius r0 at z0 to r1 at z1;
+    * ``('intersect', 'slab', angle, width, z0, z1)``: a slab ``width``
+      thick, square to the direction ``angle`` (radians), z0 .. z1.
+    """
+    f = BY_KEY[key]
+    L = float(length)
+    R = f['od'] / 2.0
+    e = 0.5
+    plan = [('start', 'cone', 0.0, R, L, R)]
+    if f['flats'] is not None:
+        # three slabs make the hex; its flats face 30 deg + k x 60 deg, as
+        # in ``outline``
+        for k in range(3):
+            plan.append(('intersect', 'slab', math.pi / 6 + k * math.pi / 3, f['flats'],
+                         -e, L + e))
+    # the end chamfers: two 45 deg cones, each just wider than the standoff
+    # past its first ``chamfer``
+    r0 = R - f['chamfer']
+    plan.append(('intersect', 'cone', 0.0, r0, L, r0 + L))
+    plan.append(('intersect', 'cone', 0.0, r0 + L, L, r0))
+    hr = TAP_DRILL / 2.0
+    tip = hr / math.tan(math.radians(DRILL_POINT / 2.0))
+    if through(key, L):
+        plan.append(('subtract', 'cone', -e, hr, L + e, hr))
+    else:
+        d = f['depth']
+        plan += [('subtract', 'cone', -e, hr, d, hr), ('subtract', 'cone', d, hr, d + tip, 0.0),
+                 ('subtract', 'cone', L + e, hr, L - d, hr),
+                 ('subtract', 'cone', L - d, hr, L - d - tip, 0.0)]
+    return plan

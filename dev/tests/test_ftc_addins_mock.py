@@ -380,10 +380,24 @@ class Features(object):
     def __init__(self, comp):
         self.comp = comp
         self.log = comp.log
-        self.extrudeFeatures = types.SimpleNamespace(addSimple=self.extrude)
+        self.extrudeFeatures = types.SimpleNamespace(addSimple=self.extrude_simple,
+                                                     createInput=self.extrude_input,
+                                                     add=self.extrude_add)
         self.sweepFeatures = types.SimpleNamespace(createInput=self.sweep_input, add=self.sweep)
         self.loftFeatures = types.SimpleNamespace(createInput=self.loft_input, add=self.loft)
         self.revolveFeatures = types.SimpleNamespace(createInput=self.revolve_input, add=self.revolve)
+        self.baseFeatures = types.SimpleNamespace(add=self.base_feature)
+
+    def base_feature(self):
+        bf = types.SimpleNamespace(editing=False, name='')
+
+        def start():
+            bf.editing = True
+
+        def finish():
+            bf.editing = False
+        bf.startEdit, bf.finishEdit = start, finish
+        return bf
 
     def _body(self, op):
         if op == 'new':
@@ -401,6 +415,22 @@ class Features(object):
         self.log.append(('extrude', op, dist.real, prof))
         return object()
 
+    def extrude_simple(self, prof, dist, op):
+        assert op != 'cut', 'a cut must be limited to its part (createInput)'
+        return self.extrude(prof, dist, op)
+
+    def extrude_input(self, prof, op):
+        inp = types.SimpleNamespace(prof=prof, op=op, dist=None, participantBodies=None)
+
+        def ext(sym, v):
+            inp.dist = v
+        inp.setDistanceExtent = ext
+        return inp
+
+    def extrude_add(self, inp):
+        _cuts_own(self.comp, inp)
+        return self.extrude(inp.prof, inp.dist, inp.op)
+
     def revolve_input(self, profs, axis, op):
         assert axis == 'z-axis'
         assert len(profs) and all(isinstance(p, Profile) for p in profs)
@@ -413,6 +443,7 @@ class Features(object):
 
     def revolve(self, inp):
         assert abs(inp.angle - 2 * math.pi) < 1e-9
+        _cuts_own(self.comp, inp)
         self._body(inp.op)
         self.log.append(('revolve', inp.op, len(inp.profs), inp.profs))
         return object()
@@ -483,7 +514,21 @@ class Component(object):
 
     @property
     def bRepBodies(self):
-        return types.SimpleNamespace(count=len(self.bodies), item=lambda i: self.bodies[i])
+        comp = self
+
+        def add(body, base=None):
+            assert base is None or base.editing, 'a body added outside its base feature edit'
+            comp.bodies.append(body)
+            comp.log.append(('base', 'new', body))
+            return body
+        return types.SimpleNamespace(count=len(self.bodies), item=lambda i: self.bodies[i], add=add)
+
+
+def _cuts_own(comp, inp):
+    """A cut may only change the component's own bodies (never a plate or a
+    shaft it touches)."""
+    if inp.op == 'cut':
+        assert getattr(inp, 'participantBodies', None) == comp.bodies, 'cut not limited to its part'
 
 
 class Design(object):
@@ -549,6 +594,39 @@ for _n in ('BRepFace', 'BRepBody', 'SketchLine', 'BRepEdge', 'SketchCircle', 'Sk
            'ConstructionPoint', 'Occurrence'):
     setattr(fusion, _n, _caster(type(_n, (), {})))
 core.Cylinder = _caster(type('Cylinder', (), {}))
+
+
+class TempSolid(object):
+    """A body made in memory: the steps it was made from."""
+
+    def __init__(self, kind, *args):
+        self.steps = [(kind,) + args]
+
+
+class TempBRep(object):
+    """Fusion's TemporaryBRepManager: simple solids and booleans."""
+    fail = False
+
+    def createCylinderOrCone(self, p0, r0, p1, r1):
+        if TempBRep.fail:
+            raise RuntimeError('no')
+        return TempSolid('cone', p0.z, r0, p1.z, r1)
+
+    def createBox(self, box):
+        return TempSolid('box', box.length, box.width, box.height)
+
+    def booleanOperation(self, target, tool, kind):
+        target.steps.append((kind,) + tuple(tool.steps[0]))
+        return True
+
+
+fusion.TemporaryBRepManager = types.SimpleNamespace(get=TempBRep)
+fusion.BooleanTypes = types.SimpleNamespace(IntersectionBooleanType='intersect',
+                                            DifferenceBooleanType='subtract')
+fusion.DesignTypes = types.SimpleNamespace(ParametricDesignType='parametric')
+core.OrientedBoundingBox3D = types.SimpleNamespace(
+    create=lambda c, l_, w, length, width, height: types.SimpleNamespace(
+        length=length, width=width, height=height))
 core.Plane = _caster(PlaneGeom)
 core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType='plane', CylinderSurfaceType='cylinder')
 core.DialogResults = types.SimpleNamespace(DialogOK=0)
@@ -1096,10 +1174,17 @@ def test_standoffs():
         def __init__(self, c, n):
             self.worldGeometry = Circ(c, n, 0.2)
 
+    class PlateFace(object):
+        """A plate's top face at z = 0.3 cm with these hole edges."""
+        def __init__(self, edges):
+            self.geometry, self.isParamReversed = Pl((0, 0, 1)), False
+            self.edges = types.SimpleNamespace(count=len(edges), item=lambda i: edges[i])
+
     names = ((fusion, 'BRepEdge'), (fusion, 'SketchCircle'), (fusion, 'SketchArc'),
-             (core, 'Circle3D'), (core, 'Arc3D'), (core, 'Plane'))
+             (core, 'Circle3D'), (core, 'Arc3D'), (core, 'Plane'), (fusion, 'BRepFace'))
     saved = tuple(getattr(m, n, None) for m, n in names)
     fusion.BRepEdge, fusion.SketchCircle = _caster(HoleEdge), _caster(SkCircle)
+    fusion.BRepFace = _caster(PlateFace)
     fusion.SketchArc = _caster(type('Arc', (), {}))
     core.Circle3D, core.Arc3D, core.Plane = _caster(Circ), _caster(type('A3', (), {})), _caster(Pl)
     try:
@@ -1120,10 +1205,21 @@ def test_standoffs():
         des = build(tool, d)
         comp = des.components[0]
         assert comp.name == 'Standoff 1516-4008-0160 (REX 16 mm)'
-        assert ops(comp) == [('extrude', 'new'), ('revolve', 'cut')]
-        assert comp.log[0][2] == 1.6 or abs(comp.log[0][2] - 1.6) < 1e-9
-        # the hole and the two end chamfers, turned about the axis
-        assert comp.log[1][2] == 3, comp.log[1][2]
+        # made in memory and put in one base feature: no sketch, no cut that
+        # could touch the plate
+        assert ops(comp) == [('base', 'new')] and not comp.sketch_list
+        steps = comp.log[0][2].steps
+        assert steps[0] == ('cone', 0.0, 0.4, 1.6, 0.4)
+        assert [s_[0] for s_ in steps].count('intersect') == 5       # 3 slabs, 2 chamfers
+        assert [s_[0] for s_ in steps].count('subtract') == 1         # tapped through
+        # if that fails: the timeline way, its cut limited to the standoff
+        TempBRep.fail = True
+        try:
+            comp2 = build(tool, d).components[0]
+        finally:
+            TempBRep.fail = False
+        assert ops(comp2) == [('extrude', 'new'), ('revolve', 'cut')]
+        assert comp2.log[1][2] == 3        # the hole and the two end chamfers
         t = comp.transform.translation
         assert (t.x, t.y, t.z) == (0.0, 0.0, 0.3)
         # the others are copies of the same part, not new ones
@@ -1135,8 +1231,8 @@ def test_standoffs():
         d = tool.read(inputs)
         assert tool.validate(d) == '' and '9 mm deep' in tool.info(d)
         assert 'Buy 1 pack' in tool.info(d)
-        comp = build(tool, d).components[0]
-        assert comp.log[1][2] == 4                  # two holes and two chamfers
+        steps = build(tool, d).components[0].log[0][2].steps
+        assert [s_[0] for s_ in steps].count('subtract') == 4   # two holes, each with its point
         # a length goBILDA does not sell: say so, and the nearest ones
         inputs.itemById('length').value = 1.7
         msg = tool.validate(tool.read(inputs))
@@ -1162,6 +1258,17 @@ def test_standoffs():
         inputs.itemById('flip').value = False
         d = tool.read(inputs)
         assert d['spots'][0]['ez'] == (0.0, 1.0, 0.0) and d['spots'][0]['origin'] == (1.0, 1.0, 0.0)
+        # a plate's face: a standoff on each of its M4 holes (not the big
+        # one), none twice when one of its holes is also picked by its edge
+        hole_edges = [types.SimpleNamespace(geometry=Circ((x, 0, 0.3), (0, 0, 1), r))
+                      for x, r in ((0, 0.215), (2, 0.215), (4, 0.7), (6, 0.2))]
+        top = PlateFace(hole_edges)
+        sel.picked = [top, HoleEdge((2, 0, 0.3), (0, 0, 1))]
+        d = tool.read(inputs)
+        assert tool.validate(d) == '' and len(d['spots']) == 3, len(d['spots'])
+        assert all(fr['ez'] == (0.0, 0.0, 1.0) for fr in d['spots'])
+        sel.picked = [PlateFace(hole_edges[2:3])]
+        assert 'No M4 holes' in tool.validate(tool.read(inputs))
         # anything else
         sel.picked = [Point((0, 0, 0))]
         assert 'round edges' in tool.validate(tool.read(inputs))

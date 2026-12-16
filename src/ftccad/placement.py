@@ -554,3 +554,29 @@ def standing(center, normal, flip=False):
     ref = (1.0, 0.0, 0.0) if abs(u[0]) < 0.9 else (0.0, 1.0, 0.0)
     ex = _unit(_sub(ref, _mul(u, _dot(ref, u))))
     return {'origin': center, 'base': center, 'ex': ex, 'ey': _cross(u, ex), 'ez': u}
+
+
+M4_HOLE = (3.9, 5.0)        # mm: the holes a standoff's M4 screw goes through
+
+
+def holes_on_face(entity, dia=M4_HOLE):
+    """[(centre, normal)] in cm of the round holes of a picked flat face
+    whose diameter is within ``dia`` (mm), the normal pointing out of the
+    face; None when ``entity`` is not a flat face."""
+    import adsk.core
+    import adsk.fusion
+    face = adsk.fusion.BRepFace.cast(entity)
+    if not face:
+        return None
+    pl = adsk.core.Plane.cast(face.geometry)
+    if not pl:
+        return None
+    n = _unit(_xyz(pl.normal))
+    if face.isParamReversed:
+        n = _mul(n, -1.0)
+    out = []
+    for i in range(face.edges.count):
+        c = adsk.core.Circle3D.cast(face.edges.item(i).geometry)
+        if c and dia[0] <= 2 * c.radius / MM <= dia[1]:
+            out.append((_xyz(c.center), n))
+    return out
