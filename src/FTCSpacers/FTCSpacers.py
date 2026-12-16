@@ -6,15 +6,50 @@ point) it sits on, type its inside and outside diameters, and it is made at
 exactly the length of the gap, on that centre.
 """
 
+import math
 import os
 
-from .ftccad import addin, build as BU, placement as PL, shapes as S
+from .ftccad import addin, bores as BO, build as BU, placement as PL, shapes as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # (inside, outside) diameter: over a shaft, and in line past a shaft's end
 # (a spacer under a screw into the end of the shaft)
 OVER_SHAFT = (8.2, 11.0)
 PAST_SHAFT = (4.2, 8.0)
+# a picked shaft's size + this = the hole, so it slides on after 3D printing
+CLEARANCE = 0.2
+WALL = 2.0              # outside = the hole's widest + 2 x this
+HOLES = [('round', 'Round'), ('hex', 'Hex')]
+COS30 = math.cos(math.pi / 6)
+
+
+def auto_sizes(hole, where, shaft):
+    """(inside, outside) mm the dialog fills in: ``hole`` 'round' or 'hex'
+    (inside = across the flats), ``where`` 'over' / 'past' / 'none' / None,
+    ``shaft`` what ``placement.shaft_profile`` found, or None."""
+    if where == 'past':
+        return PAST_SHAFT
+    if hole == 'hex':
+        if shaft and shaft['kind'] == 'hex':
+            inner = shaft['flat'] + CLEARANCE
+        elif shaft:
+            inner = shaft['dia'] + CLEARANCE       # a hex hole around a round shaft
+        else:
+            inner = 7.0 + CLEARANCE               # 8 mm REX: 7 mm across the flats
+        return round(inner, 2), math.ceil((inner / COS30 + 2 * WALL) * 10 - 1e-6) / 10.0
+    if shaft:
+        inner = round(shaft['dia'] + CLEARANCE, 2)
+        return inner, round(inner + 2 * WALL, 2)
+    return OVER_SHAFT
+
+
+def shaft_text(shaft):
+    if shaft is None:
+        return ''
+    if shaft['kind'] == 'hex':
+        return 'hex %g mm across the flats, Ø%g mm across the corners' % (
+            round(shaft['flat'], 2), round(shaft['dia'], 2))
+    return 'Ø%g mm' % round(shaft['dia'], 2)
 
 
 class SpacerTool(addin.Tool):
@@ -22,7 +57,8 @@ class SpacerTool(addin.Tool):
     NAME = 'FTC Spacer Generator'
     TIP = ('A round spacer between two faces, on a shaft or the centre of a hole: pick the faces '
            'and the centre, type the diameters, and it is made at exactly the right length.')
-    DEFAULTS = {'inner': OVER_SHAFT[0], 'outer': OVER_SHAFT[1], 'gap': 0.0, 'preview': True}
+    DEFAULTS = {'hole': 'round', 'inner': OVER_SHAFT[0], 'outer': OVER_SHAFT[1], 'gap': 0.0,
+                'preview': True}
 
     def build_inputs(self, inputs, d):
         self.sizes_typed = False         # diameters typed by hand are never replaced
@@ -42,21 +78,38 @@ class SpacerTool(addin.Tool):
         center.tooltip = ('Where the spacer sits: a shaft (round face or hex / REX / D shaft body), '
                           'a bearing or bolt hole (its round face or edge), a sketch circle, an '
                           'axis, or a point.')
-        self.length(inputs, 'inner', 'Inside diameter', d['inner'],
-                    'Set when you pick: 8.2 mm over a shaft (slides over 8 mm REX), 4.2 mm past '
-                    'the end of a shaft (an M4 screw into it). Type to change.')
-        self.length(inputs, 'outer', 'Outside diameter', d['outer'])
+        self.choice(inputs, 'hole', 'Inside hole', HOLES, d['hole'],
+                    'Round: the spacer turns freely on the shaft. Hex: it is keyed to a hex or '
+                    'REX shaft and turns with it.')
+        self.length(inputs, 'inner', 'Inside size', d['inner'],
+                    'Round hole: its diameter. Hex hole: across its flats. Set when you pick a '
+                    'shaft: the shaft\'s size + 0.2 mm, so a 3D-printed spacer slides on; 4.2 mm '
+                    'past the end of a shaft (an M4 screw into it). Type to change.')
+        self.length(inputs, 'outer', 'Outside diameter', d['outer'],
+                    'Set when you pick a shaft: a 2 mm wall around the hole. Type to change.')
         self.length(inputs, 'gap', 'Gap at each end', d['gap'],
                     'Makes the spacer this much shorter at each end, so it slides in easily. '
                     '0 = it touches both faces.')
         self.check(inputs, 'preview', 'Live preview', d['preview'])
 
     def read(self, inputs):
-        d = {'inner': self.mm(inputs, 'inner'), 'outer': self.mm(inputs, 'outer'),
+        d = {'hole': self.key_of(inputs.itemById('hole'), HOLES), 'inner': self.mm(inputs, 'inner'), 'outer': self.mm(inputs, 'outer'),
              'gap': self.mm(inputs, 'gap'), 'preview': inputs.itemById('preview').value}
         d['place'] = self.place_of(inputs)
         d['where'] = self.where(inputs, d['place'])
+        d['shaft'] = self.shaft_of(inputs) if d['where'] == 'over' else None
         return d
+
+    def shaft_of(self, inputs):
+        """The picked shaft's size (``placement.shaft_profile``) or None."""
+        center = inputs.itemById('center')
+        if center.selectionCount < 1:
+            return None
+        try:
+            return PL.shaft_profile(center.selection(0).entity)
+        except Exception:
+            self._log()
+            return None
 
     def where(self, inputs, fr):
         """'over' a picked shaft, 'past' its end, 'none' (what was picked is
@@ -80,9 +133,10 @@ class SpacerTool(addin.Tool):
             if getattr(self, 'auto_sizes', None) is None or \
                     max(abs(a - b) for a, b in zip(now, self.auto_sizes)) > 1e-6:
                 self.sizes_typed = True
-        elif changed_id in ('faces', 'center') and not self.sizes_typed:
-            fr = self.place_of(inputs)
-            sizes = PAST_SHAFT if self.where(inputs, fr) == 'past' else OVER_SHAFT
+        elif changed_id in ('faces', 'center', 'hole') and not self.sizes_typed:
+            where = self.where(inputs, self.place_of(inputs))
+            shaft = self.shaft_of(inputs) if where == 'over' else None
+            sizes = auto_sizes(self.key_of(inputs.itemById('hole'), HOLES), where, shaft)
             self.auto_sizes = sizes
             inputs.itemById('inner').value = sizes[0] * addin.MM
             inputs.itemById('outer').value = sizes[1] * addin.MM
@@ -109,11 +163,19 @@ class SpacerTool(addin.Tool):
             return d['place']
         if d['inner'] < 0 or d['outer'] <= 0:
             return 'The outside diameter must be greater than zero (inside: 0 for a solid rod).'
-        if d['outer'] - d['inner'] < 0.8:
+        if d['outer'] - self.hole_dia(d) < 0.8:
+            if d['hole'] == 'hex':
+                return ('The outside diameter must be at least 0.8 mm bigger than the hex hole '
+                        'across its corners (Ø%.2f mm).' % self.hole_dia(d))
             return 'The outside diameter must be at least 0.8 mm bigger than the inside.'
         if d['gap'] < 0 or self.spacer_length(d) < 0.1:
             return 'The gap leaves no spacer.'
         return ''
+
+    @staticmethod
+    def hole_dia(d):
+        """The hole's widest, mm (a hex hole across its corners)."""
+        return d['inner'] / COS30 if d['hole'] == 'hex' else d['inner']
 
     @staticmethod
     def spacer_length(d):
@@ -128,9 +190,11 @@ class SpacerTool(addin.Tool):
                   'past': 'On a shaft: the spacer is <b>past the end of the shaft</b>, in line '
                           'with it.',
                   'none': 'On: not a shaft (a hole, circle, point or axis).'}.get(d['where'], ''),
-                 'Spacer: <b>Ø%g / Ø%g mm, %.2f mm long</b>'
-                 % (d['inner'], d['outer'], self.spacer_length(d))]
-        wall = (d['outer'] - d['inner']) / 2.0
+                 'Shaft: <b>%s</b>' % shaft_text(d.get('shaft')) if d.get('shaft') else '',
+                 'Spacer: <b>%s / Ø%g mm, %.2f mm long</b>'
+                 % (('hex %g' if d['hole'] == 'hex' else 'Ø%g') % d['inner'], d['outer'],
+                    self.spacer_length(d))]
+        wall = (d['outer'] - self.hole_dia(d)) / 2.0
         if wall < 1.2:
             lines.append('Thin wall (%.2f mm): print it slowly or make it thicker.' % wall)
         return '<br>'.join(ln for ln in lines if ln)
@@ -138,13 +202,30 @@ class SpacerTool(addin.Tool):
     def make(self, design, d):
         fr = d['place']
         L = self.spacer_length(d)
-        name = 'Spacer %g x %g x %.2f mm' % (d['inner'], d['outer'], L)
-        _occ, comp = BU.new_component(design, name, z=d['gap'], frame=fr)
+        hexed = d['hole'] == 'hex' and d['inner'] > 0
+        name = 'Spacer %s%g x %g x %.2f mm' % ('hex ' if hexed else '', d['inner'], d['outer'], L)
+        _occ, comp = BU.new_component(design, name, z=d['gap'], angle=self.hex_turn(d, fr),
+                                      frame=fr)
         sk = BU.Sketch(comp, 0.0, 'Spacer')
         sk.draw([S.Circle((0.0, 0.0), d['outer'] / 2.0)])
-        if d['inner'] > 0:
+        if hexed:
+            sk.draw(BO.bore_loop('hex', d['inner']))
+        elif d['inner'] > 0:
             sk.draw([S.Circle((0.0, 0.0), d['inner'] / 2.0)])
         BU.extrude(comp, sk.profile(loops=2 if d['inner'] > 0 else 1), L, BU.NEW)
+
+
+    @staticmethod
+    def hex_turn(d, fr):
+        """How far to turn the spacer so its hex hole lines up with the
+        picked hex shaft's flats (radians; 0 for anything else)."""
+        shaft = d.get('shaft')
+        if d['hole'] != 'hex' or not shaft or shaft['kind'] != 'hex':
+            return 0.0
+        n = shaft['normal']
+        a = math.atan2(sum(x * y for x, y in zip(n, fr['ey'])),
+                       sum(x * y for x, y in zip(n, fr['ex'])))
+        return a - math.pi / 6          # the hex's flats face 30 deg + k x 60 deg
 
 
 tool = SpacerTool(HERE)

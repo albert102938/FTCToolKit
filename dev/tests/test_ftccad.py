@@ -296,6 +296,47 @@ def test_over_or_past_a_shaft():
     assert PL.over_shaft(over, ((0, 0, 3.0), down, -2.0, 5.0)) is True
 
 
+
+def test_shaft_cross_section():
+    """profile_from: round, D, sharp hex and REX shafts along z at (2, 1) cm."""
+    p, u = (2.0, 1.0, 0.5), (0.0, 0.0, 1.0)
+    ends = [((2.0, 1.0, 0.0), (0, 0, -1)), ((2.0, 1.0, 5.0), (0, 0, 1))]
+    # round 8 mm, with a smaller groove and its ends: 8 mm
+    rnd = PL.profile_from(p, u, [((2.0, 1.0, 0.0), (0, 0, 1), 0.4),
+                                 ((2.0, 1.0, 3.0), (0, 0, -1), 0.35)], ends)
+    assert rnd == {'kind': 'round', 'dia': 8.0}, rnd
+    # 6 mm D shaft: one flat, still round
+    d6 = PL.profile_from(p, u, [((2.0, 1.0, 0.0), (0, 0, 1), 0.3)],
+                         ends + [((2.0, 1.25, 0.0), (0, 1, 0))])
+    assert d6 == {'kind': 'round', 'dia': 6.0}, d6
+
+    def flats(af_cm, turn):
+        out = []
+        for k in range(6):
+            a = turn + k * math.pi / 3
+            n = (math.cos(a), math.sin(a), 0.0)
+            out.append(((2.0 + af_cm * n[0], 1.0 + af_cm * n[1], 2.0), n))
+        return out
+    # sharp 5 mm hex, turned 10 deg
+    hx = PL.profile_from(p, u, [], ends + flats(0.25, math.radians(10)))
+    assert hx['kind'] == 'hex' and abs(hx['flat'] - 5.0) < 1e-6, hx
+    assert abs(hx['dia'] - 5.0 / math.cos(math.pi / 6)) < 1e-3
+    n = hx['normal']
+    assert abs(math.degrees(math.atan2(n[1], n[0])) % 60 - 10) < 1e-6
+    # 8 mm REX: 7 mm across the flats, corners rounded on an 8 mm circle
+    corners = [((2.0, 1.0, 0.0), (0, 0, 1), 0.4)] * 6
+    rex = PL.profile_from(p, u, corners, ends + flats(0.35, 0.0))
+    assert rex['kind'] == 'hex' and abs(rex['flat'] - 7.0) < 1e-6 and abs(rex['dia'] - 8.0) < 1e-6
+    # rounds on the corners themselves (small, off the middle): reach 8 mm
+    rex2 = PL.profile_from(p, u, [((2.0 + 0.3 * math.cos(a), 1.0 + 0.3 * math.sin(a), 0.0),
+                                   (0, 0, 1), 0.1)
+                                  for a in [k * math.pi / 3 + math.pi / 6 for k in range(6)]],
+                           flats(0.35, 0.0))
+    assert abs(rex2['dia'] - 8.0) < 1e-6 and abs(rex2['flat'] - 7.0) < 1e-6
+    # nothing along the shaft: nothing to tell
+    assert PL.profile_from(p, u, [], ends) is None
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_'):

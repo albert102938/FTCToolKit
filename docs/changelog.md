@@ -12,8 +12,9 @@
   and [Chains](chains.md#on-shafts-you-already-have).
 * New tool, **Spacers**: pick the two faces a spacer goes between and the
   shaft or hole it sits on, and it is made at exactly the length of the
-  gap: 8.2 / 11 mm over a shaft, 4.2 / 8 mm past the end of one (for a
-  screw into it). See [Spacers](spacers.md).
+  gap. It measures the shaft and sizes the spacer to slide over it (the
+  shaft + 0.2 mm, with a 2 mm wall), with a round or a hex hole; 4.2 / 8 mm
+  past the end of a shaft (for a screw into it). See [Spacers](spacers.md).
 * New tool, **DXF Export**: pick any number of plates and get one DXF file
   per plate, all in one folder, named after the plates and their thickness.
   See [DXF Export](export-dxf.md).

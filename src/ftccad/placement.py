@@ -253,6 +253,36 @@ def center_of(entity):
     return axis_of(entity)
 
 
+def _picked_body(adsk, entity):
+    """The body of a shaft picked by its body, a round face or a round edge."""
+    import adsk.fusion
+    face = adsk.fusion.BRepFace.cast(entity)
+    edge = adsk.fusion.BRepEdge.cast(entity)
+    if face:
+        return face.body
+    if edge:
+        if not (adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)):
+            return None
+        return edge.body
+    return adsk.fusion.BRepBody.cast(entity) or None
+
+
+def _shaft_axis(adsk, entity):
+    """(body, point, direction) of a picked shaft, or None when what was
+    picked is not along a body's long way (a plate with a hole in it)."""
+    body = _picked_body(adsk, entity)
+    if not body:
+        return None
+    ax = _body_axis(adsk, body)
+    if ax is None:
+        return None
+    p, u = ax
+    picked = center_of(entity)
+    if picked is None or picked[1] is None or abs(_dot(_unit(picked[1]), u)) < 1 - 1e-4:
+        return None
+    return body, p, u
+
+
 def shaft_span(entity):
     """For a picked shaft: (point, direction, lo, hi), the shaft running from
     point + lo * direction to point + hi * direction (cm); None when what was
@@ -262,31 +292,89 @@ def shaft_span(entity):
     edge at its end. A body counts as a shaft when it is long along the
     picked axis (a plate with a hole in it does not)."""
     import adsk.core
-    import adsk.fusion
-    face = adsk.fusion.BRepFace.cast(entity)
-    edge = adsk.fusion.BRepEdge.cast(entity)
-    body = adsk.fusion.BRepBody.cast(entity)
-    if face:
-        body = face.body
-    elif edge:
-        if not (adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)):
-            return None
-        body = edge.body
-    if not body:
+    found = _shaft_axis(adsk, entity)
+    if found is None:
         return None
-    ax = _body_axis(adsk, body)
-    if ax is None:
-        return None
-    p, u = ax
-    picked = center_of(entity)
-    if picked is None or picked[1] is None or abs(_dot(_unit(picked[1]), u)) < 1 - 1e-4:
-        return None              # the body's long way is not along the pick: not a shaft
+    body, p, u = found
     # through proxies, vertex geometry is in the design's space
     ts = [_dot(_sub(_xyz(body.vertices.item(i).geometry), p), u)
           for i in range(body.vertices.count)]
     if not ts:
         return None
     return p, u, min(ts), max(ts)
+
+
+def shaft_profile(entity):
+    """The cross-section of a picked shaft (see ``profile_from``), or None."""
+    import adsk.core
+    found = _shaft_axis(adsk, entity)
+    if found is None:
+        return None
+    body, p, u = found
+    cyls, planes = [], []
+    for i in range(body.faces.count):
+        g = body.faces.item(i).geometry
+        cyl = adsk.core.Cylinder.cast(g)
+        if cyl:
+            cyls.append((_xyz(cyl.origin), _xyz(cyl.axis), cyl.radius))
+            continue
+        pl = adsk.core.Plane.cast(g)
+        if pl:
+            planes.append((_xyz(pl.origin), _xyz(pl.normal)))
+    return profile_from(p, u, cyls, planes)
+
+
+def profile_from(p, u, cylinders, planes):
+    """What a shaft along the line ``p`` + t ``u`` looks like across, from
+    its faces (cm): ``cylinders`` [(origin, axis, radius)], ``planes``
+    [(origin, normal)]. Returns None, or a dict in mm:
+
+    * ``{'kind': 'round', 'dia': D}``: a round (or D) shaft, D across;
+    * ``{'kind': 'hex', 'flat': F, 'dia': D, 'normal': n}``: a hex shaft, F
+      across the flats, D across the corners (the rounded corners' circle on
+      a REX shaft), ``n`` the direction one flat faces.
+
+    Faces not along the shaft (its ends, chamfers) are left out; so are
+    grooves, being smaller than the shaft."""
+    u = _unit(u)
+    if u is None:
+        return None
+    # the biggest reach of the round faces along the shaft (a REX shaft's
+    # rounded corners included)
+    reach = 0.0
+    for o, a, r in cylinders:
+        a = _unit(a)
+        if a is None or abs(_dot(a, u)) < 1 - 1e-4:
+            continue
+        off = _sub(_project(o, p, u), o)
+        reach = max(reach, math.sqrt(_dot(off, off)) + r)
+    # the flats along the shaft, grouped by how far they are from the middle
+    groups = {}
+    for o, n in planes:
+        n = _unit(n)
+        if n is None or abs(_dot(n, u)) > 1e-4:
+            continue
+        dist = abs(_dot(n, _sub(o, p)))
+        if dist < 1e-4:
+            continue
+        groups.setdefault(round(dist, 4), []).append(n)
+    for dist in sorted(groups, key=lambda k: -len(groups[k])):
+        ns = groups[dist]
+        # directions of the flats around the shaft, 0..180 deg from the first
+        y = _cross(u, ns[0])
+        angs = set()
+        for n in ns:
+            a = math.degrees(math.atan2(_dot(n, y), _dot(n, ns[0]))) % 180.0
+            angs.add(int(round(a)) % 180)
+        if len(angs) >= 3 and all(min(a % 60, 60 - a % 60) <= 1 for a in angs):
+            flat = 2 * dist / MM
+            corners = flat / math.cos(math.pi / 6)
+            dia = reach * 2 / MM if reach > 0 else corners
+            return {'kind': 'hex', 'flat': round(flat, 3), 'dia': round(min(dia, corners), 3),
+                    'normal': ns[0]}
+    if reach > 0:
+        return {'kind': 'round', 'dia': round(reach * 2 / MM, 3)}
+    return None
 
 
 def over_shaft(fr, span, tol_mm=0.1):

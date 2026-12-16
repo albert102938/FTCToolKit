@@ -871,6 +871,40 @@ def test_spacers():
     d = tool._refresh(inputs)
     assert (d['inner'], d['outer']) == (8.2, 11.0) and d['where'] == 'over'
     assert 'over the shaft' in tool.info(d)
+    # a shaft of known size: its size + 0.2 mm, and a 2 mm wall
+    def close(d, inner, outer):
+        return abs(d['inner'] - inner) < 1e-9 and abs(d['outer'] - outer) < 1e-9
+    PLm._real_shaft_profile = getattr(PLm, '_real_shaft_profile', PLm.shaft_profile)
+    PLm.shaft_profile = lambda e: getattr(e, 'profile', None)
+    shaft.profile = {'kind': 'round', 'dia': 6.0}
+    tool.on_input(inputs, 'center')
+    d = tool._refresh(inputs)
+    assert close(d, 6.2, 10.2) and 'Ø6 mm' in tool.info(d)
+    # a REX shaft (7 mm across the flats, the flats facing 0, 60, 120 deg)
+    shaft.profile = {'kind': 'hex', 'flat': 7.0, 'dia': 8.0, 'normal': (1.0, 0.0, 0.0)}
+    tool.on_input(inputs, 'center')
+    d = tool._refresh(inputs)
+    assert close(d, 8.2, 12.2), (d['inner'], d['outer'])
+    assert 'hex 7 mm across the flats' in tool.info(d)
+    # a hex hole: 7.2 across its flats, the wall 2 mm at its corners
+    hole = inputs.itemById('hole')
+    for it in hole.listItems.items:
+        it.isSelected = it.name == 'Hex'
+    tool.on_input(inputs, 'hole')
+    d = tool._refresh(inputs)
+    assert d['hole'] == 'hex' and close(d, 7.2, 12.4), (d['inner'], d['outer'])
+    assert tool.validate(d) == '' and 'hex 7.2 / Ø12.4' in tool.info(d)
+    des = build(tool, d)
+    comp = des.components[0]
+    assert comp.name.startswith('Spacer hex 7.2 x 12.4')
+    # turned so the hole's flats face the shaft's: a flat at 0 deg
+    ax = comp.transform.axes[0]
+    turn = math.degrees(math.atan2(ax[1], ax[0])) + 30.0
+    assert abs((turn + 1e-9) % 60.0) < 1e-6 or abs(turn % 60.0 - 60.0) < 1e-6, turn
+    for it in hole.listItems.items:
+        it.isSelected = it.name == 'Round'
+    shaft.profile = None
+    tool.on_input(inputs, 'hole')
     shaft.span = ((2.0, 1.0, 0.0), (0.0, 0.0, 1.0), -4.0, 1.0)     # ends at face 1
     tool.on_input(inputs, 'center')
     d = tool._refresh(inputs)
@@ -903,6 +937,8 @@ def test_shaft_span_reads_a_shaft_body():
     a fake plate: the shaft's ends come from its vertices, its round end edge
     counts as the shaft, the plate (long the other way) does not."""
     PLm = importlib.import_module('FTCSpacers.ftccad.placement')
+    if hasattr(PLm, '_real_shaft_profile'):
+        PLm.shaft_profile = PLm._real_shaft_profile
     if hasattr(PLm, '_real_shaft_span'):
         span_fn = PLm._real_shaft_span
     else:
@@ -943,6 +979,8 @@ def test_shaft_span_reads_a_shaft_body():
         end = FakeEdge(shaft, (2.0, 1.0, 4.0), (0, 0, -1), 0.4)
         p2, u2, lo2, hi2 = span_fn(end)
         assert (lo2, hi2) == (lo, hi)
+        # no faces along it in this fake: its size is unknown, not a guess
+        assert PLm.shaft_profile(shaft) is None
         # a plate, long in x, with a hole along z: not a shaft
         plate = FakeBody((0, 0, 0.2), (1.0, 5.0, 6.0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
                          [(x, y, z) for x in (-5, 5) for y in (-2, 2) for z in (0, 0.4)])
