@@ -162,6 +162,17 @@ def circle(c, r, tol=0.05):
     return pts([S.Circle(c, r)], tol)
 
 
+def dense(points, step):
+    """The closed polyline with no piece longer than ``step``."""
+    out = []
+    n = len(points)
+    for i in range(n):
+        p, q = points[i], points[(i + 1) % n]
+        k = max(1, int(math.ceil(math.hypot(q[0] - p[0], q[1] - p[1]) / step)))
+        out.extend((p[0] + (q[0] - p[0]) * j / k, p[1] + (q[1] - p[1]) * j / k) for j in range(k))
+    return out
+
+
 def moved(points, dx, dy=0.0):
     return [(p[0] + dx, p[1] + dy) for p in points]
 
@@ -280,10 +291,13 @@ def belt_scene(icon=False):
         prof, n1, n2, bt, t, ang = TM.BY_KEY['htd5'], 10, 14, 34, 11.0, -0.55
     else:
         prof, n1, n2, bt, t, ang = TM.BY_KEY['gt2'], 16, 30, 76, 6.0, -0.55
-    outer, inner, C, ph1, ph2 = DR.belt_loops(prof, n1, n2, bt, not icon)
+    outer, inner, C, ph1, ph2 = DR.belt_loops(prof, n1, n2, bt, True)
     p1 = pts(TM.pulley_profile(prof, n1, 0.0, ph1), 0.03)
     p2 = moved(pts(TM.pulley_profile(prof, n2, 0.0, ph2), 0.03), C)
-    belt = Solid(pts(outer, 0.03), [pts(inner, 0.03)], 0.0, t, BLUE_TOP, BLUE_WALL)
+    # short wall pieces, so the far-to-near order is right along the
+    # straight spans (the teeth behind the near span stay hidden)
+    belt = Solid(dense(pts(outer, 0.03), 0.5), [dense(pts(inner, 0.03), 0.5)], 0.0, t,
+                 BLUE_TOP, BLUE_WALL)
     b1 = circle((0, 0), 2.5) if icon else shaft('rex8')
     b2 = circle((C, 0), 3.5) if icon else shaft('rex8', (C, 0))
     pul = [Solid(p1, [b1], -1.0, t + 0.8), Solid(p2, [b2], -1.0, t + 0.8)]
