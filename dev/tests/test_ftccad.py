@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
 from ftccad import gears as GR, timing as TM, sprockets as SP, bores as BO, drive as DR  # noqa: E402
 from ftccad import shapes as S  # noqa: E402
 from ftccad import placement as PL  # noqa: E402
+from ftccad import standoffs as SO  # noqa: E402
 
 
 def _inv(a):
@@ -335,6 +336,40 @@ def test_shaft_cross_section():
     assert abs(rex2['dia'] - 8.0) < 1e-6 and abs(rex2['flat'] - 7.0) < 1e-6
     # nothing along the shaft: nothing to tell
     assert PL.profile_from(p, u, [], ends) is None
+
+
+
+def test_standoff_shapes():
+    """goBILDA standoffs: part numbers, lengths sold, outlines and cuts."""
+    assert SO.sku('round6', 16) == '1501-0006-0160' and SO.sku('rex8', 43) == '1516-4008-0430'
+    assert SO.is_sold('round6', 3) and not SO.is_sold('round6', 13)
+    assert SO.nearest('rex8', 17) == [16, 18] and SO.nearest('rex8', 2) == [6]
+    assert SO.nearest('round6', 99) == [60]
+    assert SO.problem('rex8', 48) == '' and 'Nearest: 48 or 50' in SO.problem('rex8', 49)
+    for key in ('round6', 'rex8'):
+        ls = SO.family(key)['lengths']
+        assert ls == sorted(set(ls))
+    # outsides: 6 mm round; REX 7 mm across the flats, 8 mm across the corners
+    assert SO.outline('round6')[0].r == 3.0
+    rex = SO.outline('rex8')
+    rs = [math.hypot(*p) for p in S.loop_points(rex, 0.005)]
+    flats = [S.seg_dist((0.0, 0.0), pc.a, pc.b) for pc in rex if pc.kind == 'line']
+    assert abs(max(rs) - 4.0) < 1e-6 and len(flats) == 6
+    assert all(abs(f - 3.5) < 1e-9 for f in flats), flats
+    # the cuts are closed loops; a long one has two blind holes ending in a
+    # drill point, 8 / 9 mm deep plus the point
+    for key, L in (('round6', 6), ('round6', 40), ('rex8', 16), ('rex8', 288)):
+        for lp in SO.cuts(key, L):
+            assert S.loop_gaps(lp) < 1e-9
+    deep = SO.cuts('rex8', 40)
+    zs = [z for pc in deep[0] for z in (pc.a[1], pc.b[1])]
+    assert abs(max(zs) - (9.0 + 1.65 / math.tan(math.radians(59)))) < 1e-9
+    assert len(deep) == 4 and len(SO.cuts('rex8', 16)) == 3
+    # the chamfer cone passes 0.5 mm in from the REX corners at its end
+    cone = deep[2]
+    a, b = cone[2].a, cone[2].b               # its slanted side
+    t = (0.0 - a[1]) / (b[1] - a[1])
+    assert abs(a[0] + t * (b[0] - a[0]) - 3.5) < 1e-9
 
 
 if __name__ == '__main__':

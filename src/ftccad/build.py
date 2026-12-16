@@ -24,11 +24,7 @@ def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0, frame=None):
     in the frame, not the design: on the picked shafts."""
     m = adsk.core.Matrix3D.create()
     if frame is not None:
-        from . import placement as PL
-        o = PL.to_world(frame, x, y, z)
-        ax, ay, az = PL.turned_axes(frame, angle)
-        m.setWithCoordinateSystem(adsk.core.Point3D.create(*o), adsk.core.Vector3D.create(*ax),
-                                  adsk.core.Vector3D.create(*ay), adsk.core.Vector3D.create(*az))
+        m = frame_matrix(frame, x, y, z, angle)
     else:
         if angle:
             m.setToRotation(angle, adsk.core.Vector3D.create(0, 0, 1),
@@ -38,6 +34,24 @@ def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0, frame=None):
     comp = occ.component
     comp.name = name
     return occ, comp
+
+
+def frame_matrix(frame, x=0.0, y=0.0, z=0.0, angle=0.0):
+    """The placement of a part at (x, y, z) mm in ``frame``, turned by
+    ``angle`` about its z."""
+    from . import placement as PL
+    m = adsk.core.Matrix3D.create()
+    o = PL.to_world(frame, x, y, z)
+    ax, ay, az = PL.turned_axes(frame, angle)
+    m.setWithCoordinateSystem(adsk.core.Point3D.create(*o), adsk.core.Vector3D.create(*ax),
+                              adsk.core.Vector3D.create(*ay), adsk.core.Vector3D.create(*az))
+    return m
+
+
+def add_copy(design, comp, frame):
+    """Another occurrence of ``comp`` (the same part, not a new one),
+    placed in ``frame``."""
+    return design.rootComponent.occurrences.addExistingComponent(comp, frame_matrix(frame))
 
 
 def plane_at(comp, z):

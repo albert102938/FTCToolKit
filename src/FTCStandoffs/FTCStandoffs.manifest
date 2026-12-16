@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "05c0306d-69d9-44d7-a71e-0c95ec017fda",
+	"author": "",
+	"description": {
+		"": "FTC Standoff Generator: goBILDA M4 standoffs (round 6 mm or 8 mm REX) standing on the holes you pick, square to the plate, in the lengths goBILDA sells. Made for FTC teams."
+	},
+	"version": "1.1.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

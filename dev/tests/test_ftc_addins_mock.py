@@ -497,6 +497,11 @@ class Design(object):
                 c.transform = m
                 design.components.append(c)
                 return types.SimpleNamespace(component=c)
+
+            def addExistingComponent(self, comp, m):
+                design.copies.append((comp, m))
+                return types.SimpleNamespace(component=comp)
+        self.copies = []
         self.rootComponent = types.SimpleNamespace(occurrences=_Occs())
 
 
@@ -1058,6 +1063,108 @@ def test_shaft_span_reads_a_shaft_body():
         c = PLm.center_of(occ)
         assert abs(c[0][0] + 3) < 1e-9 and abs(abs(c[1][2]) - 1) < 1e-9
         assert PLm.shaft_profile(occ) == {'kind': 'round', 'dia': 6.0}
+    finally:
+        for (m, n), v in zip(names, saved):
+            setattr(m, n, v)
+
+
+def test_standoffs():
+    """Standoffs on the round edges of a plate's holes (on the plate's outer
+    side, wherever its face normal points) and on a sketch circle."""
+    tool = load('FTCStandoffs').tool
+    SOm = importlib.import_module('FTCStandoffs.ftccad.standoffs')
+
+    class Circ(object):
+        def __init__(self, center, normal, radius):
+            self.center, self.normal, self.radius = Point3D(*center), Vector3D(*normal), radius
+
+    class Pl(object):
+        def __init__(self, n):
+            self.origin, self.normal = Point3D(0, 0, 0), Vector3D(*n)
+
+    class HoleEdge(object):
+        """The round edge of a hole on a plate's face (its surface normal
+        ``n``, reversed or not)."""
+        def __init__(self, c, n, reversed_=False):
+            self.geometry = Circ(c, n, 0.2)
+            face = types.SimpleNamespace(geometry=Pl(n), isParamReversed=reversed_)
+            wall = types.SimpleNamespace(geometry=object(), isParamReversed=False)
+            fs = [wall, face]
+            self.faces = types.SimpleNamespace(count=2, item=lambda i: fs[i])
+
+    class SkCircle(object):
+        def __init__(self, c, n):
+            self.worldGeometry = Circ(c, n, 0.2)
+
+    names = ((fusion, 'BRepEdge'), (fusion, 'SketchCircle'), (fusion, 'SketchArc'),
+             (core, 'Circle3D'), (core, 'Arc3D'), (core, 'Plane'))
+    saved = tuple(getattr(m, n, None) for m, n in names)
+    fusion.BRepEdge, fusion.SketchCircle = _caster(HoleEdge), _caster(SkCircle)
+    fusion.SketchArc = _caster(type('Arc', (), {}))
+    core.Circle3D, core.Arc3D, core.Plane = _caster(Circ), _caster(type('A3', (), {})), _caster(Pl)
+    try:
+        d, inputs = dialog(tool)
+        assert d['kind'] == 'rex8' and 'Pick the holes' in tool.validate(d)
+        sel = inputs.itemById('circles')
+        assert sel.limits == (1, 0) and 'CircularEdges' in sel.filters
+        # four holes on the top of a plate at z = 0.3 cm; one face's surface
+        # normal points down but it is reversed: its outside is still up
+        sel.picked = [HoleEdge((x, y, 0.3), (0, 0, 1)) for x, y in ((0, 0), (3, 0), (0, 3))]
+        sel.picked.append(HoleEdge((3, 3, 0.3), (0, 0, -1), reversed_=True))
+        d = tool._refresh(inputs)
+        assert tool.validate(d) == '', tool.validate(d)
+        assert all(fr['ez'] == (0.0, 0.0, 1.0) for fr in d['spots']), [f['ez'] for f in d['spots']]
+        info = tool.info(d)
+        assert '4 standoffs' in info and '1516-4008-0160' in info and '1 pack' in info, info
+        assert 'tapped right through' in info        # 16 mm: the two holes would meet
+        des = build(tool, d)
+        comp = des.components[0]
+        assert comp.name == 'Standoff 1516-4008-0160 (REX 16 mm)'
+        assert ops(comp) == [('extrude', 'new'), ('revolve', 'cut')]
+        assert comp.log[0][2] == 1.6 or abs(comp.log[0][2] - 1.6) < 1e-9
+        # the hole and the two end chamfers, turned about the axis
+        assert comp.log[1][2] == 3, comp.log[1][2]
+        t = comp.transform.translation
+        assert (t.x, t.y, t.z) == (0.0, 0.0, 0.3)
+        # the others are copies of the same part, not new ones
+        assert len(des.components) == 1 and len(des.copies) == 3
+        assert all(c is comp for c, _m in des.copies)
+        assert des.copies[-1][1].translation.x == 3.0
+        # a long one: blind holes at each end, 9 mm deep
+        inputs.itemById('length').value = 4.3
+        d = tool.read(inputs)
+        assert tool.validate(d) == '' and '9 mm deep' in tool.info(d)
+        assert 'Buy 1 pack' in tool.info(d)
+        comp = build(tool, d).components[0]
+        assert comp.log[1][2] == 4                  # two holes and two chamfers
+        # a length goBILDA does not sell: say so, and the nearest ones
+        inputs.itemById('length').value = 1.7
+        msg = tool.validate(tool.read(inputs))
+        assert 'does not make a 17 mm 8 mm REX' in msg and 'Nearest: 16 or 18 mm' in msg, msg
+        # round 6 mm: 17 mm is not sold either; 7 mm is (REX does not)
+        kind = inputs.itemById('kind')
+        for it in kind.listItems.items:
+            it.isSelected = it.name.startswith('Round')
+        tool.on_input(inputs, 'kind')
+        assert '3, 4, 5' in inputs.itemById('length').tooltip
+        assert 'Nearest: 16 or 18 mm' in tool.validate(tool.read(inputs))
+        inputs.itemById('length').value = 0.7
+        d = tool.read(inputs)
+        assert d['kind'] == 'round6' and tool.validate(d) == ''
+        assert '1501-0006-0070' in tool.info(d)
+        assert not SOm.is_sold('rex8', 7)
+        # flipped: under the plate
+        inputs.itemById('flip').value = True
+        d = tool.read(inputs)
+        assert all(fr['ez'] == (0.0, 0.0, -1.0) for fr in d['spots'])
+        # a sketch circle: its sketch's normal
+        sel.picked = [SkCircle((1, 1, 0), (0, 1, 0))]
+        inputs.itemById('flip').value = False
+        d = tool.read(inputs)
+        assert d['spots'][0]['ez'] == (0.0, 1.0, 0.0) and d['spots'][0]['origin'] == (1.0, 1.0, 0.0)
+        # anything else
+        sel.picked = [Point((0, 0, 0))]
+        assert 'round edges' in tool.validate(tool.read(inputs))
     finally:
         for (m, n), v in zip(names, saved):
             setattr(m, n, v)

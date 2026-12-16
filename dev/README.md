@@ -12,6 +12,7 @@ Repository layout:
 | `src/AutoPocket/` | The Auto Pocket add-in; the geometry engine is in `src/AutoPocket/pocketing` (plain Python, no Fusion needed) |
 | `src/FTCGears/`, `FTCPulleys/`, `FTCBelts/`, `FTCSprockets/`, `FTCChains/` | The five generator add-ins |
 | `src/FTCSpacers/` | The spacer generator |
+| `src/FTCStandoffs/` | The standoff generator |
 | `src/FTCExportDXF/` | DXF Export: many plates to DXF files |
 | `src/ftccad/` | Geometry and Fusion helpers shared by the generators and DXF Export |
 | `src/FTCToolkit/` | The one-button toolkit: `FTCToolkit.py` is the menu |

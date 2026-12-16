@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, 'src', 'AutoPocket'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ftccad import bores as BO, drive as DR, gears as GR, shapes as S, sprockets as SP, timing as TM  # noqa: E402
+from ftccad import standoffs as SO  # noqa: E402
 
 W, H = 300, 170          # picture size (px)
 SS = 4                   # supersampling
@@ -257,6 +258,27 @@ def spacer_scene(icon=True):
     return [[rot_solid(x, 0.3)] for x in solids]
 
 
+def standoff_scene(icon=True):
+    """Standoff Generator: goBILDA REX standoffs standing on a plate's holes
+    (one in the icon, four in the tooltip), the M4 tapped hole on top."""
+    t = 3.0
+    if icon:
+        w, spots, L = 26.0, [(0.0, 0.0)], 18.0
+    else:
+        w, spots, L = 40.0, [(-12.0, -12.0), (12.0, -12.0), (-12.0, 12.0), (12.0, 12.0)], 24.0
+    holes = [circle(c, 2.1, 0.02) for c in spots]
+    if not icon:
+        holes.append(circle((0.0, 0.0), 7.0, 0.02))
+    plate = Solid(_rounded_rect(-w / 2, -w / 2, w / 2, w / 2, 3.0), holes, 0.0, t,
+                  GREY_TOP, GREY_WALL)
+    out = pts(SO.outline('rex8'), 0.02)
+    posts = [Solid(moved(out, *c), [] if icon else [circle(c, SO.TAP_DRILL / 2, 0.02)], t, t + L,
+                   BLUE_TOP, BLUE_WALL) for c in spots]
+    # far ones first, so the near ones are drawn over them
+    posts.sort(key=lambda s_: -(s_.outer[0][0] + s_.outer[0][1]))
+    return [[rot_solid(plate, 0.3)]] + [[rot_solid(x, 0.3)] for x in posts]
+
+
 def _rounded_rect(x0, y0, x1, y1, r, n=8):
     """Corner points of a rectangle with rounded corners."""
     pts_ = []
@@ -420,6 +442,7 @@ belts_clip = clip(belt_scene)
 sprockets_clip = lambda: render(sprocket_scene(False), W, H, (55, 10, 245, 160))  # noqa: E731
 chains_clip = clip(chain_scene)
 spacers_clip = lambda: render(spacer_scene(False), W, H, (60, 8, 240, 162))  # noqa: E731
+standoffs_clip = lambda: render(standoff_scene(False), W, H, (50, 6, 250, 164))  # noqa: E731
 export_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in export_scene(False)],  # noqa: E731
                              W, H, (40, 8, 260, 162))
 
@@ -432,6 +455,7 @@ CLIPS = {
     'FTCSprockets': sprockets_clip,
     'FTCChains': chains_clip,
     'FTCSpacers': spacers_clip,
+    'FTCStandoffs': standoffs_clip,
     'FTCExportDXF': export_clip,
 }
 

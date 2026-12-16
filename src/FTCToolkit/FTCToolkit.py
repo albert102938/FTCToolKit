@@ -25,6 +25,7 @@ from .FTCBelts import FTCBelts as BELTS
 from .FTCSprockets import FTCSprockets as SPROCKETS
 from .FTCChains import FTCChains as CHAINS
 from .FTCSpacers import FTCSpacers as SPACERS
+from .FTCStandoffs import FTCStandoffs as STANDOFFS
 from .FTCExportDXF import FTCExportDXF as EXPORT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,8 +33,8 @@ RESOURCES = os.path.join(HERE, 'resources')
 MENU_ID = 'FTCToolkitMenuCmd'
 VERSION = '1.1'
 MENU_NAME = 'FTC Toolkit'
-MENU_TIP = ('FTC tools in one place: Auto Pocket, the gear, pulley, belt, sprocket, chain and '
-            'spacer generators, and DXF Export. Pick one from the menu to open it. (v%s)'
+MENU_TIP = ('FTC tools in one place: Auto Pocket, the gear, pulley, belt, sprocket, chain, '
+            'spacer and standoff generators, and DXF Export. Pick one from the menu to open it. (v%s)'
             % VERSION)
 PANEL_ID = 'SolidCreatePanel'
 WORKSPACE_ID = 'FusionSolidEnvironment'
@@ -51,10 +52,13 @@ TOOLS = [
     ('chains', 'Chain Generator', 'A roller chain around two sprockets.', 'FTCChains'),
     ('spacers', 'Spacer Generator', 'A spacer between two faces, on a shaft or hole.',
      'FTCSpacers'),
+    ('standoffs', 'Standoff Generator', 'goBILDA standoffs standing on the holes you pick.',
+     'FTCStandoffs'),
     ('exportdxf', 'DXF Export', 'Many plates to DXF files in one folder, for CNC.', 'FTCExportDXF'),
 ]
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
-               'chains': CHAINS, 'spacers': SPACERS, 'exportdxf': EXPORT}
+               'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS,
+               'exportdxf': EXPORT}
 
 _app = None
 _ui = None
@@ -116,7 +120,7 @@ class MenuCreated(adsk.core.CommandCreatedEventHandler):
             cmd.isOKButtonVisible = False
             cmd.cancelButtonText = 'Close'
             try:
-                cmd.setDialogInitialSize(260, 380)
+                cmd.setDialogInitialSize(260, 420)
             except Exception:
                 pass
             inputs = cmd.commandInputs

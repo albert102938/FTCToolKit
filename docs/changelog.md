@@ -16,6 +16,10 @@
   shaft's widest + 0.2 mm, with a 2 mm wall), with a round or a hex hole
   lined up with the shaft's flats; 4.2 / 8 mm
   past the end of a shaft (for a screw into it). See [Spacers](spacers.md).
+* New tool, **Standoffs**: goBILDA round 6 mm (1501 Series) or 8 mm REX
+  (1516 Series) standoffs standing on the holes you pick, square to the
+  plate. Only the lengths goBILDA sells can be typed. See
+  [Standoffs](standoffs.md).
 * New tool, **DXF Export**: pick any number of plates and get one DXF file
   per plate, all in one folder, named after the plates and their thickness.
   See [DXF Export](export-dxf.md).

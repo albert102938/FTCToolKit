@@ -5,7 +5,7 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 
 | Folder | What it is |
 |---|---|
-| [`FTCToolkit`](FTCToolkit) | The toolkit: one button that opens a menu of all eight tools |
+| [`FTCToolkit`](FTCToolkit) | The toolkit: one button that opens a menu of all nine tools |
 | [`AutoPocket`](AutoPocket) | Auto Pocket; the pocketing engine is in `AutoPocket/pocketing` |
 | [`FTCGears`](FTCGears) | Gear generator |
 | [`FTCPulleys`](FTCPulleys) | Timing pulley generator |
@@ -13,6 +13,7 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 | [`FTCSprockets`](FTCSprockets) | Sprocket generator |
 | [`FTCChains`](FTCChains) | Roller chain generator |
 | [`FTCSpacers`](FTCSpacers) | Spacer generator |
+| [`FTCStandoffs`](FTCStandoffs) | Standoff generator |
 | [`FTCExportDXF`](FTCExportDXF) | DXF Export: plates to DXF files |
 | [`ftccad`](ftccad) | Geometry and Fusion helpers shared by the generators and DXF Export |
 

@@ -511,3 +511,46 @@ def over_shaft(fr, span, tol_mm=0.1):
     b = a + _dot(fr['ez'], u) * fr['length'] * MM
     a, b = min(a, b), max(a, b)
     return min(b, hi) - max(a, lo) > tol_mm * MM
+
+
+# -- a part standing on a circle (standoffs) ----------------------------------
+def circle_on_plate(entity):
+    """(centre, normal) in cm of a picked circle: a round edge of a plate's
+    hole (the normal pointing out of the plate, away from it) or a sketch
+    circle (the sketch's normal); None for anything else."""
+    import adsk.core
+    import adsk.fusion
+    edge = adsk.fusion.BRepEdge.cast(entity)
+    if edge:
+        c = adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)
+        if not c:
+            return None
+        n = _unit(_xyz(c.normal))
+        for i in range(edge.faces.count):
+            f = edge.faces.item(i)
+            pl = adsk.core.Plane.cast(f.geometry)
+            if not pl:
+                continue
+            m = _unit(_xyz(pl.normal))
+            if m is None or abs(_dot(m, n)) < 1 - 1e-4:
+                continue
+            # the face's outward side: away from the plate
+            return _xyz(c.center), _mul(m, -1.0) if f.isParamReversed else m
+        return _xyz(c.center), n
+    for kind in (adsk.fusion.SketchCircle, adsk.fusion.SketchArc):
+        circ = kind.cast(entity)
+        if circ:
+            g = circ.worldGeometry
+            return _xyz(g.center), _unit(_xyz(g.normal))
+    return None
+
+
+def standing(center, normal, flip=False):
+    """The frame of a part standing on ``center`` (cm), its z along
+    ``normal`` (the other way with ``flip``)."""
+    u = _unit(normal)
+    if flip:
+        u = _mul(u, -1.0)
+    ref = (1.0, 0.0, 0.0) if abs(u[0]) < 0.9 else (0.0, 1.0, 0.0)
+    ex = _unit(_sub(ref, _mul(u, _dot(ref, u))))
+    return {'origin': center, 'base': center, 'ex': ex, 'ey': _cross(u, ex), 'ez': u}
