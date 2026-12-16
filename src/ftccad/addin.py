@@ -283,6 +283,21 @@ class Tool(object):
             box.formattedText = ('<b>%s</b><br>' % msg if msg else '') + self.info(d)
         return d
 
+    def quick_preview(self, design, d):
+        """Show the result drawn on screen only (custom graphics), without
+        building it into the design; True when done. OK then builds it once.
+        The default: no, the preview builds the parts."""
+        return False
+
+    def clear_graphics(self):
+        """Take away what ``quick_preview`` drew."""
+        g, self.graphics = getattr(self, 'graphics', None), None
+        if g is not None:
+            try:
+                g.deleteMe()
+            except Exception:
+                pass
+
     def _log(self):
         try:
             with open(self.log_file, 'w') as f:
@@ -317,6 +332,7 @@ class Tool(object):
         class Execute(adsk.core.CommandEventHandler):
             def notify(self, args):
                 try:
+                    tool.clear_graphics()
                     d = tool.read(args.command.commandInputs)
                     tool.make(adsk.fusion.Design.cast(tool.app.activeProduct), d)
                     tool.save(d)
@@ -329,8 +345,13 @@ class Tool(object):
             def notify(self, args):
                 inputs = args.command.commandInputs
                 try:
+                    tool.clear_graphics()
                     d = tool.read(inputs)
                     if not d.get('preview', True) or tool.validate(d):
+                        return
+                    if tool.quick_preview(adsk.fusion.Design.cast(tool.app.activeProduct), d):
+                        tool.save(d)
+                        args.isValidResult = False     # OK builds the parts, once
                         return
                     # while the move arrow is dragged: a light stand-in, quick
                     # to rebuild at every step; OK then builds the real parts
@@ -365,7 +386,11 @@ class Tool(object):
 
         class Destroy(adsk.core.CommandEventHandler):
             def notify(self, args):
-                pass
+                tool.clear_graphics()
+                try:
+                    tool.app.activeViewport.refresh()
+                except Exception:
+                    pass
 
         try:
             cmd_def = self.ui.commandDefinitions.itemById(self.CMD_ID)

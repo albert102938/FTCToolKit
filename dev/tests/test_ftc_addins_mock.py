@@ -547,7 +547,24 @@ class Design(object):
                 design.copies.append((comp, m))
                 return types.SimpleNamespace(component=comp)
         self.copies = []
-        self.rootComponent = types.SimpleNamespace(occurrences=_Occs())
+        self.drawn = []
+
+        class _Graphics(object):
+            def add(self):
+                group = types.SimpleNamespace(items=[], deleted=False)
+
+                def add_body(body):
+                    g = types.SimpleNamespace(body=body, transform=None, color=None)
+                    group.items.append(g)
+                    return g
+
+                def delete():
+                    group.deleted = True
+                group.addBRepBody, group.deleteMe = add_body, delete
+                design.drawn.append(group)
+                return group
+        self.rootComponent = types.SimpleNamespace(occurrences=_Occs(),
+                                                   customGraphicsGroups=_Graphics())
 
 
 fusion = types.ModuleType('adsk.fusion')
@@ -615,12 +632,19 @@ class TempBRep(object):
     def createBox(self, box):
         return TempSolid('box', box.length, box.width, box.height)
 
+    def copy(self, body):
+        out = TempSolid('copy')
+        out.steps = list(body.steps)
+        return out
+
     def booleanOperation(self, target, tool, kind):
         target.steps.append((kind,) + tuple(tool.steps[0]))
         return True
 
 
 fusion.TemporaryBRepManager = types.SimpleNamespace(get=TempBRep)
+fusion.CustomGraphicsSolidColorEffect = types.SimpleNamespace(create=lambda c: ('solid', c))
+core.Color = types.SimpleNamespace(create=lambda r, g, b, a: (r, g, b, a))
 fusion.BooleanTypes = types.SimpleNamespace(IntersectionBooleanType='intersect',
                                             DifferenceBooleanType='subtract')
 fusion.DesignTypes = types.SimpleNamespace(ParametricDesignType='parametric')
@@ -1202,9 +1226,21 @@ def test_standoffs():
         info = tool.info(d)
         assert '4 standoffs' in info and '1516-4008-0160' in info and '1 pack' in info, info
         assert 'tapped right through' in info        # 16 mm: the two holes would meet
+        # the preview only draws them, from one standoff made in memory: no
+        # part in the design until OK
+        des = Design()
+        assert tool.quick_preview(des, d) is True
+        assert not des.components and not des.copies and len(des.drawn) == 1
+        drawn = des.drawn[0].items
+        assert len(drawn) == 4 and len(set(id(g.body) for g in drawn)) == 1
+        assert drawn[3].transform.translation.x == 3.0 and drawn[0].color is not None
+        tool.clear_graphics()
+        assert des.drawn[0].deleted and tool.graphics is None
+        assert tool.quick_preview(des, d) and des.drawn[1].items[0].body is drawn[0].body  # kept
         des = build(tool, d)
         comp = des.components[0]
         assert comp.name == 'Standoff 1516-4008-0160 (REX 16 mm)'
+        assert comp.bodies[0] is not drawn[0].body      # a copy goes into the design
         # made in memory and put in one base feature: no sketch, no cut that
         # could touch the plate
         assert ops(comp) == [('base', 'new')] and not comp.sketch_list
@@ -1214,10 +1250,13 @@ def test_standoffs():
         assert [s_[0] for s_ in steps].count('subtract') == 1         # tapped through
         # if that fails: the timeline way, its cut limited to the standoff
         TempBRep.fail = True
+        tool.bodies = {}
         try:
+            assert tool.quick_preview(Design(), d) is False     # the preview builds it then
             comp2 = build(tool, d).components[0]
         finally:
             TempBRep.fail = False
+            tool.bodies = {}
         assert ops(comp2) == [('extrude', 'new'), ('revolve', 'cut')]
         assert comp2.log[1][2] == 3        # the hole and the two end chamfers
         t = comp.transform.translation

@@ -94,14 +94,33 @@ class StandoffTool(addin.Tool):
             'M4 x 0.7, %s (threads not modelled).' % holes,
             'Buy %d pack%s of 4.' % ((n + 3) // 4, '' if (n + 3) // 4 == 1 else 's')])
 
+    def body_for(self, key, L):
+        """The standoff made in memory (kept for the next preview), or None
+        when that does not work here."""
+        cache = self.__dict__.setdefault('bodies', {})
+        if (key, L) not in cache:
+            try:
+                cache[(key, L)] = BU.solid_body(SO.solid_plan(key, L))
+            except Exception:
+                self._log()
+                cache[(key, L)] = None
+        return cache[(key, L)]
+
+    def quick_preview(self, design, d):
+        """One standoff made in memory, drawn on every hole: nothing is
+        added to the design until OK, so picking more holes stays quick."""
+        body = self.body_for(d['kind'], d['length'])
+        if body is None:
+            return False
+        self.graphics = BU.show_copies(design, body, d['spots'])
+        return True
+
     def make(self, design, d):
         key, L = d['kind'], d['length']
         name = 'Standoff %s (%s %g mm)' % (SO.sku(key, L), 'REX' if key == 'rex8' else 'round', L)
-        try:
-            body = BU.solid_body(SO.solid_plan(key, L))     # fast: made in memory
-        except Exception:
-            self._log()
-            body = None
+        body = self.body_for(key, L)
+        if body is not None:
+            body = BU.copy_body(body)
         _occ, comp = BU.new_component(design, name, frame=d['spots'][0])
         if body is not None:
             BU.add_body(design, comp, body, 'Standoff')

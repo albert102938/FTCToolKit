@@ -320,6 +320,28 @@ def _solid(tbm, step):
     return tbm.createBox(box)
 
 
+def copy_body(body):
+    """A copy of a body made in memory (the original stays for reuse)."""
+    return adsk.fusion.TemporaryBRepManager.get().copy(body)
+
+
+def show_copies(design, body, frames, rgb=(118, 178, 225)):
+    """Draw ``body`` (made in memory) in each frame, on screen only: nothing
+    is added to the design. Returns the drawing, to delete later."""
+    group = design.rootComponent.customGraphicsGroups.add()
+    try:
+        color = adsk.fusion.CustomGraphicsSolidColorEffect.create(
+            adsk.core.Color.create(rgb[0], rgb[1], rgb[2], 255))
+    except Exception:
+        color = None
+    for fr in frames:
+        g = group.addBRepBody(body)
+        g.transform = frame_matrix(fr)
+        if color is not None:
+            g.color = color
+    return group
+
+
 def add_body(design, comp, body, name):
     """Put a body made in memory into ``comp`` (in a base feature, for a
     design with a timeline)."""

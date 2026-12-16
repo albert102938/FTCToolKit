@@ -36,6 +36,10 @@ The standoff is made in one go, as a ready-made body, with no sketch and no
 cut in the timeline. So it's quick, and it never changes the plate or
 anything else it touches.
 
+While the window is open, the standoffs are only drawn on screen, all from
+that one body. Nothing goes into the design yet, so picking more holes stays
+quick. When you press **Create**, they are added to the design, once.
+
 ## What they look like
 
 | | Round 6 mm (1501 Series) | 8 mm REX (1516 Series) |
