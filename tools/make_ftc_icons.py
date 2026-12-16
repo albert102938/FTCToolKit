@@ -245,9 +245,9 @@ def _square_turn(groups):
     return best[1]
 
 
-def iso_icon(scene, pad=0.5):
+def iso_icon(scene, pad=0.5, turn=None):
     groups = scene(True)
-    groups = _turned(groups, _square_turn(groups))
+    groups = _turned(groups, _square_turn(groups) if turn is None else turn)
 
     def make(px):
         ss = 16 if px <= 32 else 8
@@ -258,7 +258,8 @@ def iso_icon(scene, pad=0.5):
 
 ICONS = {'FTCGears': iso_icon(TC.gear_scene), 'FTCPulleys': iso_icon(TC.pulley_scene),
          'FTCBelts': iso_icon(TC.belt_scene), 'FTCSprockets': iso_icon(TC.sprocket_scene),
-         'FTCChains': iso_icon(TC.chain_scene)}
+         'FTCChains': iso_icon(TC.chain_scene),
+         'AutoPocket': iso_icon(TC.autopocket_scene, turn=0.0)}
 
 
 def main(names=None):

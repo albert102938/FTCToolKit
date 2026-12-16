@@ -649,8 +649,9 @@ def test_chains():
         o = ops(chain)
         counts = [len(e[3]) for e in chain.log]
         if SP.BY_KEY[d['chain']].plastic:
-            assert o == [('extrude', 'new')] + [('extrude', 'join')] * 7, o
-            assert counts == [links] * 8, counts
+            assert o == ([('extrude', 'new')] + [('extrude', 'join')] * 6 +
+                         [('extrude', 'cut')] * 2 + [('extrude', 'join')]), o
+            assert counts == [links] * 10, counts
         else:
             assert o == [('extrude', 'new')] + [('extrude', 'join')] * 5, o
             assert counts == [links, links // 2, links // 2, links // 2, links // 2, links], counts
@@ -662,7 +663,7 @@ def test_chains():
     d, _ = dialog(tool, {'links': 61, 'chain': '05bp'})
     assert tool.validate(d) == '', tool.validate(d)
     des = build(tool, d)
-    assert [len(e[3]) for e in des.components[-1].log] == [61] * 8
+    assert [len(e[3]) for e in des.components[-1].log] == [61] * 10
     d, _ = dialog(tool, {'mode': 'center', 'center': 101.0, 'chain': '05bp'})
     exact = SP.chain_links(SP.BY_KEY['05bp'], d['n1'], d['n2'], 101.0)
     assert tool.links_for(d) == math.ceil(exact - 1e-9)

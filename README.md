@@ -246,7 +246,9 @@ python tools/render_preview.py rail docs
 * `tests/test_bridge_mock.py` runs the Fusion bridge against a fake `adsk` API
   and checks that every drawn pocket is a closed chain of shared sketch points.
 * `tools/render_preview.py` renders all styles on a sample plate to a PNG.
-* `tools/make_icons.py` regenerates the toolbar icons, using the engine itself.
+* `tools/make_ftc_icons.py AutoPocket` regenerates the toolbar icon (a plate
+  pocketed by the engine itself), `tools/make_toolclips.py AutoPocket` the
+  tooltip picture.
 
 ## Limits
 

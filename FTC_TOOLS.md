@@ -195,7 +195,9 @@ Its **narrow end** holds a Ø5 mm roller between two 1.45 mm plates (3.1 mm
 apart), with a Ø3 mm pin standing out of each plate. The plates then step
 outwards in a Z-shaped **joggle** into the **wide end**, which wraps round
 the next link's narrow end (0.1 mm clear of it) and takes its pins in its
-Ø3 mm holes. The small fillets of the moulding are left off.
+Ø3 mm holes. The pins are modelled Ø2.8 mm, so they sit loose in the holes
+and every link is its own body, free to turn on its neighbours. The small
+fillets of the moulding are left off.
 
 ## Limits
 

@@ -270,16 +270,19 @@ def link_plate(chain, c1, c2, height=None, waist=0.39):
 # the next link's narrow end and takes its pins. Overall width 9 mm.
 PLASTIC_WIDTH = 9.0
 PLASTIC_GAP = 0.1      # between a narrow end and the wide end round it
+PLASTIC_PIN_CLEAR = 0.1   # pin to hole, each side: every link its own body
 
 
 def plastic_layers(chain):
     """Heights (mm, from the chain's centre plane, upper side; the lower side
     mirrors it) of the parts of a plastic link: roller, narrow plate, joggle,
-    wide plate and pin, each as (z0, z1)."""
+    wide plate and pin, each as (z0, z1). The joggle spans both plates'
+    heights and the wide plate reaches back over it, so the pieces of one
+    link overlap and join into one solid."""
     zi = chain.inner / 2.0                  # roller ends / narrow plate inside
     zn = zi + chain.plate_t                 # narrow plate outside
     zo = PLASTIC_WIDTH / 2.0                # wide plate outside
-    return {'roller': (-zi, zi), 'narrow': (zi, zn), 'joggle': (zn, zo),
+    return {'roller': (-zi, zi), 'narrow': (zi, zn), 'joggle': (zi, zo),
             'wide': (zn + PLASTIC_GAP, zo), 'pin': (-zo, zo)}
 
 
@@ -287,7 +290,8 @@ def plastic_link(chain, c1, c2):
     """Plan outlines of one plastic link from roller c1 (its narrow end) to
     roller c2 (its wide end): (narrow, joggle, wide). The narrow plate runs
     from round c1 to the joggle, the joggle is the step across the plate,
-    the wide plate runs from the joggle to round c2. The joggle sits just
+    the wide plate runs from the joggle's outer step to round c2, where
+    plastic_hole goes through it. The joggle sits just
     clear of the round ends of the links on either side, so neighbouring
     links never overlap however far the chain bends."""
     h = chain.plate_h / 2.0
@@ -305,7 +309,13 @@ def plastic_link(chain, c1, c2):
               S.Line(at(xi, h), at(0, h)),
               S.arc_from_to(c1, h, at(0, h), at(0, -h), ccw=True)]
     joggle = box(xo, xi)
-    wide = [S.Line(at(xi, -h), at(d, -h)),
+    wide = [S.Line(at(xo, -h), at(d, -h)),
             S.arc_from_to(c2, h, at(d, -h), at(d, h), ccw=True),
-            S.Line(at(d, h), at(xi, h)), S.Line(at(xi, h), at(xi, -h))]
+            S.Line(at(d, h), at(xo, h)), S.Line(at(xo, h), at(xo, -h))]
     return narrow, joggle, wide
+
+
+def plastic_pin(chain):
+    """Diameter of a plastic link's pins: a little under its holes
+    (chain.pin), so the next link turns freely on them."""
+    return chain.pin - 2 * PLASTIC_PIN_CLEAR

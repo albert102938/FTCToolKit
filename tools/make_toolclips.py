@@ -210,6 +210,21 @@ def autopocket_clip():
     return two_up(before, after)
 
 
+def autopocket_scene(icon=True):
+    """A slim plate after Auto Pocket: four truss pockets round a centre
+    hole, cut by the real pocketing engine."""
+    from pocketing import engine
+    import sample_plates as SPL
+    a = 4.0
+    outer = SPL.rounded_rect(0, 0, a, a, 0.5)
+    holes = [SPL.circle((a / 2, a / 2), 0.5)]
+    s = engine.Settings(style='truss', size=2.5, rib=0.36, border=0.4, boss=0.36,
+                        corner_radius=0.12, min_pocket=0.3)
+    res = engine.generate(outer, holes, s)
+    hs = [engine.loop_points(h) for h in holes] + [list(p) for p in res.polys]
+    return [[Solid(engine.loop_points(outer), hs, 0, 0.38, BLUE_TOP, BLUE_WALL)]]
+
+
 def rot_solid(s, ang):
     r = lambda p: S.rot(p, ang)
     out = Solid([r(p) for p in s.outer], [], s.z0, s.z1, s.top, s.wall)
@@ -272,8 +287,9 @@ def belt_scene(icon=False):
     b1 = circle((0, 0), 2.5) if icon else shaft('rex8')
     b2 = circle((C, 0), 3.5) if icon else shaft('rex8', (C, 0))
     pul = [Solid(p1, [b1], -1.0, t + 0.8), Solid(p2, [b2], -1.0, t + 0.8)]
-    sol = [rot_solid(x, ang) for x in [belt] + pul]
-    return [sol[:1], sol[1:]]           # belt first, pulleys stand a little proud
+    # one group: walls far to near, so the belt hides the pulleys behind it
+    # and the pulleys hide the far side of the belt; tops last
+    return [[rot_solid(x, ang) for x in [belt] + pul]]
 
 
 def sprocket_solid(ch, n, x, phase, t, top, wall, holes):
@@ -305,15 +321,15 @@ def chain_scene(icon=False):
     z_roll = zc - ch.inner / 2.0
     pt = ch.plate_t * (1.6 if icon else 1.0)
     top_z = z_roll + ch.inner
-    inner = [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], top_z, top_z + pt,
-                   BLUE_TOP, BLUE_WALL) for i in range(0, L, 2)]
-    outer = [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], top_z + pt,
-                   top_z + 2 * pt, BLUE_TOP, BLUE_WALL) for i in range(1, L, 2)]
-    groups = [[s1, s2]]
-    if not icon:
-        groups.append([Solid(circle(c, ch.roller / 2.0, 0.02), [], z_roll, top_z,
-                             GREY_TOP, GREY_WALL) for c in R])
-    groups += [inner, outer]
+    def plates(first, z0):
+        return [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], z0, z0 + pt,
+                      BLUE_TOP, BLUE_WALL) for i in range(first, L, 2)]
+    # bottom outer and inner plates, then the sprockets and rollers between
+    # the plates, then the top inner and outer plates
+    groups = [plates(1, z_roll - 2 * pt), plates(0, z_roll - pt),
+              [s1, s2] + [Solid(circle(c, ch.roller / 2.0, 0.02), [], z_roll, top_z,
+                                GREY_TOP, GREY_WALL) for c in R],
+              plates(0, top_z), plates(1, top_z + pt)]
     if not icon:
         groups.append([Solid(circle(c, ch.pin / 2.0, 0.02), [], top_z + 2 * pt, top_z + 2 * pt + 0.3,
                              GREY_TOP, GREY_WALL) for c in R])

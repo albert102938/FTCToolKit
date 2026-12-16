@@ -208,8 +208,10 @@ def build_chain(design, ch, rollers, zc, links):
 def build_plastic(comp, ch, rollers, zc, circles):
     """goBILDA plastic chain: every link the same moulded piece, a narrow
     end round the roller, a Z-shaped joggle and a wide end round the next
-    link (SP.plastic_link). One sketch per layer holds that layer of every
-    link, so the whole chain is eight extrusions."""
+    link (SP.plastic_link), with a Ø3 mm hole where the next link's pins go.
+    The pins are a little thinner than the holes, so every link is its own
+    body. One sketch per layer holds that layer of every link, so the whole
+    chain is ten extrusions."""
     n = len(rollers)
     links = [SP.plastic_link(ch, rollers[i], rollers[(i + 1) % n]) for i in range(n)]
     lay = SP.plastic_layers(ch)
@@ -222,8 +224,11 @@ def build_plastic(comp, ch, rollers, zc, circles):
             for link in links:
                 sk.draw(link[k])
             BU.extrude_all(comp, sk, z1 - z0, BU.JOIN)
+    z0, z1 = lay['wide']
+    for side, zs in (('top', zc + z0), ('bottom', zc - z1)):
+        BU.extrude_all(comp, circles(ch.pin / 2.0, zs, 'Link holes (%s)' % side), z1 - z0, BU.CUT)
     z0, z1 = lay['pin']
-    BU.extrude_all(comp, circles(ch.pin / 2.0, zc + z0, 'Pins'), z1 - z0, BU.JOIN)
+    BU.extrude_all(comp, circles(SP.plastic_pin(ch) / 2.0, zc + z0, 'Pins'), z1 - z0, BU.JOIN)
 
 
 tool = ChainTool(HERE)
