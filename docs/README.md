@@ -12,3 +12,6 @@
 
 The pictures in [`img`](img) are drawn from the tools' own geometry by
 [`dev/tools/make_docs_images.py`](../dev/tools/make_docs_images.py).
+
+Download the tools from the [downloads](../downloads) folder, or go back to
+the [main page](../README.md).
