@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import time
 import traceback
 
 import adsk.core
@@ -197,9 +198,11 @@ def build_inputs(inputs, d):
         op.listItems.add(label, key == d['operation'], '')
     op.tooltip = 'Sketch only is the fastest: the cut is the slow part in Fusion.'
     op.tooltipDescription = (
-        'To cut the pockets yourself: Extrude (E), drag a selection window just '
-        'inside the plate edge so every pocket profile is selected, set the '
-        'operation to Cut and the extent to All (or a depth), then OK.')
+        'The pockets are drawn in several small sketches, which Fusion handles '
+        'much faster than one big one. To cut them yourself: Extrude (E), drag a '
+        'selection window just inside the plate edge so every pocket profile is '
+        'selected, set the operation to Cut and the extent to All (or a depth), '
+        'then OK.')
     g4.children.addValueInput('depth', 'Pocket depth',
                               _units_mgr().defaultLengthUnits if _units_mgr() else 'mm',
                               adsk.core.ValueInput.createByString(_length_expr(d['depth'])))
@@ -313,23 +316,24 @@ def execute(inputs, final):
         _ui.messageBox('No pockets fit on this plate with the current settings.\n'
                        'Try a smaller pocket size, rib width, border or hole margin.', CMD_NAME)
         return res
-    pb = None
+    log = RunLog(res, d)
+    progress = Progress()
     try:
-        pb = _ui.progressBar
-        pb.showBusy('Auto Pocket: drawing %d pockets...' % len(res.pockets))
-        adsk.doEvents()
+        sketches, features, failed = bridge.run(job, d['operation'], d['depth'], name,
+                                                progress=progress, log=log.line)
+        log.line('Grouping in the timeline')
+        bridge.group_timeline(design, sketches, features, name)
+    except bridge.Cancelled:
+        progress.hide()
+        log.line('Stopped by the user: everything made was removed')
+        _ui.messageBox('Stopped. Nothing was added to the design.', CMD_NAME)
+        return res
     except Exception:
-        pb = None
-    try:
-        sketch, features, failed = bridge.run(job, d['operation'], d['depth'], name)
-        bridge.group_timeline(design, sketch, features, name)
+        log.line('Failed:\n' + traceback.format_exc())
+        raise
     finally:
-        if pb is not None:
-            try:
-                pb.hide()
-            except Exception:
-                pass
-    _log_run(res, d)
+        progress.hide()
+    log.done()
     try:
         engine.dump_case(CASE_FILE, job.outer, job.holes, job.keepouts, job.settings, res)
     except Exception:
@@ -346,18 +350,73 @@ def execute(inputs, final):
     return res
 
 
-def _log_run(res, d):
-    """Timings of the last run, to tell where the time goes."""
-    try:
+class Progress(object):
+    """Fusion's progress dialog, with a Stop button."""
+
+    def __init__(self):
+        self.pd = None
+        self.shown = False
+        try:
+            pd = _ui.createProgressDialog()
+            pd.isCancelButtonShown = True
+            pd.cancelButtonText = 'Stop'
+            pd.isBackgroundTranslucent = False
+            self.pd = pd
+        except Exception:
+            self.pd = None
+
+    def __call__(self, text, value, maximum):
+        """Show a step; False once the user pressed Stop."""
+        if self.pd is None:
+            return True
+        try:
+            if not self.shown:
+                self.pd.show(CMD_NAME, text, 0, max(1, maximum), 0)
+                self.shown = True
+            else:
+                self.pd.maximumValue = max(1, maximum)
+                self.pd.message = text
+            self.pd.progressValue = min(value, max(1, maximum))
+            adsk.doEvents()
+            return not self.pd.wasCancelled
+        except Exception:
+            return True
+
+    def hide(self):
+        if self.pd is not None and self.shown:
+            try:
+                self.pd.hide()
+            except Exception:
+                pass
+            self.shown = False
+
+
+class RunLog(object):
+    """last_run.log, written line by line as each step starts: if Fusion
+    hangs on a step, the file shows which one."""
+
+    def __init__(self, res, d):
+        self.t0 = time.time()
+        self.write('w', 'Auto Pocket run\npockets: %d\noperation: %s\nengine: %.2f s\n\n' % (
+            len(res.pockets), d['operation'], res.seconds))
+
+    def write(self, mode, text):
+        try:
+            with open(LOG_FILE, mode) as f:
+                f.write(text)
+        except Exception:
+            pass
+
+    def line(self, text):
+        self.write('a', '%7.2f s  %s\n' % (time.time() - self.t0, text))
+
+    def done(self):
         st = getattr(bridge.run, 'last_stats', {})
-        with open(LOG_FILE, 'w') as f:
-            f.write('pockets: %d\nclosed profiles in sketch: %s\nengine: %.2f s\n'
-                    'drawing (%s): %.2f s\ncut: %.2f s\noperation: %s\n' % (
-                        len(res.pockets), st.get('profiles'), res.seconds,
-                        st.get('method', '?'), st.get('draw_s', 0.0), st.get('cut_s', 0.0),
-                        d['operation']))
-    except Exception:
-        pass
+        self.line('Done')
+        self.write('a', '\nsketches: %s (SVG import: %s, curve by curve: %s)\n'
+                        'closed profiles: %s\ndrawing: %.2f s\ncut: %.2f s\n' % (
+                            st.get('sketches'), st.get('svg_groups'), st.get('api_groups'),
+                            st.get('profiles'), st.get('draw_s', 0.0), st.get('cut_s', 0.0)))
 
 
 # ---------------------------------------------------------------------------

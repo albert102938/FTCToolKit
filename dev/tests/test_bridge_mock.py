@@ -291,6 +291,11 @@ class Sketches(object):
         self.made.append(sk)
         return sk
 
+    addWithoutEdges = add
+
+    def live(self):
+        return [sk for sk in self.made if not getattr(sk, 'deleted', False)]
+
 
 def _parse_path(d):
     import re
@@ -453,83 +458,197 @@ def test_roundtrip():
                     rules.append(rule)
                 return orig(rule, *a)
             bridge._arc_swapped = spy
+            face.body.parentComponent.sketches.made = []
             try:
-                sketch, feats, failed = bridge.run(job, 'through', 0.0, 'test')
+                sketches, feats, failed = bridge.run(job, 'through', 0.0, 'test')
             finally:
                 bridge._arc_swapped = orig
             assert failed == 0, (name, style, failed)
-            # the CCW arc rule is learnt, so most arcs skip the slow reads
+            # the CCW arc rule is learnt once for all sketches, so most arcs
+            # skip the slow reads
+            assert len(rules) == 1, rules
             assert all(r.get('trusted') and not r.get('broken') for r in rules), rules
-            drawn = sketch.curves
-            # 1) connectivity, loop by loop
-            k = 0
-            for loop in job.res.pockets:
-                loop = bridge._sanitize(loop)
-                if len(loop) == 1 and loop[0].kind == 'circle':
-                    k += 1
-                    continue
-                ents = drawn[k:k + len(loop)]
-                k += len(loop)
-                ends = []
-                for ent, pr in zip(ents, loop):
-                    s_sp, e_sp = ent.startSketchPoint, ent.endSketchPoint
-                    if isinstance(ent, Arc):
-                        q = sketch_m.inverse_apply(plate_m.apply((pr.a[0], pr.a[1], 0.0)))
-                        if s_sp.geometry.distanceTo(q) > e_sp.geometry.distanceTo(q):
-                            s_sp, e_sp = e_sp, s_sp
-                    ends.append((s_sp, e_sp))
-                for i in range(len(ends)):
-                    assert ends[i][0] is ends[i - 1][1], 'pocket loop not connected'
-            assert k == len(drawn)
-            # 2) placement: every drawn point, taken back to 3D, lies on the
-            #    face plane, inside the plate outline
-            outer_pts = engine.loop_points(outer)
-            from AutoPocket.pocketing import geom as G
-            for ent in drawn[:50]:
-                sp = getattr(ent, 'startSketchPoint', None) or ent.centerSketchPoint
-                g = sp.geometry
-                assert abs(g.z) < 1e-9
-                w = sketch_m.apply((g.x, g.y, 0.0))
-                loc = plate_m.inverse_apply(w)
-                assert abs(loc.z) < 1e-9
-                assert G.point_in_poly((loc.x, loc.y), outer_pts)
+            groups = bridge.pocket_groups(job.res.pockets)
+            assert len(sketches) == len(groups)
+            assert sketches == face.body.parentComponent.sketches.live()
+            for sketch, idx in zip(sketches, groups):
+                _check_drawn(sketch, [job.res.pockets[i] for i in idx], plate_m, sketch_m, outer)
 
 
-def test_svg_import():
-    """The one-call SVG path: calibration copes with units, mirroring and
-    placement, and every pocket lands where the engine put it."""
+def _check_drawn(sketch, pockets, plate_m, sketch_m, outer):
+    drawn = sketch.curves
+    # 1) connectivity, loop by loop
+    k = 0
+    for loop in pockets:
+        loop = bridge._sanitize(loop)
+        if len(loop) == 1 and loop[0].kind == 'circle':
+            k += 1
+            continue
+        ents = drawn[k:k + len(loop)]
+        k += len(loop)
+        ends = []
+        for ent, pr in zip(ents, loop):
+            s_sp, e_sp = ent.startSketchPoint, ent.endSketchPoint
+            if isinstance(ent, Arc):
+                q = sketch_m.inverse_apply(plate_m.apply((pr.a[0], pr.a[1], 0.0)))
+                if s_sp.geometry.distanceTo(q) > e_sp.geometry.distanceTo(q):
+                    s_sp, e_sp = e_sp, s_sp
+            ends.append((s_sp, e_sp))
+        for i in range(len(ends)):
+            assert ends[i][0] is ends[i - 1][1], 'pocket loop not connected'
+    assert k == len(drawn)
+    # 2) placement: every drawn point, taken back to 3D, lies on the
+    #    face plane, inside the plate outline
+    outer_pts = engine.loop_points(outer)
     from AutoPocket.pocketing import geom as G
+    for ent in drawn[:50]:
+        sp = getattr(ent, 'startSketchPoint', None) or ent.centerSketchPoint
+        g = sp.geometry
+        assert abs(g.z) < 1e-9
+        w = sketch_m.apply((g.x, g.y, 0.0))
+        loc = plate_m.inverse_apply(w)
+        assert abs(loc.z) < 1e-9
+        assert G.point_in_poly((loc.x, loc.y), outer_pts)
+
+
+def _svg_face(mode):
     plate_m = _frame((1.0, 2.0, -3.0), 0.2, 0.4)
     o, x, y, z = plate_m.cs
     sketch_m = Matrix(plate_m.apply((2.0, 1.0, 0.0)), x, y, z)
     outer, holes = PLATES['ftc_round']()
+    SvgSketch.mode = mode
+    face = Face(plate_m, outer, holes, sketch_m)
+    face.body.parentComponent.sketches.sketch_cls = SvgSketch
+    return face, plate_m, sketch_m, outer
+
+
+def test_svg_import():
+    """The SVG path: calibration copes with units, mirroring and placement,
+    each small sketch is one import, and every pocket lands where the engine
+    put it, as a closed profile."""
+    from AutoPocket.pocketing import geom as G
     for mode in ('bbox', 'origin'):
-        SvgSketch.mode = mode
-        face = Face(plate_m, outer, holes, sketch_m)
-        face.body.parentComponent.sketches.sketch_cls = SvgSketch
+        face, plate_m, sketch_m, outer = _svg_face(mode)
         for style in ('truss', 'voronoi'):
             s = engine.Settings(style=style, size=2.5, rib=0.35, border=0.4, boss=0.3,
                                 corner_radius=0.16, min_pocket=0.5)
             job = bridge.Job(face, [], s)
-            sketch, feats, failed = bridge.run(job, 'sketch', 0.0, 'test')
-            assert bridge.run.last_stats['method'] == 'svg', (mode, style)
+            SvgSketch.imports = 0
+            steps = []
+            sketches, feats, failed = bridge.run(
+                job, 'sketch', 0.0, 'test', progress=lambda t, v, m: steps.append((t, v, m)))
+            st = bridge.run.last_stats
+            assert st['method'] == 'svg', (mode, style, st)
             assert failed == 0
-            n = sum(len(bridge._sanitize(lp)) for lp in job.res.pockets)
-            assert len(sketch.curves) == n, (len(sketch.curves), n)
-            # every pocket is a closed profile
-            assert sketch.profiles.count == len(job.res.pockets), (
-                sketch.profiles.count, len(job.res.pockets))
+            groups = bridge.pocket_groups(job.res.pockets)
+            assert len(sketches) == len(groups) == st['svg_groups'] > 1, (len(sketches), st)
+            # calibration (a few tiny imports) + one import per sketch
+            assert SvgSketch.imports <= 5 + len(sketches), SvgSketch.imports
+            # the user sees every sketch being drawn
+            assert len(steps) >= len(sketches) + 1 and steps[-1][2] == len(sketches)
+            total = 0
+            for sketch, idx in zip(sketches, groups):
+                pk = [job.res.pockets[i] for i in idx]
+                n = sum(len(bridge._sanitize(lp)) for lp in pk)
+                assert len(sketch.curves) == n, (len(sketch.curves), n)
+                assert n <= bridge.CURVES_PER_SKETCH or len(pk) == 1
+                assert sketch.profiles.count == len(pk)
+                total += len(pk)
+            assert total == len(job.res.pockets) == st['profiles']
             outer_pts = engine.loop_points(outer)
-            for ent in sketch.curves:
-                for sp in (ent.startSketchPoint, ent.endSketchPoint):
-                    w = sketch_m.apply((sp.geometry.x, sp.geometry.y, 0.0))
-                    loc = plate_m.inverse_apply(w)
-                    assert abs(loc.z) < 1e-9
-                    assert G.point_in_poly((loc.x, loc.y), outer_pts)
-                    assert G.poly_boundary_dist((loc.x, loc.y), outer_pts) > s.border - 1e-3
+            for sketch in sketches:
+                for ent in sketch.curves:
+                    for sp in (ent.startSketchPoint, ent.endSketchPoint):
+                        w = sketch_m.apply((sp.geometry.x, sp.geometry.y, 0.0))
+                        loc = plate_m.inverse_apply(w)
+                        assert abs(loc.z) < 1e-9
+                        assert G.point_in_poly((loc.x, loc.y), outer_pts)
+                        assert G.poly_boundary_dist((loc.x, loc.y), outer_pts) > s.border - 1e-3
+
+
+def test_pocket_groups():
+    """Groups are small, hold every pocket once, and are made of neighbours."""
+    outer, holes = PLATES['ftc_round']()
+    s = engine.Settings(style='voronoi', size=1.6, rib=0.3, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.4)
+    pockets = engine.generate(outer, holes, s).pockets
+    for limit in (40, 150, 10 ** 6):
+        groups = bridge.pocket_groups(pockets, limit)
+        assert sorted(i for g in groups for i in g) == list(range(len(pockets)))
+        for g in groups:
+            assert sum(len(pockets[i]) for i in g) <= limit or len(g) == 1
+        if limit == 10 ** 6:
+            assert len(groups) == 1
+    # neighbours: a group spans much less than the plate
+    groups = bridge.pocket_groups(pockets, 40)
+    assert len(groups) >= 4
+
+    def span(idx):
+        xs = [p[0] for i in idx for pr in pockets[i] for p in (pr.a, pr.b)]
+        ys = [p[1] for i in idx for pr in pockets[i] for p in (pr.a, pr.b)]
+        return (max(xs) - min(xs)) * (max(ys) - min(ys))
+    assert sum(span(g) for g in groups) < 1.5 * span(range(len(pockets)))
+    assert bridge.pocket_groups([], 40) == []
+
+
+class BrokenSvgSketch(SvgSketch):
+    """Leaves one pocket open in the n-th import that carries pockets."""
+    broken = 2
+    count = 0
+
+    def importSVG(self, path, xpos, ypos, scale):
+        ok = SvgSketch.importSVG(self, path, xpos, ypos, scale)
+        if len(self.curves) > 2:
+            type(self).count += 1
+            if type(self).count == type(self).broken:
+                self.curves.pop()
+        return ok
+
+
+def test_one_bad_sketch_is_redrawn_alone():
+    face, plate_m, sketch_m, outer = _svg_face('bbox')
+    comp = face.body.parentComponent
+    comp.sketches.sketch_cls = BrokenSvgSketch
+    BrokenSvgSketch.count = 0
+    s = engine.Settings(style='truss', size=2.5, rib=0.35, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    job = bridge.Job(face, [], s)
+    sketches, feats, failed = bridge.run(job, 'sketch', 0.0, 'test')
+    st = bridge.run.last_stats
+    assert failed == 0
+    assert st['api_groups'] == 1 and st['svg_groups'] == len(sketches) - 1, st
+    assert st['method'] == 'svg+api'
+    assert sketches == comp.sketches.live()
+    groups = bridge.pocket_groups(job.res.pockets)
+    for sketch, idx in zip(sketches, groups):
+        assert sketch.profiles.count == len(idx)
+
+
+def test_stop_removes_everything():
+    face, plate_m, sketch_m, outer = _svg_face('origin')
+    comp = face.body.parentComponent
+    s = engine.Settings(style='truss', size=2.5, rib=0.35, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    job = bridge.Job(face, [], s)
+    lines = []
+
+    def progress(text, value, maximum):
+        return value < 2  # Stop pressed while the third sketch is drawn
+    try:
+        bridge.run(job, 'sketch', 0.0, 'test', progress=progress, log=lines.append)
+    except bridge.Cancelled:
+        pass
+    else:
+        raise AssertionError('not stopped')
+    assert len(comp.sketches.made) >= 2
+    assert comp.sketches.live() == []
+    assert lines and lines[0].startswith('Preparing')
 
 
 if __name__ == '__main__':
     test_roundtrip()
     test_svg_import()
+    test_pocket_groups()
+    test_one_bad_sketch_is_redrawn_alone()
+    test_stop_removes_everything()
     print('bridge mock ok')

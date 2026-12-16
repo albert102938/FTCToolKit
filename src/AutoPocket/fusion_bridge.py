@@ -5,7 +5,11 @@ Speed matters in big designs, so:
 * the plate outline is read straight from the B-Rep face (no sketch, no
   projection, nothing that triggers a recompute of the design);
 * the live preview is drawn with custom graphics (just lines on screen);
-* only when you press OK is a sketch created and the pockets cut, once.
+* only when you press OK are the pockets drawn and cut, once;
+* they are drawn in several small sketches, not one big one: the time
+  Fusion takes to find a sketch's profiles grows much faster than its
+  number of curves;
+* each sketch is drawn with one SVG import, not one API call per curve.
 """
 
 import math
@@ -413,10 +417,12 @@ def _draw_loop(sketch, loop, mp, arcs_as_lines, arc_rule):
         return False
 
 
-def draw_pockets(sketch, pockets, mp):
-    """Draw every pocket; a pocket Fusion refuses is skipped, not fatal."""
+def draw_pockets(sketch, pockets, mp, arc_rule=None):
+    """Draw every pocket; a pocket Fusion refuses is skipped, not fatal.
+    ``arc_rule`` carries what was learnt about arcs from sketch to sketch."""
     failed = 0
-    arc_rule = {}
+    if arc_rule is None:
+        arc_rule = {}
     sketch.isComputeDeferred = True
     try:
         for loop in pockets:
@@ -447,27 +453,41 @@ def _extrude(comp, profiles, body, through, depth, direction):
     return extrudes.add(ext_in)
 
 
-def cut_pockets(comp, sketch, body, job, through, depth):
-    """One cut feature for all pockets ([] if Fusion refuses it)."""
-    profiles = [p for p in sketch.profiles if p.profileLoops.count == 1]
+def cut_pockets(comp, sketches, body, job, through, depth, say=None):
+    """One cut feature for the pockets of all sketches ([] if Fusion refuses
+    it). Only if Fusion refuses one cut for all is each sketch cut on its
+    own, so that most pockets still get cut."""
+    per = []
+    for sk in sketches:
+        per.append([p for p in sk.profiles if p.profileLoops.count == 1])
+    profiles = [p for ps in per for p in ps]
     if not profiles:
         return []
     # cut into the material, i.e. against the face's outward normal
     direction = adsk.fusion.ExtentDirections.NegativeExtentDirection
     try:
-        sk = Frame.from_matrix(sketch.transform)
+        sk = Frame.from_matrix(sketches[0].transform)
         n = job.frame.z
         if sum(sk.z[i] * n[i] for i in range(3)) < 0:
             direction = adsk.fusion.ExtentDirections.PositiveExtentDirection
     except Exception:
         pass
-
-    # a single attempt: splitting a refused cut into batches made Fusion
-    # recompute the cut many times, which could take minutes on big plates
     try:
         return [_extrude(comp, profiles, body, through, depth, direction)]
     except Exception:
-        return []
+        pass
+    out = []
+    if len(per) > 1:
+        for k, ps in enumerate(per):
+            if say:
+                say('Fusion refused one cut for all: cutting sketch %d of %d on its own'
+                    % (k + 1, len(per)), k, len(per))
+            if ps:
+                try:
+                    out.append(_extrude(comp, ps, body, through, depth, direction))
+                except Exception:
+                    pass
+    return out
 
 # ---------------------------------------------------------------------------
 # fast drawing: one SVG import instead of thousands of API calls
@@ -660,33 +680,30 @@ def _read_calibration(curves, box):
     return ax, corner[0] - ax * u1, ay, corner[1] - ay * v1
 
 
-def _draw_svg(sketch, loops):
-    """Draw all loops with one SVG import. Returns True when it worked.
+def _calibrate(sketch, loops):
+    """How this Fusion places SVG data in a sketch.
 
-    How Fusion scales, mirrors and places SVG data is measured first by
-    importing two calibration lines (and corrected through the import
-    arguments), then the result is checked against the expected points."""
-    if not loops or not hasattr(sketch, 'importSVG'):
-        return False
-    if _all_curves(sketch):
-        return False
+    Two calibration lines spanning the box of all pockets are imported and
+    measured (units, mirroring, placement), and the import arguments are
+    corrected until they land exactly where they should. Returns
+    ``(sx, sy, xpos, ypos, scale, box)``, or None when SVG import can't be
+    used here. The sketch is left empty."""
     sx, sy = 1.0, -1.0
     xpos, ypos, scale = 0.0, 0.0, 1.0
-    ok = False
     for _ in range(8):
         box = _svg_box(loops, sx, sy)
         if not _import_svg(sketch, _svg_doc([_calib_path(box)], box), xpos, ypos, scale):
-            return False
+            return None
         curves = _all_curves(sketch)
         m = _read_calibration(curves, box)
         for c in curves:
             c.deleteMe()
         if m is None:
-            return False
+            return None
         ax, bx, ay, by = m
         f, g = abs(ax) * SVG_K, abs(ay) * SVG_K
         if f < 1e-9 or abs(f - g) > 1e-3 * f:
-            return False
+            return None
         if abs(f - 1.0) > 1e-5:
             scale /= f
             continue
@@ -700,17 +717,24 @@ def _draw_svg(sketch, loops):
             xpos -= bx
             ypos -= by
             continue
-        ok = True
-        break
-    if not ok:
-        return False
+        return (sx, sy, xpos, ypos, scale, box)
+    return None
 
-    box = _svg_box(loops, sx, sy)
+
+def _import_group(sketch, loops, cal):
+    """Draw some pockets with one SVG import. Returns True when it worked.
+
+    Every import carries the same two calibration lines, so every import
+    has the same box and Fusion places it exactly like the calibration one.
+    Finding those lines where they belong proves it; they are then removed
+    and a sample of the pocket end points is checked too."""
+    sx, sy, xpos, ypos, scale, box = cal
+    if not loops or _all_curves(sketch):
+        return False
     paths = [_calib_path(box)] + _svg_paths(loops, sx, sy)
     if not _import_svg(sketch, _svg_doc(paths, box), xpos, ypos, scale):
         return False
     curves = _all_curves(sketch)
-    # remove the two calibration lines
     u0, v0, u1, v1 = box
     calib = {(round(u1 / (sx * SVG_K), 4), round(v1 / (sy * SVG_K), 4)),
              (round(u0 / (sx * SVG_K), 4), round(v1 / (sy * SVG_K), 4)),
@@ -745,7 +769,7 @@ def _draw_svg(sketch, loops):
     def known(p):
         kx, ky = int(round(p[0] * 500)), int(round(p[1] * 500))
         return any((kx + dx, ky + dy) in grid for dx in (-1, 0, 1) for dy in (-1, 0, 1))
-    step = max(1, len(curves) // 40)
+    step = max(1, len(curves) // 30)
     for c in curves[::step]:
         try:
             if hasattr(c, 'centerSketchPoint') and not hasattr(c, 'startSketchPoint'):
@@ -760,80 +784,222 @@ def _draw_svg(sketch, loops):
     return True
 
 
-def run(job, operation, depth, name, fast=True):
-    """Create the sketch and the cut. Returns (sketch, features, failed)."""
-    face = job.face
-    body = face.body
-    comp = body.parentComponent
-    sketch = comp.sketches.add(face)
-    sketch.name = name
-    # some users auto-project face edges into new sketches: they would form
-    # extra profiles (the whole face!), so remove them
-    for c in [sketch.sketchCurves.item(i) for i in range(sketch.sketchCurves.count)]:
-        try:
-            c.deleteMe()
-        except Exception:
-            pass
-    stats = {'method': 'api'}
-    t0 = time.time()
-    mp = _sketch_mapper(sketch, job)
-    done = False
-    if fast:
-        try:
-            loops, failed = _sketch_loops(job.res.pockets, mp)
+# ---------------------------------------------------------------------------
+# the final run: pockets in several small sketches
+# ---------------------------------------------------------------------------
+
+# The time Fusion needs to find the profiles of a sketch grows much faster
+# than its number of curves: one sketch with 2000 curves can take many
+# minutes, 15 sketches of 130 curves a few seconds. So the pockets are
+# split into groups of neighbours, one small sketch each.
+CURVES_PER_SKETCH = 150
+
+
+class Cancelled(Exception):
+    """The user pressed Stop."""
+
+
+def pocket_groups(pockets, limit=CURVES_PER_SKETCH):
+    """The pockets' indices split into groups of neighbours, each with at
+    most ``limit`` curves (a single group when they all fit). The plate is
+    cut in two across its longer side, then each half again, and so on."""
+    items = []
+    for i, loop in enumerate(pockets):
+        pts = []
+        for pr in loop:
+            pts.extend([pr.c] if pr.kind == 'circle' else [pr.a, pr.b])
+        cx = sum(p[0] for p in pts) / len(pts)
+        cy = sum(p[1] for p in pts) / len(pts)
+        items.append((cx, cy, max(1, len(loop)), i))
+    out = []
+
+    def split(its):
+        total = sum(t[2] for t in its)
+        if total <= limit or len(its) < 2:
+            out.append(sorted(t[3] for t in its))
+            return
+        xs = [t[0] for t in its]
+        ys = [t[1] for t in its]
+        ax = 0 if max(xs) - min(xs) >= max(ys) - min(ys) else 1
+        its = sorted(its, key=lambda t: (t[ax], t[1 - ax]))
+        acc, cut = 0, 1
+        for k, t in enumerate(its):
+            acc += t[2]
+            if acc * 2 >= total:
+                cut = k + 1
+                break
+        cut = max(1, min(len(its) - 1, cut))
+        split(its[:cut])
+        split(its[cut:])
+    if items:
+        split(items)
+    return out
+
+
+def _new_sketch(comp, face, name):
+    """An empty sketch on the face: its edges are not projected into it."""
+    sketch = None
+    try:
+        sketch = comp.sketches.addWithoutEdges(face)
+    except Exception:
+        sketch = None
+    if sketch is None:
+        sketch = comp.sketches.add(face)
+        curves = _all_curves(sketch)
+        if curves:
             sketch.isComputeDeferred = True
-            try:
-                done = _draw_svg(sketch, loops)
-            finally:
-                sketch.isComputeDeferred = False
-            if done:
-                # every pocket must be a closed profile, or it cannot be cut
-                n = _profile_count(sketch)
-                if n is not None and n < len(loops):
-                    done = False
-        except Exception:
-            done = False
-        if done:
-            stats['method'] = 'svg'
-        elif _all_curves(sketch):
-            # start again on a clean sketch and draw curve by curve
-            try:
-                sketch.deleteMe()
-            except Exception:
-                pass
-            sketch = comp.sketches.add(face)
-            sketch.name = name
-            for c in _all_curves(sketch):
+            for c in curves:
                 try:
                     c.deleteMe()
                 except Exception:
                     pass
-            mp = _sketch_mapper(sketch, job)
-    if not done:
-        failed = draw_pockets(sketch, job.res.pockets, mp)
-        n = _profile_count(sketch)
-        if n is not None:
-            # pockets drawn but not closed count as failed too
-            failed = max(failed, len(job.res.pockets) - n)
-    stats['draw_s'] = time.time() - t0
-    stats['profiles'] = _profile_count(sketch)
-    t1 = time.time()
-    features = []
-    if operation != 'sketch' and job.res.pockets:
-        features = cut_pockets(comp, sketch, body, job, operation == 'through', depth)
-        for k, f in enumerate(features):
-            f.name = name if len(features) == 1 else '%s (%d)' % (name, k + 1)
-    stats['cut_s'] = time.time() - t1
+            sketch.isComputeDeferred = False
+    sketch.name = name
+    return sketch
+
+
+def _same_place(a, b):
+    try:
+        fa, fb = Frame.from_matrix(a.transform), Frame.from_matrix(b.transform)
+    except Exception:
+        return False
+    return all(abs(u - v) < 1e-7 for p, q in ((fa.o, fb.o), (fa.x, fb.x), (fa.y, fb.y))
+               for u, v in zip(p, q))
+
+
+def run(job, operation, depth, name, fast=True, progress=None, log=None):
+    """Draw the pockets in sketches on the face and, if asked, cut them.
+
+    Returns ``(sketches, features, failed)``. ``progress(text, value,
+    maximum)`` is told each step; when it returns False, everything made so
+    far is removed and Cancelled is raised. ``log(text)`` gets each step as
+    it starts, so a slow step can be found."""
+    face = job.face
+    body = face.body
+    comp = body.parentComponent
+    pockets = job.res.pockets
+    groups = pocket_groups(pockets)
+    n = len(groups)
+    names = [name] if n == 1 else ['%s (%d of %d)' % (name, k + 1, n) for k in range(n)]
+    made, features = [], []
+    stats = {'sketches': n, 'svg_groups': 0, 'api_groups': 0, 'profiles': 0}
     run.last_stats = stats
-    return sketch, features, failed
+
+    def say(text, value, maximum):
+        if log:
+            log(text)
+        if progress is not None and progress(text, value, maximum) is False:
+            raise Cancelled()
+
+    t0 = time.time()
+    try:
+        say('Preparing %d pockets (%d sketches)' % (len(pockets), n), 0, n)
+        first = _new_sketch(comp, face, names[0])
+        made.append(first)
+        mp = _sketch_mapper(first, job)
+        loops, failed = [], 0
+        for loop in pockets:
+            one, bad = _sketch_loops([loop], mp)
+            loops.append(one[0] if one else None)
+            failed += bad
+        cal = None
+        good = [lp for lp in loops if lp is not None]
+        if fast and good and hasattr(first, 'importSVG'):
+            first.isComputeDeferred = True
+            try:
+                cal = _calibrate(first, good)
+            except Exception:
+                cal = None
+            finally:
+                first.isComputeDeferred = False
+            if log:
+                log('SVG import: %s' % ('ready' if cal else 'not usable, drawing curve by curve'))
+        misses = 0
+        arc_rule = {}
+        for k, idx in enumerate(groups):
+            say('Drawing pockets: sketch %d of %d' % (k + 1, n), k, n)
+            sketch = first if k == 0 else _new_sketch(comp, face, names[k])
+            if k:
+                made.append(sketch)
+            g_loops = [loops[i] for i in idx if loops[i] is not None]
+            g_pockets = [pockets[i] for i in idx if loops[i] is not None]
+            if not g_loops:
+                continue
+            same = k == 0 or _same_place(first, sketch)
+            ok = False
+            if cal is not None and same:
+                sketch.isComputeDeferred = True
+                try:
+                    ok = _import_group(sketch, g_loops, cal)
+                except Exception:
+                    ok = False
+                finally:
+                    sketch.isComputeDeferred = False
+                cnt = _profile_count(sketch) if ok else None
+                if ok and cnt is not None and cnt < len(g_loops):
+                    ok = False  # a pocket is not closed
+                if ok:
+                    stats['svg_groups'] += 1
+                    stats['profiles'] += cnt or 0
+                    misses = 0
+                else:
+                    misses += 1
+                    if misses >= 2:
+                        cal = None  # SVG keeps failing here: stop trying it
+                    if log:
+                        log('  SVG import of this sketch failed: drawing it curve by curve')
+                    # start this sketch again and draw it curve by curve
+                    made.remove(sketch)
+                    try:
+                        sketch.deleteMe()
+                    except Exception:
+                        pass
+                    sketch = _new_sketch(comp, face, names[k])
+                    made.append(sketch)
+                    if k == 0:
+                        first = sketch
+            if not ok:
+                g_mp = mp if same else _sketch_mapper(sketch, job)
+                bad = draw_pockets(sketch, g_pockets, g_mp, arc_rule)
+                cnt = _profile_count(sketch)
+                if cnt is not None:
+                    bad = max(bad, len(g_pockets) - cnt)
+                    stats['profiles'] += cnt
+                failed += bad
+                stats['api_groups'] += 1
+        stats['method'] = ('svg' if not stats['api_groups'] else
+                           'api' if not stats['svg_groups'] else 'svg+api')
+        stats['draw_s'] = time.time() - t0
+        t1 = time.time()
+        if operation != 'sketch' and pockets:
+            say('Cutting %d pockets: Fusion is computing the cut' % len(pockets), n, n)
+            features = cut_pockets(comp, made, body, job, operation == 'through', depth, say)
+            for k, f in enumerate(features):
+                f.name = name if len(features) == 1 else '%s (%d)' % (name, k + 1)
+            if len(features) == 1:
+                # like Fusion does after Extrude: the used sketches are hidden
+                for sk in made:
+                    try:
+                        sk.isVisible = False
+                    except Exception:
+                        pass
+        stats['cut_s'] = time.time() - t1
+    except Cancelled:
+        for obj in list(reversed(features)) + list(reversed(made)):
+            try:
+                obj.deleteMe()
+            except Exception:
+                pass
+        raise
+    return made, features, failed
 
 
-def group_timeline(design, sketch, features, name):
+def group_timeline(design, sketches, features, name):
     try:
         if design.designType != adsk.fusion.DesignTypes.ParametricDesignType:
             return
-        i0 = sketch.timelineObject.index
-        i1 = max([f.timelineObject.index for f in features] + [i0])
+        idx = [o.timelineObject.index for o in list(sketches) + list(features)]
+        i0, i1 = min(idx), max(idx)
         if i1 > i0:
             grp = design.timeline.timelineGroups.add(i0, i1)
             grp.name = name

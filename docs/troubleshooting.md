@@ -57,6 +57,11 @@ a different *Pocket size*, or press **Randomize**.
 
 ### Auto Pocket: pressing Pocket is slow
 
+The progress window shows which step it is on. If it stays on one step
+for long, press **Stop** (nothing is added), then send
+`FTCToolkit/AutoPocket/last_run.log`: it records how long each step took,
+as it happens.
+
 Use **Operation → Sketch only** (the default) and cut with Extrude
 yourself; the cut is the slow part in Fusion. Turning off *Live preview*
 while you change many values also helps in very large designs.
@@ -64,8 +69,9 @@ while you change many values also helps in very large designs.
 ### Auto Pocket: Extrude doesn't select every pocket
 
 Drag the selection window from just inside one corner of the plate to just
-inside the opposite corner. The sketch only holds pocket outlines, so
-everything inside the window is a pocket.
+inside the opposite corner. The Auto Pocket sketches only hold pocket
+outlines, so everything inside the window is a pocket, whichever sketch it
+is in.
 
 ### A long chain or belt makes Fusion slow
 

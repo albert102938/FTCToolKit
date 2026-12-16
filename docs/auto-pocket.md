@@ -29,19 +29,23 @@ already there.
 4. *(Optional)* Open **Keep-out regions** and select sketch profiles or
    closed sketch curves that must stay solid: under a motor, a standoff, where
    wires pass.
-5. Choose the **Operation** (below) and click **Pocket**.
+5. Choose the **Operation** (below) and click **Pocket**. A progress window
+   shows each sketch being drawn; **Stop** cancels and adds nothing.
 6. If you chose *Sketch only* (the default and the fastest), cut the pockets
    yourself:
    1. Press **E** (Extrude).
    2. Drag a selection window **just inside the plate's edge**, so every
-      pocket profile in the sketch is selected. The sketch holds only pocket
-      outlines, so nothing else gets selected.
+      pocket profile is selected, in all the Auto Pocket sketches at once.
+      They hold only pocket outlines, so nothing else gets selected.
    3. Set **Operation** to **Cut** and **Extent** to **All** (or a distance).
    4. Click **OK**.
 
-The sketch (and the cut, if Auto Pocket made it) is grouped in the timeline
-as *Auto Pocket – \<pattern\>*. To try again, delete that group and run Auto
-Pocket again; it opens with your last settings.
+The pockets are drawn in several small sketches, of at most 150 lines and arcs each,
+named *Auto Pocket – \<pattern\> (1 of 8)* and so on. Fusion slows down a
+lot on one sketch with thousands of lines, but handles small ones fast.
+The sketches (and the cut, if Auto Pocket made it) are grouped in the
+timeline as *Auto Pocket – \<pattern\>*. To try again, delete that group
+and run Auto Pocket again; it opens with your last settings.
 
 ## Patterns
 
