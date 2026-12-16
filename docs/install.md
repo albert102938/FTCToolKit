@@ -6,7 +6,7 @@
 
 ## Install the FTC Toolkit
 
-1. **Download** [FTCToolkit.zip](https://github.com/albert102938/Fusion-pocketing-add-on/raw/main/downloads/FTCToolkit.zip).
+1. **Download** [FTCToolkit.zip](https://github.com/albert102938/FTCToolKit/raw/main/downloads/FTCToolkit.zip).
    On the GitHub page you can also open the `downloads` folder, click
    `FTCToolkit.zip` and then the download button (↓).
 2. **Unzip it.**

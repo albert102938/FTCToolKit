@@ -22,7 +22,7 @@ goBILDA's **16 mm mounting hole pattern**
 
 ![Download, unzip, Shift+S, add the folder, Run](docs/img/install_steps.png)
 
-1. Download **[FTCToolkit.zip](https://github.com/albert102938/Fusion-pocketing-add-on/raw/main/downloads/FTCToolkit.zip)**.
+1. Download **[FTCToolkit.zip](https://github.com/albert102938/FTCToolKit/raw/main/downloads/FTCToolkit.zip)**.
 2. Unzip it, and put the `FTCToolkit` folder somewhere it can stay (for
    example *Documents*). Fusion runs it from there, so don't delete it later.
 3. In Fusion 360 press **Shift + S** and open the **Add-Ins** tab.
