@@ -8,6 +8,7 @@ with Sweep's twist angle and with the loft fallback for helical gears.
 """
 
 import importlib
+import json
 import math
 import os
 import re
@@ -51,6 +52,17 @@ class Matrix3D(object):
 
     def setToRotation(self, angle, axis, origin):
         self.rotation = angle
+        return True
+
+    def setWithCoordinateSystem(self, origin, x, y, z):
+        self.translation = Vector3D(origin.x, origin.y, origin.z)
+        self.axes = [(v.x, v.y, v.z) for v in (x, y, z)]
+        for v in self.axes:      # a right-handed set of unit vectors
+            assert abs(sum(c * c for c in v) - 1) < 1e-9
+        cx = (self.axes[0][1] * self.axes[1][2] - self.axes[0][2] * self.axes[1][1],
+              self.axes[0][2] * self.axes[1][0] - self.axes[0][0] * self.axes[1][2],
+              self.axes[0][0] * self.axes[1][1] - self.axes[0][1] * self.axes[1][0])
+        assert all(abs(cx[i] - self.axes[2][i]) < 1e-9 for i in range(3))
         return True
 
 
@@ -124,9 +136,43 @@ class DropDown(Input):
         return None
 
 
+class Selection(Input):
+    """A selection input holding picked entities (``picked``)."""
+
+    def __init__(self, id_):
+        Input.__init__(self, id_)
+        self.picked = []
+        self.filters = []
+        self.limits = None
+
+    def addSelectionFilter(self, f):
+        self.filters.append(f)
+
+    def setSelectionLimits(self, lo, hi):
+        self.limits = (lo, hi)
+
+    @property
+    def selectionCount(self):
+        return len(self.picked)
+
+    def selection(self, i):
+        return types.SimpleNamespace(entity=self.picked[i])
+
+
+class Distance(Input):
+    def setManipulator(self, origin, direction):
+        self.manipulator = ((origin.x, origin.y, origin.z), (direction.x, direction.y, direction.z))
+
+
 class Inputs(object):
     def __init__(self, registry):
         self.reg = registry
+
+    def addSelectionInput(self, id_, label, prompt):
+        return self._add(Selection(id_))
+
+    def addDistanceValueCommandInput(self, id_, label, vi):
+        return self._add(Distance(id_, vi.real))
 
     def _add(self, inp):
         assert inp.id not in self.reg, 'duplicate input id %s' % inp.id
@@ -457,6 +503,24 @@ fusion.CalculationAccuracy = types.SimpleNamespace(LowCalculationAccuracy=0)
 fusion.SweepFeatureInput = SweepFeatureInput
 fusion.Design = types.SimpleNamespace(cast=lambda x: x)
 
+
+class Axis(object):
+    """A picked construction axis: a point and a direction (cm)."""
+
+    def __init__(self, p, u):
+        self.geometry = types.SimpleNamespace(origin=Point3D(*p), direction=Vector3D(*u))
+        self.assemblyContext = None
+
+
+def _caster(cls):
+    return types.SimpleNamespace(cast=lambda e: e if isinstance(e, cls) else None)
+
+
+fusion.ConstructionAxis = _caster(Axis)
+for _n in ('BRepFace', 'BRepBody', 'SketchLine'):
+    setattr(fusion, _n, _caster(type(_n, (), {})))
+core.Cylinder = _caster(type('Cylinder', (), {}))
+
 adsk = types.ModuleType('adsk')
 adsk.core, adsk.fusion = core, fusion
 sys.modules['adsk'] = adsk
@@ -673,6 +737,62 @@ def test_chains():
     assert tool.links_for(d) == math.ceil(exact - 1e-9)
     d, _ = dialog(tool, {'links': 20, 'n1': 30, 'n2': 30})
     assert tool.validate(d)
+
+
+def pick(inputs, *axes, offset=0.0):
+    """Pick construction axes (point, direction in cm) in a dialog, slide the
+    drive by ``offset`` mm and fire the input-changed handler."""
+    sel = inputs.itemById('shafts')
+    sel.picked = [Axis(p, u) for p, u in axes]
+    inputs.itemById('offset').value = offset * 0.1
+    return sel
+
+
+def test_drive_on_picked_shafts():
+    """Belts and chains built on two picked shafts: pulley / sprocket 1 on
+    shaft 1, pulley / sprocket 2 on shaft 2, everything moved along them."""
+    for name in ('FTCBelts', 'FTCChains'):
+        tool = load(name).tool
+        d, inputs = dialog(tool)
+        sel = inputs.itemById('shafts')
+        assert sel.limits == (0, 2) and 'CylindricalFaces' in sel.filters
+        assert not inputs.itemById('offset').isVisible
+        # shafts along y, 9 cm apart in x, at z = 2 cm; drive moved 5 mm along them
+        p1, p2, u = (1.0, 0.0, 2.0), (10.0, 3.0, 2.0), (0.0, 1.0, 0.0)
+        pick(inputs, (p1, u), (p2, u), offset=5.0)
+        tool.on_input(inputs, 'shafts')
+        assert inputs.itemById('offset').manipulator == (p1, u)
+        d = tool._refresh(inputs)
+        assert inputs.itemById('offset').isVisible and not inputs.itemById('mode').isVisible
+        assert tool.validate(d) == '', tool.validate(d)
+        assert abs(d['place']['dist'] - 90.0) < 1e-9
+        assert '90.000 mm' in tool.info(d)
+        des = build(tool, d)
+        assert len(des.components) == 3
+        for comp, shaft in zip(des.components[:2], (p1, p2)):
+            t = comp.transform
+            # on the shaft's axis (x, z), moved 5 mm along it in y (less the
+            # centring of the drive, which runs along the shaft too)
+            assert abs(t.translation.x - shaft[0]) < 1e-9 and abs(t.translation.z - shaft[2]) < 1e-9
+            assert t.axes[2] == u
+            assert 0.0 < t.translation.y < 0.5, t.translation.y
+        assert des.components[2].transform.axes[2] == u
+        # the belt or chain fits the shafts' distance
+        C = tool.belt(d)[1] if name == 'FTCBelts' else tool.layout(d)[1]
+        assert abs(C - 90.0) < 5.0
+        # one shaft is not enough; crossed shafts are refused
+        pick(inputs, (p1, u))
+        assert 'second shaft' in tool.validate(tool.read(inputs))
+        pick(inputs, (p1, u), (p2, (1.0, 0.0, 0.0)))
+        assert 'parallel' in tool.validate(tool.read(inputs))
+        pick(inputs, (p1, u), ((1.0, 5.0, 2.0), u))
+        assert 'different shafts' in tool.validate(tool.read(inputs))
+        # nothing picked: back to the origin, picked shafts are not remembered
+        pick(inputs)
+        d = tool._refresh(inputs)
+        assert d['place'] is None and inputs.itemById('mode').isVisible
+        tool.save(dict(d, place={'dist': 1}, offset=3.0))
+        assert 'place' not in json.load(open(tool.settings_file))
 
 
 def test_build_gives_each_generator_ftccad():

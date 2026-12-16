@@ -1,0 +1,23 @@
+# What's new
+
+[← Back to the overview](../README.md)
+
+## v1.1
+
+* **Belts** and **Chains** can be built on shafts that are already in your
+  design: pick two parallel shafts (a round face, a hex / REX / D shaft
+  body, an axis or a sketch line) and the pulleys or sprockets go on them,
+  with the belt or chain in between. An arrow on the shaft slides the whole
+  drive along the shafts. See [Belts](belts.md#on-shafts-you-already-have)
+  and [Chains](chains.md#on-shafts-you-already-have).
+
+## v1.0
+
+The first release:
+
+* **Auto Pocket**: lightens a flat plate with pockets, ribs, an even frame
+  along the edge and rings around the holes, in five patterns.
+* **Gears**, **Pulleys**, **Belts**, **Sprockets** and **Chains**
+  generators, sized for goBILDA hardware (8 mm REX shafts, 16 mm mounting
+  pattern, goBILDA 8 mm steel and plastic chain).
+* **FTC Toolkit**: all six tools behind one button.

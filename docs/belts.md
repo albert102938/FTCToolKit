@@ -20,10 +20,33 @@ distance** for a belt you can buy. It can make both pulleys too.
    * **Centre distance** if your shafts are already placed: enter the distance
      you want; the box shows the two nearest belts you can buy and their exact
      distances, and the nearest one is used.
+   * Shafts already in the design? Pick them instead: see
+     [on shafts you already have](#on-shafts-you-already-have).
 4. Leave **Also make both pulleys** on to get the pulleys too (with
    **Flanges** and the **Shaft** hole).
 5. Press **Create**. The belt and each pulley are separate components:
    pulley 1 at the origin, pulley 2 on +X.
+
+## On shafts you already have
+
+If the shafts are already in your design, the drive can be built on them:
+
+1. In **Place on shafts**, pick **shaft 1**, then **shaft 2**. A shaft can be
+   * a round shaft, or the round face of a bore or bearing,
+   * a hex, REX or D shaft body (click the shaft itself),
+   * a construction axis or a sketch line.
+2. The two shafts must be parallel. Their distance apart replaces **Size by**:
+   the nearest belt you can buy is used, and the box says how far its exact
+   centre distance is from your shafts (*tight* if it is shorter, *slack* if
+   longer).
+3. Pulley 1 goes on shaft 1, pulley 2 on shaft 2, and the belt in between. The
+   belt keeps its own exact length, laid out from shaft 1, so when it is a
+   little shorter or longer than the shafts are apart it sits that much off
+   shaft 2.
+4. Drag the **arrow** on shaft 1, or type a distance in **Move along
+   shafts**, to slide the drive along the shafts.
+
+Clear the selection to go back to building the drive at the origin.
 
 ## How a belt drive is sized
 
@@ -40,6 +63,7 @@ distance** for a belt you can buy. It can make both pulleys too.
 
 | Setting | Default | What it does |
 |---|---|---|
+| **Place on shafts** | None | Two parallel shafts to build the drive on, and **Move along shafts** (see above). |
 | **Belt** | GT2 (2 mm) | GT2, GT3 or HTD 5M. |
 | **Pulley 1 teeth / Pulley 2 teeth** | 20 / 20 | |
 | **Size by** | Belt length | *Belt length (teeth)* or *Centre distance* (see the steps above). |

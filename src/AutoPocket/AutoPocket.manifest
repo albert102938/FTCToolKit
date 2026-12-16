@@ -6,7 +6,7 @@
 	"description": {
 		"": "Auto Pocket: automatically pocket flat plates (triangles, truss, Voronoi, honeycomb, Cairo pentagons, grid, diamonds, circles) with ribs, borders, hole bosses and end-mill corner fillets. Made for FTC teams."
 	},
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

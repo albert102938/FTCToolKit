@@ -8,7 +8,9 @@ out tight at the exact centre distance for its length, every link one pitch
 long and every roller in a sprocket seat. Steel chain is modelled with
 rollers, inner and outer link plates and pins; goBILDA plastic chain as its
 moulded links, each with a narrow end, a joggle and a wide end. It can make
-both sprockets too.
+both sprockets too. Pick two shafts in the design and the drive is built on
+them (at their distance apart, the nearest chain at or above it), with an
+arrow to slide it along the shafts.
 """
 
 import math
@@ -31,6 +33,7 @@ class ChainTool(addin.Tool):
                     preview=True)
 
     def build_inputs(self, inputs, d):
+        self.shaft_inputs(inputs)
         self.choice(inputs, 'chain', 'Chain', CHAINS, d['chain'])
         g = inputs.addGroupCommandInput('g_drive', 'Drive')
         g.isExpanded = True
@@ -73,17 +76,22 @@ class ChainTool(addin.Tool):
         d['chamfer'] = inputs.itemById('chamfer').value
         self.read_bore(inputs, d)
         d['preview'] = inputs.itemById('preview').value
+        self.read_shafts(inputs, d)
         return d
 
     def on_input(self, inputs, changed_id):
         self.bore_changed(inputs, changed_id)
+        self.shafts_changed(inputs, changed_id)
         if changed_id == 'chain':
             ch = SP.BY_KEY[self.key_of(inputs.itemById('chain'), CHAINS)]
             inputs.itemById('thickness').value = ch.width * addin.MM
 
     def update_visibility(self, inputs, d):
-        inputs.itemById('links').isVisible = d['mode'] == 'links'
-        inputs.itemById('center').isVisible = d['mode'] == 'center'
+        free = self.placed(d) is None      # on picked shafts their distance sets the chain
+        inputs.itemById('mode').isVisible = free
+        inputs.itemById('links').isVisible = free and d['mode'] == 'links'
+        inputs.itemById('center').isVisible = free and d['mode'] == 'center'
+        self.shaft_visibility(inputs, d)
         for k in ('seat', 'chamfer', 'g_bore'):
             inputs.itemById(k).isVisible = d['sprockets']
         self.bore_visibility(inputs, d)
@@ -91,9 +99,11 @@ class ChainTool(addin.Tool):
     # -- the chain -------------------------------------------------------------
     def links_for(self, d):
         ch = SP.BY_KEY[d['chain']]
-        if d['mode'] == 'links':
+        fr = self.placed(d)
+        if d['mode'] == 'links' and not fr:
             return int(d['links'])
-        exact = SP.chain_links(ch, d['n1'], d['n2'], max(d['center'], 1e-3))
+        want = fr['dist'] if fr else d['center']
+        exact = SP.chain_links(ch, d['n1'], d['n2'], max(want, 1e-3))
         n = int(math.ceil(exact - 1e-9))
         return n if ch.plastic else n + (n % 2)
 
@@ -108,6 +118,8 @@ class ChainTool(addin.Tool):
 
     def validate(self, d):
         ch = SP.BY_KEY[d['chain']]
+        if self.place_problem(d):
+            return self.place_problem(d)
         if d['thickness'] <= 0:
             return 'Tooth width must be greater than zero.'
         if d['thickness'] > ch.inner - 0.1:
@@ -116,6 +128,8 @@ class ChainTool(addin.Tool):
         if links % 2 and not ch.plastic:
             return 'Use an even number of links (an odd steel chain needs an offset link).'
         if C is None or C < SP.outer_radius(ch, d['n1']) + SP.outer_radius(ch, d['n2']) + 2:
+            if self.placed(d):
+                return 'The shafts are too close together for these sprockets.'
             return 'That chain is too short for these sprockets (they would touch).'
         if d['sprockets']:
             room = SP.pitch_radius(ch, min(d['n1'], d['n2'])) - ch.roller / 2.0 - 1.5
@@ -132,8 +146,14 @@ class ChainTool(addin.Tool):
             return ''
         lines = ['<b>%d links</b> (%.1f mm of chain): centre distance <b>%.3f mm</b>'
                  % (links, links * ch.pitch, C)]
-        if d['mode'] == 'center':
-            exact = SP.chain_links(ch, d['n1'], d['n2'], d['center'])
+        fr = self.placed(d)
+        if fr:
+            lines.append('The shafts are <b>%.3f mm</b> apart: the chain is %.3f mm longer than '
+                         'that (slack to take up with a tensioner or by moving a shaft).'
+                         % (fr['dist'], C - fr['dist']))
+        if d['mode'] == 'center' or fr:
+            want = fr['dist'] if fr else d['center']
+            exact = SP.chain_links(ch, d['n1'], d['n2'], want)
             step = 1 if ch.plastic else 2
             lo = int(math.floor(exact))
             lo -= lo % step
@@ -142,8 +162,8 @@ class ChainTool(addin.Tool):
                 lay = SP.chain_layout(ch, d['n1'], d['n2'], k)
                 if lay:
                     opts.append('%d links at %.2f mm' % (k, lay[0]))
-            lines.append('Your %.2f mm needs %.2f links; nearest %schains: %s'
-                         % (d['center'], exact, '' if ch.plastic else 'even ', ', '.join(opts)))
+            lines.append('%.2f mm needs %.2f links; nearest %schains: %s'
+                         % (want, exact, '' if ch.plastic else 'even ', ', '.join(opts)))
         lines.append('Pitch Ø %.3f / %.3f mm'
                      % (2 * SP.pitch_radius(ch, d['n1']), 2 * SP.pitch_radius(ch, d['n2'])))
         lines.append('Ratio %d:%d = %.3f' % (d['n2'], d['n1'], d['n2'] / float(d['n1'])))
@@ -163,18 +183,23 @@ class ChainTool(addin.Tool):
     def make(self, design, d):
         ch = SP.BY_KEY[d['chain']]
         links, C, a, b, rollers = self.layout(d)
+        fr = self.placed(d)
+        # on picked shafts: sprocket 2 on shaft 2, the drive centred on the
+        # plane of the move arrow
+        x2 = fr['dist'] if fr else C
+        zs = -d['thickness'] / 2.0 if fr else 0.0
         if d['sprockets']:
-            parts.build_sprocket(design, d, d['n1'], phase=a)
-            parts.build_sprocket(design, d, d['n2'], x=C, phase=b)
-        build_chain(design, ch, rollers, d['thickness'] / 2.0, links)
+            parts.build_sprocket(design, d, d['n1'], z=zs, phase=a, frame=fr)
+            parts.build_sprocket(design, d, d['n2'], x=x2, z=zs, phase=b, frame=fr)
+        build_chain(design, ch, rollers, zs + d['thickness'] / 2.0, links, frame=fr)
 
 
-def build_chain(design, ch, rollers, zc, links):
+def build_chain(design, ch, rollers, zc, links, frame=None):
     """Rollers, inner plates, outer plates and pins of a chain whose roller
     centres are ``rollers`` (in order round the loop), centred on z = zc."""
     from .ftccad import shapes as S
     name = '%s chain %d links' % (ch.label.split(' (')[0], links)
-    _occ, comp = BU.new_component(design, name)
+    _occ, comp = BU.new_component(design, name, frame=frame)
     n = len(rollers)
     wi, pt = ch.inner, ch.plate_t
     z_roll = zc - wi / 2.0

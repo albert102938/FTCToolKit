@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC Toolkit: Auto Pocket and the gear, pulley, belt, sprocket and chain generators behind one button, with a small menu to pick the tool. Made for FTC teams."
 	},
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

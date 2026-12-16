@@ -8,13 +8,14 @@ from . import timing as TM
 FLANGES = [('both', 'Both sides'), ('one', 'One side'), ('none', 'None')]
 
 
-def build_pulley(design, d, x=0.0, y=0.0, z=0.0, phase=0.0, name=None, angle=0.0):
+def build_pulley(design, d, x=0.0, y=0.0, z=0.0, phase=0.0, name=None, angle=0.0,
+                 frame=None):
     """Make one pulley from settings ``d`` (shared with the belt add-in).
     Returns the occurrence and the z where the toothed part starts."""
     prof = TM.BY_KEY[d['profile']]
     n = d['teeth']
     name = name or '%s pulley %dT' % (prof.label.split(' (')[0], n)
-    _occ, comp = BU.new_component(design, name, x=x, y=y, z=z, angle=angle)
+    _occ, comp = BU.new_component(design, name, x=x, y=y, z=z, angle=angle, frame=frame)
     tf = d['flange_t'] if d['flanges'] != 'none' else 0.0
     tw = d['belt_width'] + d['extra']
     BU.prism(comp, TM.pulley_profile(prof, n, d['fit'], phase), tf, tw, BU.NEW, 'Teeth')
@@ -44,7 +45,7 @@ def cut_mount(comp, d, top):
         BU.extrude_all(comp, sk, top, BU.CUT)
 
 
-def build_sprocket(design, d, teeth, x=0.0, y=0.0, z=0.0, phase=0.0, name=None):
+def build_sprocket(design, d, teeth, x=0.0, y=0.0, z=0.0, phase=0.0, name=None, frame=None):
     """Make one roller chain sprocket from settings ``d`` (shared with the
     chain add-in): ANSI teeth, the tooth side profile on both faces (the
     teeth narrow towards the tip, so the chain finds its way on), an optional
@@ -54,7 +55,7 @@ def build_sprocket(design, d, teeth, x=0.0, y=0.0, z=0.0, phase=0.0, name=None):
     ch = SP.BY_KEY[d['chain']]
     t = d['thickness']
     name = name or '%s sprocket %dT' % (ch.label.split(' (')[0], teeth)
-    occ, comp = BU.new_component(design, name, x=x, y=y, z=z)
+    occ, comp = BU.new_component(design, name, x=x, y=y, z=z, frame=frame)
     loop = SP.sprocket_profile(ch, teeth, d.get('seat', 0.0))
     if phase:
         loop = S.rotate_loop(loop, phase)

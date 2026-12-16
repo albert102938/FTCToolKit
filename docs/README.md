@@ -9,6 +9,7 @@
 * [Chains](chains.md)
 * [Shafts, mounting holes and hubs](shafts-and-mounting.md)
 * [Troubleshooting](troubleshooting.md)
+* [What's new](changelog.md): the changes in each version
 
 The pictures in [`img`](img) are drawn from the tools' own geometry by
 [`dev/tools/make_docs_images.py`](../dev/tools/make_docs_images.py).

@@ -18,13 +18,22 @@ def vi(mm):
     return adsk.core.ValueInput.createByReal(mm * MM)
 
 
-def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0):
+def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0, frame=None):
     """A new component in the root, placed at (x, y, z) mm and turned by
-    ``angle`` about Z."""
+    ``angle`` about Z; with ``frame`` (see ``placement.frame``) those are
+    in the frame, not the design: on the picked shafts."""
     m = adsk.core.Matrix3D.create()
-    if angle:
-        m.setToRotation(angle, adsk.core.Vector3D.create(0, 0, 1), adsk.core.Point3D.create(0, 0, 0))
-    m.translation = adsk.core.Vector3D.create(x * MM, y * MM, z * MM)
+    if frame is not None:
+        from . import placement as PL
+        o = PL.to_world(frame, x, y, z)
+        ax, ay, az = PL.turned_axes(frame, angle)
+        m.setWithCoordinateSystem(adsk.core.Point3D.create(*o), adsk.core.Vector3D.create(*ax),
+                                  adsk.core.Vector3D.create(*ay), adsk.core.Vector3D.create(*az))
+    else:
+        if angle:
+            m.setToRotation(angle, adsk.core.Vector3D.create(0, 0, 1),
+                            adsk.core.Point3D.create(0, 0, 0))
+        m.translation = adsk.core.Vector3D.create(x * MM, y * MM, z * MM)
     occ = design.rootComponent.occurrences.addNewComponent(m)
     comp = occ.component
     comp.name = name

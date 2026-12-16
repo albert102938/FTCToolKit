@@ -3,7 +3,9 @@
 A closed timing belt (GT2, GT3, HTD 5M) around two pulleys: give the belt
 length in teeth, or the centre distance you would like and it picks the
 nearest belt. The belt is placed at the exact centre distance for its tooth
-count, with its teeth in the grooves; it can make both pulleys too.
+count, with its teeth in the grooves; it can make both pulleys too. Pick
+two shafts in the design and the drive is built on them (at their distance
+apart, the nearest whole belt), with an arrow to slide it along the shafts.
 """
 
 import math
@@ -26,6 +28,7 @@ class BeltTool(addin.Tool):
                     pulleys=True, flanges='both', preview=True)
 
     def build_inputs(self, inputs, d):
+        self.shaft_inputs(inputs)
         self.choice(inputs, 'profile', 'Belt', PROFILES, d['profile'])
         g = inputs.addGroupCommandInput('g_drive', 'Drive')
         g.isExpanded = True
@@ -61,14 +64,19 @@ class BeltTool(addin.Tool):
         d['flanges'] = self.key_of(inputs.itemById('flanges'), parts.FLANGES)
         self.read_bore(inputs, d)
         d['preview'] = inputs.itemById('preview').value
+        self.read_shafts(inputs, d)
         return d
 
     def on_input(self, inputs, changed_id):
         self.bore_changed(inputs, changed_id)
+        self.shafts_changed(inputs, changed_id)
 
     def update_visibility(self, inputs, d):
-        inputs.itemById('belt_teeth').isVisible = d['mode'] == 'teeth'
-        inputs.itemById('center').isVisible = d['mode'] == 'center'
+        free = self.placed(d) is None      # on picked shafts their distance sets the belt
+        inputs.itemById('mode').isVisible = free
+        inputs.itemById('belt_teeth').isVisible = free and d['mode'] == 'teeth'
+        inputs.itemById('center').isVisible = free and d['mode'] == 'center'
+        self.shaft_visibility(inputs, d)
         inputs.itemById('flanges').isVisible = d['pulleys']
         inputs.itemById('g_bore').isVisible = d['pulleys']
         self.bore_visibility(inputs, d)
@@ -76,7 +84,10 @@ class BeltTool(addin.Tool):
     def belt(self, d):
         """(belt teeth, exact centre distance) or (None, None)."""
         prof = TM.BY_KEY[d['profile']]
-        if d['mode'] == 'teeth':
+        fr = self.placed(d)
+        if fr:
+            n = int(round(DR.belt_teeth_for(prof, d['n1'], d['n2'], fr['dist'])))
+        elif d['mode'] == 'teeth':
             n = int(d['belt_teeth'])
         else:
             n = int(round(DR.belt_teeth_for(prof, d['n1'], d['n2'], max(d['center'], 1e-3))))
@@ -85,10 +96,14 @@ class BeltTool(addin.Tool):
 
     def validate(self, d):
         prof = TM.BY_KEY[d['profile']]
+        if self.place_problem(d):
+            return self.place_problem(d)
         if d['belt_width'] <= 0:
             return 'Belt width must be greater than zero.'
         n, C = self.belt(d)
         if C is None or C < DR.min_center(prof, d['n1'], d['n2']):
+            if self.placed(d):
+                return 'The shafts are too close together for these pulleys.'
             return 'That belt is too short for these pulleys (they would touch).'
         if d['pulleys']:
             room = TM.outer_radius(prof, min(d['n1'], d['n2'])) - prof.height - 1.0
@@ -106,7 +121,22 @@ class BeltTool(addin.Tool):
         R1, R2 = TM.pitch_radius(prof, d['n1']), TM.pitch_radius(prof, d['n2'])
         lines = ['<b>%d-tooth belt</b> (%.0f mm long): centre distance <b>%.3f mm</b>'
                  % (n, n * prof.pitch, C)]
-        if d['mode'] == 'center':
+        fr = self.placed(d)
+        if fr:
+            lines.append('The shafts are <b>%.3f mm</b> apart: the belt is %.3f mm %s '
+                         'than that (%s).'
+                         % (fr['dist'], abs(C - fr['dist']),
+                            'shorter' if C <= fr['dist'] else 'longer',
+                            'tight' if C <= fr['dist'] else 'slack'))
+            exact = DR.belt_teeth_for(prof, d['n1'], d['n2'], fr['dist'])
+            lo, hi = int(math.floor(exact)), int(math.ceil(exact))
+            opts = []
+            for k in sorted(set((lo, hi))):
+                c = DR.belt_center(prof, d['n1'], d['n2'], k)
+                if c:
+                    opts.append('%dT at %.2f mm' % (k, c))
+            lines.append('Belts around that distance: %s' % ', '.join(opts))
+        elif d['mode'] == 'center':
             exact = DR.belt_teeth_for(prof, d['n1'], d['n2'], d['center'])
             lo, hi = int(math.floor(exact)), int(math.ceil(exact))
             opts = []
@@ -129,16 +159,24 @@ class BeltTool(addin.Tool):
         prof = TM.BY_KEY[d['profile']]
         n, _C = self.belt(d)
         outer, inner, C, ph1, ph2 = DR.belt_loops(prof, d['n1'], d['n2'], n, d['teeth_shown'])
-        z0 = 0.0
+        fr = self.placed(d)
+        # on picked shafts: pulley 2 on shaft 2, the drive centred on the
+        # plane of the move arrow
+        x2 = fr['dist'] if fr else C
+        tf = 1.0 if d['pulleys'] and d['flanges'] != 'none' else 0.0
+        mid = (tf + (d['belt_width'] + 1.0) / 2.0) if d['pulleys'] else d['belt_width'] / 2.0
+        zs = -mid if fr else 0.0
+        z0 = zs
         if d['pulleys']:
             pd = dict(d, teeth=d['n1'], extra=1.0, fit=0.0, flange_h=prof.thickness + 0.3,
                       flange_t=1.0, hub_dia=0.0, hub_len=0.0)
-            _o, tf = parts.build_pulley(design, pd, phase=ph1)
+            _o, tf = parts.build_pulley(design, pd, z=zs, phase=ph1, frame=fr)
             pd['teeth'] = d['n2']
-            parts.build_pulley(design, pd, x=C, phase=ph2)
-            z0 = tf + 0.5
+            parts.build_pulley(design, pd, x=x2, z=zs, phase=ph2, frame=fr)
+            z0 = zs + tf + 0.5
         _occ, comp = BU.new_component(design, '%s belt %dT x %g mm'
-                                      % (prof.label.split(' (')[0], n, d['belt_width']))
+                                      % (prof.label.split(' (')[0], n, d['belt_width']),
+                                      frame=fr)
         sk = BU.Sketch(comp, z0, 'Belt')
         sk.draw(outer)
         sk.draw(inner)

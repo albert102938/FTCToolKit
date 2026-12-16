@@ -27,9 +27,10 @@ from .FTCChains import FTCChains as CHAINS
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.join(HERE, 'resources')
 MENU_ID = 'FTCToolkitMenuCmd'
+VERSION = '1.1'
 MENU_NAME = 'FTC Toolkit'
 MENU_TIP = ('FTC tools in one place: Auto Pocket, and the gear, pulley, belt, sprocket and '
-            'chain generators. Pick one from the menu to open it.')
+            'chain generators. Pick one from the menu to open it. (v%s)' % VERSION)
 PANEL_ID = 'SolidCreatePanel'
 WORKSPACE_ID = 'FusionSolidEnvironment'
 PICK_EVENT = 'FTCToolkitPickTool'

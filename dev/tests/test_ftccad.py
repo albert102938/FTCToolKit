@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
 
 from ftccad import gears as GR, timing as TM, sprockets as SP, bores as BO, drive as DR  # noqa: E402
 from ftccad import shapes as S  # noqa: E402
+from ftccad import placement as PL  # noqa: E402
 
 
 def _inv(a):
@@ -241,6 +242,28 @@ def test_shafts():
     # goBILDA 16 mm square pattern: holes at the corners of a 16 mm square
     cs = [lp[0].c for lp in BO.pattern_loops('gb16')]
     assert sorted(cs) == sorted([(8.0, 8.0), (-8.0, 8.0), (-8.0, -8.0), (8.0, -8.0)])
+
+
+
+def test_frame_on_two_shafts():
+    # shafts along z, 6 cm apart diagonally, picked at different heights
+    fr = PL.frame(((0.0, 0.0, 1.0), (0.0, 0.0, 2.0)), ((3.0, 4.0, -7.0), (0.0, 0.0, -1.0)), 10.0)
+    assert abs(fr['dist'] - 50.0) < 1e-9          # 5 cm across, whatever the heights
+    assert fr['ez'] == (0.0, 0.0, 1.0)
+    assert all(abs(a - b) < 1e-12 for a, b in zip(fr['ex'], (0.6, 0.8, 0.0)))
+    assert all(abs(a - b) < 1e-12 for a, b in zip(fr['ey'], (-0.8, 0.6, 0.0)))
+    assert fr['origin'] == (0.0, 0.0, 2.0)          # 10 mm up from the picked point
+    # shaft 2 is at x = dist in the frame, at any height
+    p = PL.to_world(fr, fr['dist'], 0.0, -90.0)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(p, (3.0, 4.0, -7.0)))
+    ax, ay, az = PL.turned_axes(fr, math.pi / 2)
+    assert all(abs(a - b) < 1e-12 for a, b in zip(ax, fr['ey']))
+    # crossed, same-axis and nearly parallel shafts
+    assert 'parallel' in PL.frame(((0, 0, 0), (0, 0, 1)), ((1, 0, 0), (0, 1, 0)))
+    assert 'different' in PL.frame(((0, 0, 0), (0, 0, 1)), ((0, 0, 5), (0, 0, 1)))
+    tilt = math.radians(0.2)
+    assert isinstance(PL.frame(((0, 0, 0), (0, 0, 1)), ((5, 0, 0), (math.sin(tilt), 0, math.cos(tilt)))),
+                      dict)
 
 
 if __name__ == '__main__':

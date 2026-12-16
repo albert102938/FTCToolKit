@@ -22,10 +22,32 @@ plastic** (3309 series), **#25** (ServoCity) and **#35**.
    * **Centre distance** if your shafts are already placed: the nearest chain
      at or above that distance is used, and the box shows the two nearest
      chains and their distances.
+   * Shafts already in the design? Pick them instead: see
+     [on shafts you already have](#on-shafts-you-already-have).
 4. Leave **Also make both sprockets** on to get the sprockets too (with
    **Tooth width**, **Shaft** hole and **Mounting holes**).
 5. Press **Create**. The chain and each sprocket are separate components:
    sprocket 1 at the origin, sprocket 2 on +X.
+
+## On shafts you already have
+
+If the shafts are already in your design, the drive can be built on them:
+
+1. In **Place on shafts**, pick **shaft 1**, then **shaft 2**. A shaft can be
+   * a round shaft, or the round face of a bore or bearing,
+   * a hex, REX or D shaft body (click the shaft itself),
+   * a construction axis or a sketch line.
+2. The two shafts must be parallel. Their distance apart replaces **Size by**:
+   the nearest chain at or above that distance is used, and the box says how
+   much longer it is than your shafts are apart (the slack to take up).
+3. Sprocket 1 goes on shaft 1, sprocket 2 on shaft 2, and the chain in between. The
+   chain keeps its own exact length, laid out from shaft 1, so when it is a
+   little shorter or longer than the shafts are apart it sits that much off
+   shaft 2.
+4. Drag the **arrow** on shaft 1, or type a distance in **Move along
+   shafts**, to slide the drive along the shafts.
+
+Clear the selection to go back to building the drive at the origin.
 
 ## How a chain drive is sized
 
@@ -59,6 +81,7 @@ leads to a wide end that wraps round the next link and takes its pins in
 
 | Setting | Default | What it does |
 |---|---|---|
+| **Place on shafts** | None | Two parallel shafts to build the drive on, and **Move along shafts** (see above). |
 | **Chain** | goBILDA 8 mm steel | goBILDA 8 mm steel, goBILDA 8 mm plastic, #25 (ServoCity), #35. |
 | **Sprocket 1 teeth / Sprocket 2 teeth** | 14 / 28 | |
 | **Size by** | Chain length | *Chain length (links)* or *Centre distance*. |

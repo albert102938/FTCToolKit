@@ -173,6 +173,75 @@ class Tool(object):
             return 'The hub must be bigger than the bore.'
         return ''
 
+    # -- two picked shafts and a move arrow along them (belts, chains) ---------
+    def shaft_inputs(self, inputs):
+        g = inputs.addGroupCommandInput('g_shafts', 'Place on shafts (optional)')
+        g.isExpanded = True
+        c = g.children
+        sel = c.addSelectionInput('shafts', 'Shafts',
+                                  'Pick two parallel shafts: a round face, a shaft body, an axis '
+                                  'or a sketch line')
+        for f in ('CylindricalFaces', 'SolidBodies', 'ConstructionLines', 'SketchLines'):
+            sel.addSelectionFilter(f)
+        sel.setSelectionLimits(0, 2)
+        sel.tooltip = ('Pick shaft 1, then shaft 2: a round shaft or bore face, a hex / REX / D '
+                       'shaft body, a construction axis or a sketch line. The drive is built on '
+                       'them, at their distance apart. Pick nothing to build it at the origin.')
+        off = c.addDistanceValueCommandInput('offset', 'Move along shafts',
+                                             adsk.core.ValueInput.createByReal(0.0))
+        off.tooltip = 'Drag the arrow, or type a distance, to slide the drive along the shafts.'
+        try:
+            off.hasMinimumValue = False
+            off.hasMaximumValue = False
+        except Exception:
+            pass
+        off.isVisible = False
+
+    def read_shafts(self, inputs, d):
+        """``d['place']``: the drive's frame on two picked shafts, None
+        (nothing picked) or an error message; ``d['offset']`` in mm."""
+        from . import placement as PL
+        sel = inputs.itemById('shafts')
+        off = inputs.itemById('offset')
+        d['offset'] = off.value / MM if off else 0.0
+        d['place'] = None
+        if not sel or sel.selectionCount == 0:
+            return
+        if sel.selectionCount == 1:
+            d['place'] = 'Pick the second shaft (or clear the selection).'
+            return
+        axes = [PL.axis_of(sel.selection(i).entity) for i in range(2)]
+        if None in axes:
+            d['place'] = 'Could not find the axis of a picked shaft.'
+            return
+        d['place'] = PL.frame(axes[0], axes[1], d['offset'])
+
+    def shafts_changed(self, inputs, changed_id):
+        """Put the move arrow on shaft 1 once both shafts are picked."""
+        if changed_id != 'shafts':
+            return
+        d = {}
+        self.read_shafts(inputs, d)
+        fr = d['place']
+        off = inputs.itemById('offset')
+        if isinstance(fr, dict):
+            off.setManipulator(adsk.core.Point3D.create(*fr['base']),
+                               adsk.core.Vector3D.create(*fr['ez']))
+
+    @staticmethod
+    def placed(d):
+        """The frame when the drive goes on picked shafts, else None."""
+        fr = d.get('place')
+        return fr if isinstance(fr, dict) else None
+
+    @staticmethod
+    def place_problem(d):
+        fr = d.get('place')
+        return fr if isinstance(fr, str) else ''
+
+    def shaft_visibility(self, inputs, d):
+        inputs.itemById('offset').isVisible = self.placed(d) is not None
+
     # -- settings --------------------------------------------------------------
     SETTINGS_VERSION = 2     # older saved settings (other bore options) are dropped
 
@@ -192,6 +261,8 @@ class Tool(object):
     def save(self, d):
         try:
             out = dict(d, _version=self.SETTINGS_VERSION)
+            for k in ('place', 'offset'):     # picked shafts belong to this design only
+                out.pop(k, None)
             with open(self.settings_file, 'w') as f:
                 json.dump(out, f, indent=2)
         except Exception:
