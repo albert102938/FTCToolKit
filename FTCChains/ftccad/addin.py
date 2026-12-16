@@ -19,7 +19,7 @@ class Tool(object):
     CMD_ID = ''
     NAME = ''
     TIP = ''
-    PANEL = 'SolidCreatePanel'
+    PANEL = 'SolidCreatePanel'     # None: no toolbar button (the FTC Toolkit menu opens it)
     WORKSPACE = 'FusionSolidEnvironment'
     OK_TEXT = 'Create'
     DEFAULTS = {}
@@ -303,7 +303,7 @@ class Tool(object):
             cmd_def.commandCreated.add(h)
             self.handlers.append(h)
             ws = self.ui.workspaces.itemById(self.WORKSPACE)
-            panel = ws.toolbarPanels.itemById(self.PANEL) if ws else None
+            panel = ws.toolbarPanels.itemById(self.PANEL) if ws and self.PANEL else None
             if panel and not panel.controls.itemById(self.CMD_ID):
                 panel.controls.addCommand(cmd_def)
         except Exception:
@@ -313,7 +313,7 @@ class Tool(object):
     def stop(self, context):
         try:
             ws = self.ui.workspaces.itemById(self.WORKSPACE)
-            panel = ws.toolbarPanels.itemById(self.PANEL) if ws else None
+            panel = ws.toolbarPanels.itemById(self.PANEL) if ws and self.PANEL else None
             ctrl = panel.controls.itemById(self.CMD_ID) if panel else None
             if ctrl:
                 ctrl.deleteMe()

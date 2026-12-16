@@ -7,7 +7,9 @@ through the plate (or to a depth you set). It works on any plate thickness and
 any outline, and keeps the holes that are already in it.
 
 **Also in this repository:** FTC gear, pulley, belt, sprocket and chain
-generators, five more add-ins. See [FTC_TOOLS.md](FTC_TOOLS.md).
+generators, and the **FTC Toolkit** add-in, which puts Auto Pocket and all
+five generators behind one button with a small menu. See
+[FTC_TOOLS.md](FTC_TOOLS.md).
 
 ![Pattern styles on a drivetrain side plate](docs/preview_rail.png)
 ![Pattern styles on a gearbox plate](docs/preview_gearbox.png)
@@ -129,6 +131,10 @@ the edge or a hole.
    load every time.
 
 The **Auto Pocket** button then appears in **Solid → Modify**.
+
+If you'd rather have all the FTC tools behind one button, install
+**`FTCToolkit.zip`** instead (see [FTC_TOOLS.md](FTC_TOOLS.md#installing)):
+Auto Pocket is then in the toolkit's menu.
 
 ## Using it
 

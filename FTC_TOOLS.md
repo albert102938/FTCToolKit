@@ -1,6 +1,9 @@
 # FTC gear, pulley, belt, sprocket and chain generators for Fusion 360
 
-Five more add-ins next to Auto Pocket, each installed on its own:
+Five more tools next to Auto Pocket. The easiest way to get them is the
+**FTC Toolkit** add-in, which holds all six tools behind one button (see
+[Installing](#installing)). Each tool is also still available as its own
+add-in:
 
 | Add-in | Makes |
 | --- | --- |
@@ -31,6 +34,26 @@ component. A plate made with them can then be lightened with Auto Pocket.
 
 ## Installing
 
+### FTC Toolkit (all six tools, one button)
+
+1. Download **`FTCToolkit.zip`** from this branch and unzip it. You get a
+   folder named `FTCToolkit` that holds `FTCToolkit.py`, `FTCToolkit.manifest`
+   and one sub-folder per tool.
+2. In Fusion press **Shift+S**, open the **Add-Ins** tab and click the green
+   **+** next to *My Add-Ins*.
+3. Select the `FTCToolkit` folder itself (not the folder around it), then
+   **Run**. Tick **Run on Startup** to keep it.
+4. If you installed the separate add-ins before (Auto Pocket, FTCGears, ...),
+   **Stop** them and untick their **Run on Startup**, or you get their
+   buttons as well.
+
+An **FTC Toolkit** button appears in **Solid → Create**. It opens a small menu
+with one row per tool: Auto Pocket, Gears, Pulleys, Belts, Sprockets and
+Chains. Hover a row to see a picture of what it makes; click it and the menu
+closes and that tool's full dialog opens.
+
+### One tool on its own
+
 Same as Auto Pocket, once per add-in:
 
 1. Download the ZIP from this branch (`FTCGears.zip`, `FTCPulleys.zip`,
@@ -41,7 +64,7 @@ Same as Auto Pocket, once per add-in:
 3. Select that folder itself (not the folder around it), then **Run**. Tick
    **Run on Startup** to keep it.
 
-The buttons appear in **Solid → Create**. Each dialog shows the key sizes
+The separate add-ins' buttons appear in **Solid → Create**. Each dialog shows the key sizes
 (pitch and outside diameters, centre distance, belt or chain length) and
 warnings as you type, and has a **Live preview**: what you see in the preview is
 kept when you press **Create**, so nothing is built twice. Your last settings are
@@ -201,6 +224,10 @@ python tests/test_ftc_addins_mock.py
 ```
 
 ```bash
+python tests/test_toolkit_mock.py
+```
+
+```bash
 python tools/make_zips.py
 ```
 
@@ -217,4 +244,11 @@ python tools/make_zips.py
   `tools/make_toolclips.py` the tooltip pictures (all add-ins, Auto Pocket's
   too).
   `tools/render_ftc_preview.py` draws `docs/ftc_tools.png`.
-  `tools/make_zips.py` syncs `ftccad` and builds every add-in's ZIP.
+  `tools/make_zips.py` syncs `ftccad`, assembles the toolkit and builds every
+  add-in's ZIP.
+* `FTCToolkit/FTCToolkit.py` is the menu. `tools/make_toolkit.py` copies Auto
+  Pocket and the five generators into `FTCToolkit/` as sub-packages and draws
+  the toolkit's icon and tooltip picture; edit the tools in their own folders,
+  never the copies. `tests/test_toolkit_mock.py` checks the copies are in sync,
+  that the toolkit puts only its menu button in the toolbar, and that each menu
+  row closes the menu and opens the right tool.
