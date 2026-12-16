@@ -6,12 +6,12 @@ Six design tools for FTC robots, behind one button in Fusion 360:
 
 | | Tool | What it does | Guide |
 |---|---|---|---|
-| <img src="AutoPocket/resources/32x32@2x.png" width="40"> | **Auto Pocket** | Lightens a flat plate: cuts pockets in it and leaves ribs, an edge frame and rings around the holes | [Auto Pocket guide](docs/auto-pocket.md) |
-| <img src="FTCGears/resources/32x32@2x.png" width="40"> | **Gears** | Spur, helical and herringbone gears, and the gear that meshes with them at the right distance | [Gears guide](docs/gears.md) |
-| <img src="FTCPulleys/resources/32x32@2x.png" width="40"> | **Pulleys** | GT2, GT3 and HTD 5M timing belt pulleys, with flanges | [Pulleys guide](docs/pulleys.md) |
-| <img src="FTCBelts/resources/32x32@2x.png" width="40"> | **Belts** | A closed timing belt around two pulleys, at the exact centre distance | [Belts guide](docs/belts.md) |
-| <img src="FTCSprockets/resources/32x32@2x.png" width="40"> | **Sprockets** | Sprockets for goBILDA 8 mm chain (steel or plastic), #25 and #35 | [Sprockets guide](docs/sprockets.md) |
-| <img src="FTCChains/resources/32x32@2x.png" width="40"> | **Chains** | A closed roller chain around two sprockets, link by link, at the exact centre distance | [Chains guide](docs/chains.md) |
+| <img src="src/AutoPocket/resources/32x32@2x.png" width="40"> | **Auto Pocket** | Lightens a flat plate: cuts pockets in it and leaves ribs, an edge frame and rings around the holes | [Auto Pocket guide](docs/auto-pocket.md) |
+| <img src="src/FTCGears/resources/32x32@2x.png" width="40"> | **Gears** | Spur, helical and herringbone gears, and the gear that meshes with them at the right distance | [Gears guide](docs/gears.md) |
+| <img src="src/FTCPulleys/resources/32x32@2x.png" width="40"> | **Pulleys** | GT2, GT3 and HTD 5M timing belt pulleys, with flanges | [Pulleys guide](docs/pulleys.md) |
+| <img src="src/FTCBelts/resources/32x32@2x.png" width="40"> | **Belts** | A closed timing belt around two pulleys, at the exact centre distance | [Belts guide](docs/belts.md) |
+| <img src="src/FTCSprockets/resources/32x32@2x.png" width="40"> | **Sprockets** | Sprockets for goBILDA 8 mm chain (steel or plastic), #25 and #35 | [Sprockets guide](docs/sprockets.md) |
+| <img src="src/FTCChains/resources/32x32@2x.png" width="40"> | **Chains** | A closed roller chain around two sprockets, link by link, at the exact centre distance | [Chains guide](docs/chains.md) |
 
 Every part fits goBILDA hardware out of the box: the default shaft hole is
 goBILDA's **8 mm REX** shaft, and gears, pulleys and sprockets can get
