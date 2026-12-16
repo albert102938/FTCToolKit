@@ -141,7 +141,38 @@ def axis_of(entity):
     return None
 
 
+def _native(entity):
+    """(the entity in its own component, the transform from there into the
+    design, or None). A shaft inside a linked component (or any other) is
+    picked through a stand-in whose measurements do not all come in the
+    design's space; measuring the component's own body and moving the result
+    with the component's position always agrees."""
+    ctx = getattr(entity, 'assemblyContext', None)
+    native = getattr(entity, 'nativeObject', None) if ctx else None
+    if not ctx or native is None:
+        return entity, None
+    return native, (ctx.transform2 if hasattr(ctx, 'transform2') else ctx.transform)
+
+
+def _moved(adsk, m, p=None, v=None):
+    """A point and / or direction (cm) moved by the transform ``m``."""
+    out = []
+    if p is not None:
+        q = adsk.core.Point3D.create(*p)
+        q.transformBy(m)
+        out.append(_xyz(q))
+    if v is not None:
+        w = adsk.core.Vector3D.create(*v)
+        w.transformBy(m)
+        out.append(_unit(_xyz(w)))
+    return out[0] if len(out) == 1 else tuple(out)
+
+
 def _body_axis(adsk, body):
+    native, m = _native(body)
+    if m is not None:
+        ax = _body_axis(adsk, native)
+        return None if ax is None else _moved(adsk, m, ax[0], ax[1])
     props = body.physicalProperties
     c = _xyz(props.centerOfMass)
     ok, a1, a2, a3 = props.getPrincipalAxes()
@@ -268,8 +299,12 @@ def _picked_body(adsk, entity):
 
 
 def _shaft_axis(adsk, entity):
-    """(body, point, direction) of a picked shaft, or None when what was
-    picked is not along a body's long way (a plate with a hole in it)."""
+    """(body, point, direction, transform) of a picked shaft, or None when
+    what was picked is not along a body's long way (a plate with a hole).
+
+    The body, point and direction are in the shaft's own component, with
+    the transform into the design (or None): see ``_native``."""
+    entity, m = _native(entity)
     body = _picked_body(adsk, entity)
     if not body:
         return None
@@ -280,7 +315,7 @@ def _shaft_axis(adsk, entity):
     picked = center_of(entity)
     if picked is None or picked[1] is None or abs(_dot(_unit(picked[1]), u)) < 1 - 1e-4:
         return None
-    return body, p, u
+    return body, p, u, m
 
 
 def shaft_span(entity):
@@ -295,18 +330,19 @@ def shaft_span(entity):
     found = _shaft_axis(adsk, entity)
     if found is None:
         return None
-    body, p, u = found
+    body, p, u, m = found
     ts = [_dot(_sub(q, p), u) for q in _body_points(adsk, body)]
     if not ts:
         return None
+    if m is not None:
+        p, u = _moved(adsk, m, p, u)
     return p, u, min(ts), max(ts)
 
 
 def _body_points(adsk, body):
     """Points that mark a body's extent (cm): its corners, and the centres
     and ends of its edges. A round shaft has no corners at all: its ends are
-    full circles, so their centres are what mark them. Through proxies, this
-    geometry is in the design's space."""
+    full circles, so their centres are what mark them."""
     pts = [_xyz(body.vertices.item(i).geometry) for i in range(body.vertices.count)]
     for i in range(body.edges.count):
         g = body.edges.item(i).geometry
@@ -325,7 +361,9 @@ def describe(entity):
     last_run.log when a shaft is not recognised."""
     import adsk.core
     out = ['picked: %s' % type(entity).__name__]
-    body = _picked_body(adsk, entity)
+    native, m = _native(entity)
+    out.append('in a sub-component: %s' % (m is not None))
+    body = _picked_body(adsk, native)
     if not body:
         return '\n'.join(out + ['no body found for it'])
     out.append('body: %s, %d faces, %d edges, %d vertices'
@@ -348,7 +386,7 @@ def shaft_profile(entity):
     found = _shaft_axis(adsk, entity)
     if found is None:
         return None
-    body, p, u = found
+    body, p, u, m = found
     cyls, planes = [], []
     # round edges around the shaft (its ends, also when its round face is not
     # a true cylinder, as in some imported shafts) count like round faces
@@ -365,7 +403,10 @@ def shaft_profile(entity):
         pl = adsk.core.Plane.cast(g)
         if pl:
             planes.append((_xyz(pl.origin), _xyz(pl.normal)))
-    return profile_from(p, u, cyls, planes)
+    prof = profile_from(p, u, cyls, planes)
+    if prof and m is not None and 'normal' in prof:
+        prof['normal'] = _moved(adsk, m, v=prof['normal'])
+    return prof
 
 
 def profile_from(p, u, cylinders, planes):

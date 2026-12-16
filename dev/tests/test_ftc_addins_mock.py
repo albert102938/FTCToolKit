@@ -1015,6 +1015,42 @@ def test_shaft_span_reads_a_shaft_body():
         assert span_fn(rnd.edges.item(1))[2:] == (lo, hi)
         assert PLm.shaft_profile(rnd) == {'kind': 'round', 'dia': 6.0}
         assert 'span' in PLm.describe(rnd)
+        # the same shaft in a linked component: picked through a stand-in
+        # (proxy) whose own measurements are those of the component, not of
+        # the design. The component lies along its x at its origin; the
+        # occurrence turns x into the design's z and moves it to (2, 1, -1).
+        native = FakeBody((2.5, 0.0, 0.0), (0.1, 9.0, 9.0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+                          [], [((0.0, 0, 0), (-1, 0, 0), 0.3), ((5.0, 0, 0), (1, 0, 0), 0.3)])
+
+        class Move(object):
+            def point(self, q):
+                return Point3D(q.y + 2.0, q.z + 1.0, q.x - 1.0)
+
+            def vector(self, v):
+                return Vector3D(v.y, v.z, v.x)
+        move = Move()
+
+        def p_by(self, m):
+            q = m.point(self)
+            self.x, self.y, self.z = q.x, q.y, q.z
+
+        def v_by(self, m):
+            q = m.vector(self)
+            self.x, self.y, self.z = q.x, q.y, q.z
+        Point3D.transformBy, Vector3D.transformBy = p_by, v_by
+        try:
+            proxy = FakeBody((2.5, 0.0, 0.0), (0.1, 9.0, 9.0),
+                             ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [], [])
+            proxy.nativeObject = native
+            proxy.assemblyContext = types.SimpleNamespace(transform2=move)
+            p, u, lo, hi = span_fn(proxy)
+            assert abs(abs(u[2]) - 1.0) < 1e-9, u
+            ends = sorted(p[2] + t * u[2] for t in (lo, hi))
+            assert abs(ends[0] + 1.0) < 1e-9 and abs(ends[1] - 4.0) < 1e-9, ends
+            assert abs(p[0] - 2.0) < 1e-9 and abs(p[1] - 1.0) < 1e-9, p
+            assert PLm.shaft_profile(proxy) == {'kind': 'round', 'dia': 6.0}
+        finally:
+            del Point3D.transformBy, Vector3D.transformBy
     finally:
         for (m, n), v in zip(names, saved):
             setattr(m, n, v)
