@@ -6,7 +6,7 @@
 
 * **Belts** and **Chains** can be built on shafts that are already in your
   design: pick two parallel shafts (a round face, a hex / REX / D shaft
-  body, an axis or a sketch line) and the pulleys or sprockets go on them,
+  body or its component, linked ones too, an axis or a sketch line) and the pulleys or sprockets go on them,
   with the belt or chain in between. An arrow on the shaft slides the whole
   drive along the shafts. See [Belts](belts.md#on-shafts-you-already-have)
   and [Chains](chains.md#on-shafts-you-already-have).

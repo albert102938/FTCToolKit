@@ -180,13 +180,15 @@ class Tool(object):
         g.isExpanded = True
         c = g.children
         sel = c.addSelectionInput('shafts', 'Shafts',
-                                  'Pick two parallel shafts: a round face, a shaft body, an axis '
-                                  'or a sketch line')
-        for f in ('CylindricalFaces', 'SolidBodies', 'ConstructionLines', 'SketchLines'):
+                                  'Pick two parallel shafts: a round face, a shaft body or '
+                                  'component, an axis or a sketch line')
+        for f in ('CylindricalFaces', 'SolidBodies', 'Occurrences', 'ConstructionLines',
+                  'SketchLines'):
             sel.addSelectionFilter(f)
         sel.setSelectionLimits(0, 2)
         sel.tooltip = ('Pick shaft 1, then shaft 2: a round shaft or bore face, a hex / REX / D '
-                       'shaft body, a construction axis or a sketch line. The drive is built on '
+                       'shaft body or its component (a linked one too: click it in the browser), '
+                       'a construction axis or a sketch line. The drive is built on '
                        'them, at their distance apart. Pick nothing to build it at the origin.')
         off = c.addDistanceValueCommandInput('offset', 'Move along shafts',
                                              adsk.core.ValueInput.createByReal(0.0))

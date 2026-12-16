@@ -541,7 +541,7 @@ class Point(object):
 fusion.ConstructionAxis = _caster(Axis)
 fusion.SketchPoint = _caster(Point)
 for _n in ('BRepFace', 'BRepBody', 'SketchLine', 'BRepEdge', 'SketchCircle', 'SketchArc',
-           'ConstructionPoint'):
+           'ConstructionPoint', 'Occurrence'):
     setattr(fusion, _n, _caster(type(_n, (), {})))
 core.Cylinder = _caster(type('Cylinder', (), {}))
 core.Plane = _caster(PlaneGeom)
@@ -947,110 +947,117 @@ def test_spacers():
 
 
 def test_shaft_span_reads_a_shaft_body():
-    """placement.shaft_span on a fake hex shaft (z = -1 .. 4 cm at (2, 1)) and
-    a fake plate: the shaft's ends come from its vertices, its round end edge
-    counts as the shaft, the plate (long the other way) does not."""
+    """placement on fake shaft bodies read from their faces and edges only:
+    a sharp hex shaft, a round 6 mm shaft (no corners at all), a plate with a
+    hole (not a shaft) and a shaft inside a linked component (only the
+    component, or a face, can be picked)."""
     PLm = importlib.import_module('FTCSpacers.ftccad.placement')
-    if hasattr(PLm, '_real_shaft_profile'):
-        PLm.shaft_profile = PLm._real_shaft_profile
-    if hasattr(PLm, '_real_shaft_span'):
-        span_fn = PLm._real_shaft_span
-    else:
-        span_fn = PLm.shaft_span
-
-    class FakeBody(object):
-        name = 'Shaft'
-
-        def __init__(self, center, moments, axes, pts, circles=()):
-            ok_axes = (True,) + tuple(Vector3D(*a) for a in axes)
-            self.physicalProperties = types.SimpleNamespace(
-                centerOfMass=Point3D(*center), getPrincipalAxes=lambda: ok_axes,
-                getPrincipalMomentsOfInertia=lambda: (True,) + tuple(moments))
-            self.faces = types.SimpleNamespace(count=0)
-            vs = [types.SimpleNamespace(geometry=Point3D(*q)) for q in pts]
-            self.vertices = types.SimpleNamespace(count=len(vs), item=lambda i: vs[i])
-            es = [FakeEdge(self, c, n, r) for c, n, r in circles]
-            self.edges = types.SimpleNamespace(count=len(es), item=lambda i: es[i])
-
-    class FakeEdge(object):
-        def __init__(self, body, c, n, r):
-            self.body = body
-            self.geometry = Circ(Point3D(*c), Vector3D(*n), r)
+    for name in ('shaft_span', 'shaft_profile'):
+        if hasattr(PLm, '_real_' + name):
+            setattr(PLm, name, getattr(PLm, '_real_' + name))
 
     class Circ(object):
         def __init__(self, center, normal, radius):
             self.center, self.normal, self.radius = center, normal, radius
 
-    names = ((fusion, 'BRepBody'), (fusion, 'BRepEdge'), (core, 'Circle3D'), (core, 'Arc3D'),
-             (core, 'Line3D'), (core, 'Cylinder'), (core, 'Plane'))
+    class Cyl(object):
+        def __init__(self, o, a, r):
+            self.origin, self.axis, self.radius = o, a, r
+
+    class Pl(object):
+        def __init__(self, o, n):
+            self.origin, self.normal = o, n
+
+    class Ln(object):
+        def __init__(self, a, b):
+            self.startPoint, self.endPoint = a, b
+
+    class FakeFace(object):
+        def __init__(self, body, geometry, area):
+            self.body, self.geometry, self.area = body, geometry, area
+
+    class FakeEdge(object):
+        def __init__(self, body, geometry):
+            self.body, self.geometry = body, geometry
+
+    def coll(xs):
+        return types.SimpleNamespace(count=len(xs), item=lambda i: xs[i])
+
+    class FakeBody(object):
+        def __init__(self, name, faces, edges, verts):
+            self.name = name
+            self.faces = coll([FakeFace(self, g, a) for g, a in faces])
+            self.edges = coll([FakeEdge(self, g) for g in edges])
+            self.vertices = coll([types.SimpleNamespace(geometry=Point3D(*v)) for v in verts])
+
+    class FakeOcc(object):
+        def __init__(self, bodies, children=()):
+            self.bRepBodies, self.childOccurrences = coll(bodies), coll(list(children))
+
+    P, V = Point3D, Vector3D
+
+    def round_shaft(c, z0, z1, r):
+        """A round shaft along z at (c), z0 .. z1 cm."""
+        return FakeBody('Round', [(Cyl(P(c[0], c[1], z0), V(0, 0, 1), r), 6.3 * r * (z1 - z0)),
+                                  (Pl(P(c[0], c[1], z0), V(0, 0, -1)), 3.14 * r * r),
+                                  (Pl(P(c[0], c[1], z1), V(0, 0, 1)), 3.14 * r * r)],
+                         [Circ(P(c[0], c[1], z0), V(0, 0, -1), r),
+                          Circ(P(c[0], c[1], z1), V(0, 0, 1), r)], [])
+
+    names = ((fusion, 'BRepBody'), (fusion, 'BRepEdge'), (fusion, 'BRepFace'),
+             (fusion, 'Occurrence'), (core, 'Circle3D'), (core, 'Arc3D'), (core, 'Line3D'),
+             (core, 'Cylinder'), (core, 'Plane'))
     saved = tuple(getattr(m, n, None) for m, n in names)
     fusion.BRepBody, fusion.BRepEdge = _caster(FakeBody), _caster(FakeEdge)
-    core.Circle3D, core.Arc3D = _caster(Circ), _caster(type('Arc', (), {}))
-    core.Line3D = _caster(type('Line', (), {}))
-    core.Cylinder, core.Plane = _caster(type('Cyl', (), {})), _caster(type('Pl', (), {}))
+    fusion.BRepFace, fusion.Occurrence = _caster(FakeFace), _caster(FakeOcc)
+    core.Circle3D, core.Arc3D, core.Line3D = _caster(Circ), _caster(type('Arc', (), {})), _caster(Ln)
+    core.Cylinder, core.Plane = _caster(Cyl), _caster(Pl)
     try:
-        hexes = [(2 + 0.4 * math.cos(k * math.pi / 3), 1 + 0.4 * math.sin(k * math.pi / 3), z)
-                 for k in range(6) for z in (-1.0, 4.0)]
-        shaft = FakeBody((2.0, 1.0, 1.5), (0.1, 9.0, 9.0),
-                         ((0, 0, 1), (1, 0, 0), (0, 1, 0)), hexes)
-        p, u, lo, hi = span_fn(shaft)
-        assert u == (0.0, 0.0, 1.0)
-        assert abs(p[2] + lo - (-1.0)) < 1e-9 and abs(p[2] + hi - 4.0) < 1e-9
-        # its round end edge picks the same shaft
-        end = FakeEdge(shaft, (2.0, 1.0, 4.0), (0, 0, -1), 0.4)
-        p2, u2, lo2, hi2 = span_fn(end)
-        assert (lo2, hi2) == (lo, hi)
-        # no faces along it in this fake: its size is unknown, not a guess
-        assert PLm.shaft_profile(shaft) is None
-        # a plate, long in x, with a hole along z: not a shaft
-        plate = FakeBody((0, 0, 0.2), (1.0, 5.0, 6.0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-                         [(x, y, z) for x in (-5, 5) for y in (-2, 2) for z in (0, 0.4)])
-        assert span_fn(FakeEdge(plate, (1.0, 0.0, 0.4), (0, 0, 1), 0.2)) is None
-        # a round 6 mm shaft has no corners at all: its two end circles mark
-        # its length and its size
-        rnd = FakeBody((2.0, 1.0, 1.5), (0.1, 9.0, 9.0), ((0, 0, 1), (1, 0, 0), (0, 1, 0)), [],
-                       [((2.0, 1.0, -1.0), (0, 0, -1), 0.3), ((2.0, 1.0, 4.0), (0, 0, 1), 0.3)])
-        p, u, lo, hi = span_fn(rnd)
-        assert abs(p[2] + lo + 1.0) < 1e-9 and abs(p[2] + hi - 4.0) < 1e-9
-        assert span_fn(rnd.edges.item(1))[2:] == (lo, hi)
-        assert PLm.shaft_profile(rnd) == {'kind': 'round', 'dia': 6.0}
-        assert 'span' in PLm.describe(rnd)
-        # the same shaft in a linked component: picked through a stand-in
-        # (proxy) whose own measurements are those of the component, not of
-        # the design. The component lies along its x at its origin; the
-        # occurrence turns x into the design's z and moves it to (2, 1, -1).
-        native = FakeBody((2.5, 0.0, 0.0), (0.1, 9.0, 9.0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-                          [], [((0.0, 0, 0), (-1, 0, 0), 0.3), ((5.0, 0, 0), (1, 0, 0), 0.3)])
-
-        class Move(object):
-            def point(self, q):
-                return Point3D(q.y + 2.0, q.z + 1.0, q.x - 1.0)
-
-            def vector(self, v):
-                return Vector3D(v.y, v.z, v.x)
-        move = Move()
-
-        def p_by(self, m):
-            q = m.point(self)
-            self.x, self.y, self.z = q.x, q.y, q.z
-
-        def v_by(self, m):
-            q = m.vector(self)
-            self.x, self.y, self.z = q.x, q.y, q.z
-        Point3D.transformBy, Vector3D.transformBy = p_by, v_by
-        try:
-            proxy = FakeBody((2.5, 0.0, 0.0), (0.1, 9.0, 9.0),
-                             ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [], [])
-            proxy.nativeObject = native
-            proxy.assemblyContext = types.SimpleNamespace(transform2=move)
-            p, u, lo, hi = span_fn(proxy)
-            assert abs(abs(u[2]) - 1.0) < 1e-9, u
+        # a sharp 8 mm hex (across the corners), z = -1 .. 4 cm at (2, 1)
+        R = 0.4
+        corners = [(2 + R * math.cos(k * math.pi / 3), 1 + R * math.sin(k * math.pi / 3))
+                   for k in range(6)]
+        sides = []
+        for k in range(6):
+            a = k * math.pi / 3 + math.pi / 6
+            n = (math.cos(a), math.sin(a), 0.0)
+            sides.append((Pl(P(2 + 0.3464 * n[0], 1 + 0.3464 * n[1], 0), V(*n)), 0.4 * 5))
+        hexb = FakeBody('Hex', sides + [(Pl(P(2, 1, -1), V(0, 0, -1)), 0.4),
+                                        (Pl(P(2, 1, 4), V(0, 0, 1)), 0.4)],
+                        [Ln(P(x, y, z), P(x, y, -1 if z > 0 else 4)) for x, y in corners
+                         for z in (4.0,)],
+                        [(x, y, z) for x, y in corners for z in (-1.0, 4.0)])
+        p, u, lo, hi = PLm.shaft_span(hexb)
+        assert abs(abs(u[2]) - 1) < 1e-9 and abs(p[0] - 2) < 1e-9 and abs(p[1] - 1) < 1e-9, (p, u)
+        ends = sorted(p[2] + t * u[2] for t in (lo, hi))
+        assert abs(ends[0] + 1) < 1e-9 and abs(ends[1] - 4) < 1e-9, ends
+        prof = PLm.shaft_profile(hexb)
+        assert prof['kind'] == 'hex' and abs(prof['flat'] - 6.928) < 1e-2, prof
+        # a round 6 mm shaft: no corners, its end circles mark its length
+        rnd = round_shaft((2.0, 1.0), -1.0, 4.0, 0.3)
+        for pick in (rnd, rnd.faces.item(0), rnd.edges.item(1)):
+            p, u, lo, hi = PLm.shaft_span(pick)
             ends = sorted(p[2] + t * u[2] for t in (lo, hi))
-            assert abs(ends[0] + 1.0) < 1e-9 and abs(ends[1] - 4.0) < 1e-9, ends
-            assert abs(p[0] - 2.0) < 1e-9 and abs(p[1] - 1.0) < 1e-9, p
-            assert PLm.shaft_profile(proxy) == {'kind': 'round', 'dia': 6.0}
-        finally:
-            del Point3D.transformBy, Vector3D.transformBy
+            assert abs(ends[0] + 1) < 1e-9 and abs(ends[1] - 4) < 1e-9, (pick, ends)
+            assert PLm.shaft_profile(pick) == {'kind': 'round', 'dia': 6.0}
+        assert 'span' in PLm.describe(rnd.faces.item(0))
+        # a bearing-like ring (a hole, short for its width): not a shaft
+        ring = round_shaft((0.0, 0.0), 0.0, 0.7, 1.1)
+        assert PLm.shaft_span(ring) is None and PLm.shaft_span(ring.faces.item(0)) is None
+        # a plate with a hole in it: not a shaft either
+        plate = FakeBody('Plate', [(Cyl(P(1, 0, 0), V(0, 0, 1), 0.2), 0.5),
+                                   (Pl(P(0, 0, 0), V(0, 0, -1)), 40), (Pl(P(0, 0, 0.4), V(0, 0, 1)), 40)],
+                         [Circ(P(1, 0, 0.4), V(0, 0, 1), 0.2)],
+                         [(x, y, z) for x in (-5, 5) for y in (-2, 2) for z in (0, 0.4)])
+        assert PLm.shaft_span(plate.faces.item(0)) is None
+        # a linked component: picked whole (its shaft found inside it, also in
+        # a component inside it), placed on its axis
+        occ = FakeOcc([], [FakeOcc([round_shaft((-3.0, 2.0), 0.0, 6.0, 0.3)])])
+        p, u, lo, hi = PLm.shaft_span(occ)
+        assert abs(p[0] + 3) < 1e-9 and abs(p[1] - 2) < 1e-9 and abs(hi - lo - 6) < 1e-9
+        c = PLm.center_of(occ)
+        assert abs(c[0][0] + 3) < 1e-9 and abs(abs(c[1][2]) - 1) < 1e-9
+        assert PLm.shaft_profile(occ) == {'kind': 'round', 'dia': 6.0}
     finally:
         for (m, n), v in zip(names, saved):
             setattr(m, n, v)

@@ -36,6 +36,7 @@ If the shafts are already in your design, the drive can be built on them:
 1. In **Place on shafts**, pick **shaft 1**, then **shaft 2**. A shaft can be
    * a round shaft, or the round face of a bore or bearing,
    * a hex, REX or D shaft body (click the shaft itself),
+   * the shaft's component, also a linked one (click it in the browser),
    * a construction axis or a sketch line.
 2. The two shafts must be parallel. Their distance apart replaces **Size by**:
    the nearest chain at or above that distance is used, and the box says how

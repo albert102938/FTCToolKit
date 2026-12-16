@@ -118,6 +118,12 @@ def axis_of(entity):
     if body:
         return _body_axis(adsk, body)
 
+    occ = adsk.fusion.Occurrence.cast(entity)
+    if occ:
+        # a whole component (a shaft from goBILDA, linked or not): its shaft
+        found = _shaft_axis(adsk, occ)
+        return (found[1], found[2]) if found else None
+
     axis = adsk.fusion.ConstructionAxis.cast(entity)
     if axis:
         line = axis.geometry
@@ -141,63 +147,102 @@ def axis_of(entity):
     return None
 
 
-def _native(entity):
-    """(the entity in its own component, the transform from there into the
-    design, or None). A shaft inside a linked component (or any other) is
-    picked through a stand-in whose measurements do not all come in the
-    design's space; measuring the component's own body and moving the result
-    with the component's position always agrees."""
-    ctx = getattr(entity, 'assemblyContext', None)
-    native = getattr(entity, 'nativeObject', None) if ctx else None
-    if not ctx or native is None:
-        return entity, None
-    return native, (ctx.transform2 if hasattr(ctx, 'transform2') else ctx.transform)
+def _faces_of(adsk, body):
+    """A body's shape, in the design's space (cm), read from its faces and
+    edges only, so it works the same for a body in a linked component:
+    (round faces [(origin, axis, radius, area)], flat faces [(origin,
+    normal, area)], points [(point, radius)]: its corners (radius 0) and the
+    centres of its round edges with their radius)."""
+    cyls, planes, pts = [], [], []
+    for i in range(body.faces.count):
+        f = body.faces.item(i)
+        g = f.geometry
+        cyl = adsk.core.Cylinder.cast(g)
+        if cyl:
+            cyls.append((_xyz(cyl.origin), _xyz(cyl.axis), cyl.radius, f.area))
+            continue
+        pl = adsk.core.Plane.cast(g)
+        if pl:
+            planes.append((_xyz(pl.origin), _xyz(pl.normal), f.area))
+    for i in range(body.vertices.count):
+        pts.append((_xyz(body.vertices.item(i).geometry), 0.0))
+    for i in range(body.edges.count):
+        g = body.edges.item(i).geometry
+        c = adsk.core.Circle3D.cast(g) or adsk.core.Arc3D.cast(g)
+        if c:
+            pts.append((_xyz(c.center), c.radius))
+            continue
+        ln = adsk.core.Line3D.cast(g)
+        if ln:
+            pts.extend([(_xyz(ln.startPoint), 0.0), (_xyz(ln.endPoint), 0.0)])
+    return cyls, planes, pts
 
 
-def _moved(adsk, m, p=None, v=None):
-    """A point and / or direction (cm) moved by the transform ``m``."""
-    out = []
-    if p is not None:
-        q = adsk.core.Point3D.create(*p)
-        q.transformBy(m)
-        out.append(_xyz(q))
-    if v is not None:
-        w = adsk.core.Vector3D.create(*v)
-        w.transformBy(m)
-        out.append(_unit(_xyz(w)))
-    return out[0] if len(out) == 1 else tuple(out)
+def axis_from_faces(cyls, planes, pts, u=None):
+    """The long axis (point, unit direction) of a shaft-like body from its
+    faces (see ``_faces_of``), or None. With ``u`` given, only the point.
+
+    The direction is the one most of its surface runs along: round faces
+    around it, flat faces beside it. The point is the axis of its biggest
+    round face along it (a round or D shaft), else the middle of its corners
+    (a hex or REX shaft)."""
+    if u is None:
+        cands = [_unit(a) for _o, a, _r, _ar in cyls]
+        side = [_unit(n) for _o, n, _a in planes][:40]
+        for i in range(len(side)):
+            for j in range(i + 1, len(side)):
+                c = _cross(side[i], side[j])
+                if math.sqrt(_dot(c, c)) > 0.1:
+                    cands.append(_unit(c))
+        best = None
+        for v in cands:
+            if v is None:
+                continue
+            score = sum(ar for _o, a, _r, ar in cyls if abs(_dot(_unit(a), v)) > 1 - 1e-4)
+            score += sum(ar for _o, n, ar in planes if abs(_dot(_unit(n), v)) < 1e-4)
+            if best is None or score > best[0] + 1e-12:
+                best = (score, v)
+        if best is None:
+            return None
+        u = best[1]
+    u = _unit(u)
+    along = [(o, r) for o, a, r, _ar in cyls if abs(_dot(_unit(a), u)) > 1 - 1e-4]
+    if along:
+        o, r = max(along, key=lambda t: t[1])
+        if r >= 0.15:                 # not a small round on a corner
+            return o, u
+    if not pts:
+        return (along[0][0], u) if along else None
+    n = float(len(pts))
+    mid = tuple(sum(q[k] for q, _r in pts) / n for k in range(3))
+    return mid, u
+
+
+def shaft_extent(p, u, pts):
+    """(lo, hi, width) of a body along the line ``p`` + t ``u`` (cm): where
+    it starts and ends along it, and how wide it is across it."""
+    lo = hi = None
+    reach = 0.0
+    for q, r in pts:
+        t = _dot(_sub(q, p), u)
+        lo = t if lo is None else min(lo, t)
+        hi = t if hi is None else max(hi, t)
+        off = _sub(q, _project(q, p, u))
+        reach = max(reach, math.sqrt(_dot(off, off)) + r)
+    if lo is None:
+        return None
+    return lo, hi, 2 * reach
+
+
+def is_shaft(lo, hi, width):
+    """A body this long for its width is a shaft (a plate or a bearing with a
+    hole in it is not)."""
+    return width > 0 and hi - lo >= 1.5 * width
 
 
 def _body_axis(adsk, body):
-    native, m = _native(body)
-    if m is not None:
-        ax = _body_axis(adsk, native)
-        return None if ax is None else _moved(adsk, m, ax[0], ax[1])
-    props = body.physicalProperties
-    c = _xyz(props.centerOfMass)
-    ok, a1, a2, a3 = props.getPrincipalAxes()
-    ok2, i1, i2, i3 = props.getPrincipalMomentsOfInertia()
-    if not (ok and ok2):
-        return None
-    # a shaft turns most easily about its length
-    u = _unit(_xyz(min(((i1, a1), (i2, a2), (i3, a3)), key=lambda t: t[0])[1]))
-    # a round face around the middle (a D shaft's) gives the exact axis;
-    # the small rounds on a REX shaft's corners are off-centre and are skipped
-    best = None
-    for i in range(body.faces.count):
-        cyl = adsk.core.Cylinder.cast(body.faces.item(i).geometry)
-        if not cyl:
-            continue
-        v = _unit(_xyz(cyl.axis))
-        if v is None or abs(_dot(v, u)) < 1 - 1e-6:
-            continue
-        o = _xyz(cyl.origin)
-        off = _sub(c, _project(c, o, v))
-        if math.sqrt(_dot(off, off)) < 0.5 * cyl.radius and (best is None or cyl.radius > best[0]):
-            best = (cyl.radius, o, v)
-    if best:
-        return _project(c, best[1], best[2]), u
-    return c, u
+    """A body's long axis (point, direction) in the design's space, or None."""
+    return axis_from_faces(*_faces_of(adsk, body))
 
 
 # -- a part between two faces, on a centre (spacers) --------------------------
@@ -284,97 +329,103 @@ def center_of(entity):
     return axis_of(entity)
 
 
-def _picked_body(adsk, entity):
-    """The body of a shaft picked by its body, a round face or a round edge."""
-    import adsk.fusion
-    face = adsk.fusion.BRepFace.cast(entity)
-    edge = adsk.fusion.BRepEdge.cast(entity)
-    if face:
-        return face.body
-    if edge:
-        if not (adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)):
-            return None
-        return edge.body
-    return adsk.fusion.BRepBody.cast(entity) or None
+def _bodies_in(adsk, occ):
+    """The solid bodies of a component and of the ones inside it."""
+    out = [occ.bRepBodies.item(i) for i in range(occ.bRepBodies.count)]
+    for i in range(occ.childOccurrences.count):
+        out.extend(_bodies_in(adsk, occ.childOccurrences.item(i)))
+    return out
 
 
 def _shaft_axis(adsk, entity):
-    """(body, point, direction, transform) of a picked shaft, or None when
-    what was picked is not along a body's long way (a plate with a hole).
+    """(body, point, direction) of a picked shaft, in the design's space, or
+    None when what was picked is not on a shaft.
 
-    The body, point and direction are in the shaft's own component, with
-    the transform into the design (or None): see ``_native``."""
-    entity, m = _native(entity)
-    body = _picked_body(adsk, entity)
-    if not body:
-        return None
-    ax = _body_axis(adsk, body)
-    if ax is None:
-        return None
-    p, u = ax
-    picked = center_of(entity)
-    if picked is None or picked[1] is None or abs(_dot(_unit(picked[1]), u)) < 1 - 1e-4:
-        return None
-    return body, p, u, m
+    The shaft can be picked by its body, any of its round faces, the round
+    edge at its end, or its whole component (all a linked component lets you
+    pick). It counts as a shaft when its body is long for its width."""
+    import adsk.fusion
+    pick = None                          # (point, direction, radius) picked
+    face = adsk.fusion.BRepFace.cast(entity)
+    edge = adsk.fusion.BRepEdge.cast(entity)
+    occ = adsk.fusion.Occurrence.cast(entity)
+    if face:
+        cyl = adsk.core.Cylinder.cast(face.geometry)
+        if not cyl:
+            return None
+        pick = (_xyz(cyl.origin), _unit(_xyz(cyl.axis)), cyl.radius)
+        bodies = [face.body]
+    elif edge:
+        c = adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)
+        if not c:
+            return None
+        pick = (_xyz(c.center), _unit(_xyz(c.normal)), c.radius)
+        bodies = [edge.body]
+    elif occ:
+        bodies = _bodies_in(adsk, occ)
+    else:
+        body = adsk.fusion.BRepBody.cast(entity)
+        bodies = [body] if body else []
+    best = None
+    for body in bodies:
+        if not body:
+            continue
+        cyls, planes, pts = _faces_of(adsk, body)
+        if pick is not None and pick[2] >= 0.15:
+            ax = (pick[0], pick[1])      # a round shaft's face or end: its axis
+        else:
+            ax = axis_from_faces(cyls, planes, pts, pick[1] if pick else None)
+        if ax is None:
+            continue
+        ext = shaft_extent(ax[0], ax[1], pts)
+        if ext is None or not is_shaft(*ext):
+            continue
+        if best is None or ext[1] - ext[0] > best[0]:
+            best = (ext[1] - ext[0], body, ax[0], ax[1])
+    return best[1:] if best else None
 
 
 def shaft_span(entity):
     """For a picked shaft: (point, direction, lo, hi), the shaft running from
     point + lo * direction to point + hi * direction (cm); None when what was
-    picked is not on a shaft.
-
-    The shaft can be picked by its body, any of its round faces or the round
-    edge at its end. A body counts as a shaft when it is long along the
-    picked axis (a plate with a hole in it does not)."""
+    picked is not on a shaft."""
     import adsk.core
     found = _shaft_axis(adsk, entity)
     if found is None:
         return None
-    body, p, u, m = found
-    ts = [_dot(_sub(q, p), u) for q in _body_points(adsk, body)]
-    if not ts:
-        return None
-    if m is not None:
-        p, u = _moved(adsk, m, p, u)
-    return p, u, min(ts), max(ts)
-
-
-def _body_points(adsk, body):
-    """Points that mark a body's extent (cm): its corners, and the centres
-    and ends of its edges. A round shaft has no corners at all: its ends are
-    full circles, so their centres are what mark them."""
-    pts = [_xyz(body.vertices.item(i).geometry) for i in range(body.vertices.count)]
-    for i in range(body.edges.count):
-        g = body.edges.item(i).geometry
-        c = adsk.core.Circle3D.cast(g) or adsk.core.Arc3D.cast(g)
-        if c:
-            pts.append(_xyz(c.center))
-            continue
-        ln = adsk.core.Line3D.cast(g)
-        if ln:
-            pts.extend([_xyz(ln.startPoint), _xyz(ln.endPoint)])
-    return pts
+    body, p, u = found
+    ext = shaft_extent(p, u, _faces_of(adsk, body)[2])
+    return p, u, ext[0], ext[1]
 
 
 def describe(entity):
     """A few lines on what was picked and how it reads as a shaft, for
     last_run.log when a shaft is not recognised."""
     import adsk.core
+    import adsk.fusion
     out = ['picked: %s' % type(entity).__name__]
-    native, m = _native(entity)
-    out.append('in a sub-component: %s' % (m is not None))
-    body = _picked_body(adsk, native)
-    if not body:
-        return '\n'.join(out + ['no body found for it'])
-    out.append('body: %s, %d faces, %d edges, %d vertices'
-               % (body.name, body.faces.count, body.edges.count, body.vertices.count))
-    kinds = {}
-    for i in range(body.faces.count):
-        k = type(body.faces.item(i).geometry).__name__
-        kinds[k] = kinds.get(k, 0) + 1
-    out.append('faces: %s' % kinds)
-    out.append('long axis: %r' % (_body_axis(adsk, body),))
-    out.append('picked centre: %r' % (center_of(entity),))
+    occ = adsk.fusion.Occurrence.cast(entity)
+    face = adsk.fusion.BRepFace.cast(entity)
+    edge = adsk.fusion.BRepEdge.cast(entity)
+    if occ:
+        bodies = _bodies_in(adsk, occ)
+    elif face or edge:
+        bodies = [(face or edge).body]
+        out.append('its geometry: %s' % type((face or edge).geometry).__name__)
+    else:
+        bodies = [adsk.fusion.BRepBody.cast(entity)]
+    for body in bodies:
+        if not body:
+            out.append('no body')
+            continue
+        cyls, planes, pts = _faces_of(adsk, body)
+        out.append('body %s: %d faces (%d round, %d flat), %d edges, %d vertices'
+                   % (body.name, body.faces.count, len(cyls), len(planes),
+                      body.edges.count, body.vertices.count))
+        ax = axis_from_faces(cyls, planes, pts)
+        out.append('  long axis: %r' % (ax,))
+        if ax:
+            out.append('  along it (lo, hi, width cm): %r' % (shaft_extent(ax[0], ax[1], pts),))
     out.append('span: %r' % (shaft_span(entity),))
     out.append('profile: %r' % (shaft_profile(entity),))
     return '\n'.join(out)
@@ -386,27 +437,16 @@ def shaft_profile(entity):
     found = _shaft_axis(adsk, entity)
     if found is None:
         return None
-    body, p, u, m = found
-    cyls, planes = [], []
+    body, p, u = found
+    cyls, planes, pts = _faces_of(adsk, body)
     # round edges around the shaft (its ends, also when its round face is not
     # a true cylinder, as in some imported shafts) count like round faces
+    rounds = [(o, a, r) for o, a, r, _ar in cyls]
     for i in range(body.edges.count):
         c = adsk.core.Circle3D.cast(body.edges.item(i).geometry)
         if c:
-            cyls.append((_xyz(c.center), _xyz(c.normal), c.radius))
-    for i in range(body.faces.count):
-        g = body.faces.item(i).geometry
-        cyl = adsk.core.Cylinder.cast(g)
-        if cyl:
-            cyls.append((_xyz(cyl.origin), _xyz(cyl.axis), cyl.radius))
-            continue
-        pl = adsk.core.Plane.cast(g)
-        if pl:
-            planes.append((_xyz(pl.origin), _xyz(pl.normal)))
-    prof = profile_from(p, u, cyls, planes)
-    if prof and m is not None and 'normal' in prof:
-        prof['normal'] = _moved(adsk, m, v=prof['normal'])
-    return prof
+            rounds.append((_xyz(c.center), _xyz(c.normal), c.radius))
+    return profile_from(p, u, rounds, [(o, n) for o, n, _a in planes])
 
 
 def profile_from(p, u, cylinders, planes):

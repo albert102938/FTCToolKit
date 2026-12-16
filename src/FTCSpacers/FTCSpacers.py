@@ -64,11 +64,13 @@ class SpacerTool(addin.Tool):
                          'facing sides of two plates.')
         center = inputs.addSelectionInput('center', 'On',
                                           'Pick the shaft, or the centre: a hole, circle or point')
-        for f in ('CylindricalFaces', 'CircularEdges', 'SolidBodies', 'ConstructionLines',
-                  'SketchCircles', 'SketchLines', 'SketchPoints', 'ConstructionPoints'):
+        for f in ('CylindricalFaces', 'CircularEdges', 'SolidBodies', 'Occurrences',
+                  'ConstructionLines', 'SketchCircles', 'SketchLines', 'SketchPoints',
+                  'ConstructionPoints'):
             center.addSelectionFilter(f)
         center.setSelectionLimits(1, 1)
-        center.tooltip = ('Where the spacer sits: a shaft (round face or hex / REX / D shaft body), '
+        center.tooltip = ('Where the spacer sits: a shaft (its round face, its body, or its '
+                          'component: a linked one too, clicked in the browser), '
                           'a bearing or bolt hole (its round face or edge), a sketch circle, an '
                           'axis, or a point.')
         self.choice(inputs, 'hole', 'Inside hole', HOLES, d['hole'],

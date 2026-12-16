@@ -17,7 +17,9 @@ gap, in the right place.
 2. **Between faces**: click the two flat faces the spacer goes between, for
    example the inside faces of two plates. They must be parallel.
 3. **On**: click what the spacer sits on. Any of these works:
-   * a shaft: its body, its round face or the round edge at its end;
+   * a shaft: its body, its round face, the round edge at its end, or its
+     component (a linked component lets you pick only its faces or the
+     whole component: click it in the browser);
    * a hole: its round face or its round edge (a bearing hole, a bolt hole);
    * a sketch circle, a sketch point or a construction point (the spacer is
      then square to the faces);
@@ -31,8 +33,8 @@ gap, in the right place.
 
 ## The sizes it picks
 
-When **On** is a shaft (its body, its round face or the round edge at its
-end), the tool measures the shaft from end to end and looks at where the
+When **On** is a shaft (its body, a round face, its end edge or its
+component), the tool measures the shaft from end to end and looks at where the
 spacer is along it:
 
 | The spacer is... | Inside | Outside |
@@ -61,9 +63,8 @@ whatever you pick next; the other size still follows what you pick.
 
 The box at the bottom of the window always says what it found: *over the
 shaft*, *past the end of the shaft* or *not a shaft*, and the shaft's size
-when it measured one. If it says *not a shaft*
-for a shaft, pick the shaft's body instead (in the browser, or by clicking
-it while the **On** box is active).
+when it measured one. If it says *not a shaft* for a shaft, pick the
+shaft's component in the browser instead.
 
 ## The settings
 
