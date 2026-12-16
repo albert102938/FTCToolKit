@@ -4,7 +4,7 @@
 	"id": "d9c45e08-a523-4eca-87d1-22e8562d5f88",
 	"author": "",
 	"description": {
-		"": "FTC Sprocket Generator: #25 (goBILDA), #35 and 05B roller chain sprockets (ANSI tooth form and tooth side profile) with bores, goBILDA bolt pattern and hubs, a second sprocket at the centre distance for a whole number of links, and the chain path. Made for FTC teams."
+		"": "FTC Sprocket Generator: sprockets for goBILDA 8 mm chain (steel or plastic), #25 and #35 (ANSI tooth form and tooth side profile) with 8 mm REX and other bores, goBILDA mounting holes and hubs, a second sprocket at the centre distance for a whole number of links, and the chain path. Made for FTC teams."
 	},
 	"version": "1.0.0",
 	"runOnStartup": true,

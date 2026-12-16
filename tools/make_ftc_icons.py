@@ -11,6 +11,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path.insert(0, os.path.join(ROOT, 'shared'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ftccad import gears as GR, shapes as S, sprockets as SP, timing as TM  # noqa: E402
 
@@ -218,8 +219,46 @@ def chain_icon(px):
     return cv.done()
 
 
-ICONS = {'FTCGears': gear_icon, 'FTCPulleys': pulley_icon, 'FTCBelts': belt_icon,
-         'FTCSprockets': sprocket_icon, 'FTCChains': chain_icon}
+# The icons are the same 3D scenes as the tooltip pictures (make_toolclips),
+# drawn plainer: the part as it comes out of the command, in Fusion's blue,
+# seen from the same isometric angle as Fusion's own icons.
+import make_toolclips as TC  # noqa: E402
+
+
+def _turned(groups, ang):
+    return [[TC.rot_solid(x, ang) for x in g] for g in groups]
+
+
+def _square_turn(groups):
+    """The turn about the vertical axis that lets the scene fill a square
+    icon best (a long drive then runs corner to corner)."""
+    best = None
+    for k in range(0, 180, 3):
+        ang = math.radians(k)
+        pts = [TC.proj(p[0], p[1], z) for g in _turned(groups, ang) for x in g
+               for p in x.outer for z in (x.z0, x.z1)]
+        w = max(p[0] for p in pts) - min(p[0] for p in pts)
+        h = max(p[1] for p in pts) - min(p[1] for p in pts)
+        size = max(w, h)
+        if best is None or size < best[0] - 1e-9:
+            best = (size, ang)
+    return best[1]
+
+
+def iso_icon(scene, pad=0.5):
+    groups = scene(True)
+    groups = _turned(groups, _square_turn(groups))
+
+    def make(px):
+        ss = 16 if px <= 32 else 8
+        lw = 0.75 if px <= 16 else (0.85 if px <= 32 else 0.9)
+        return TC.render(groups, px, px, (pad, pad, px - pad, px - pad), ss=ss, lw=lw)
+    return make
+
+
+ICONS = {'FTCGears': iso_icon(TC.gear_scene), 'FTCPulleys': iso_icon(TC.pulley_scene),
+         'FTCBelts': iso_icon(TC.belt_scene), 'FTCSprockets': iso_icon(TC.sprocket_scene),
+         'FTCChains': iso_icon(TC.chain_scene)}
 
 
 def main(names=None):

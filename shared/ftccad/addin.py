@@ -107,67 +107,47 @@ class Tool(object):
     def mm(inputs, id_):
         return inputs.itemById(id_).value / MM
 
-    # -- shaft bore and hub (gears, pulleys, sprockets) ---------------------------
-    BORE_DEFAULTS = {'bore_preset': 'hex5', 'bore': 'hex', 'bore_size': 5.0, 'bore_size2': 0.0,
-                     'bore_clear': 0.1, 'hub_dia': 0.0, 'hub_len': 0.0}
+    # -- shaft bore, mounting holes and hub (gears, pulleys, sprockets) ----------
+    BORE_DEFAULTS = {'bore_preset': 'rex8', 'bore_dia': 14.0, 'bore_clear': 0.1,
+                     'pattern': 'none', 'hub_dia': 0.0, 'hub_len': 0.0}
 
     def bore_inputs(self, inputs, d, hub=True):
         from . import bores as BO
-        g = inputs.addGroupCommandInput('g_bore', 'Shaft bore' + (' and hub' if hub else ''))
+        g = inputs.addGroupCommandInput('g_bore', 'Shaft bore and mounting' + (' and hub' if hub else ''))
         g.isExpanded = True
         c = g.children
-        self.choice(c, 'bore_preset', 'Shaft', [(k, t) for k, t, _v in BO.PRESETS], d['bore_preset'],
-                    'Common FTC shafts; Custom to set the bore yourself.')
-        self.choice(c, 'bore', 'Bore type', BO.TYPES, d['bore'])
-        self.length(c, 'bore_size', 'Size', d['bore_size'],
-                    'Diameter (round, D) or width across flats (hex, rounded hex).')
-        self.length(c, 'bore_size2', 'Flat / corner', d['bore_size2'],
-                    'D shaft: width across the flat. Rounded hex: diameter across the rounded corners.')
+        self.choice(c, 'bore_preset', 'Shaft', BO.SHAFT_KEYS, d['bore_preset'],
+                    '8 mm REX: goBILDA\'s shaft (7 mm hex with rounded corners). '
+                    'Round hole: any diameter, e.g. 14 mm for a goBILDA 8 mm bearing.')
+        self.length(c, 'bore_dia', 'Hole diameter', d['bore_dia'],
+                    '14 mm fits goBILDA\'s 8 mm bore flanged bearings.')
         self.length(c, 'bore_clear', 'Clearance', d['bore_clear'],
                     'Added on every side of the bore. About 0.1 mm for a 3D-printed part.')
+        self.choice(c, 'pattern', 'Mounting holes', BO.PATTERN_KEYS, d['pattern'],
+                    'goBILDA 16 mm square pattern: 4 holes for M4 screws, to bolt the part to a '
+                    'goBILDA hub (use a 14 mm round hole for the hub\'s boss).')
         if hub:
             self.length(c, 'hub_dia', 'Hub diameter', d['hub_dia'], '0 = no hub.')
             self.length(c, 'hub_len', 'Hub length', d['hub_len'], 'Hub sticking out of one face.')
 
     def read_bore(self, inputs, d):
         from . import bores as BO
-        opts = [(k, t) for k, t, _v in BO.PRESETS]
-        d['bore_preset'] = self.key_of(inputs.itemById('bore_preset'), opts)
-        d['bore'] = self.key_of(inputs.itemById('bore'), BO.TYPES)
-        for k in ('bore_size', 'bore_size2', 'bore_clear', 'hub_dia', 'hub_len'):
+        d['bore_preset'] = self.key_of(inputs.itemById('bore_preset'), BO.SHAFT_KEYS)
+        d['pattern'] = self.key_of(inputs.itemById('pattern'), BO.PATTERN_KEYS)
+        for k in ('bore_dia', 'bore_clear', 'hub_dia', 'hub_len'):
             if inputs.itemById(k):
                 d[k] = self.mm(inputs, k)
 
     def bore_changed(self, inputs, changed_id):
-        """Choosing a preset fills in the bore; editing the bore makes it Custom."""
-        from . import bores as BO
-        presets = dict((k, v) for k, _t, v in BO.PRESETS)
-        if changed_id == 'bore_preset':
-            key = self.key_of(inputs.itemById('bore_preset'), [(k, t) for k, t, _v in BO.PRESETS])
-            v = presets.get(key)
-            if v:
-                kind, size, size2 = v
-                dd = inputs.itemById('bore')
-                for i in range(dd.listItems.count):
-                    it = dd.listItems.item(i)
-                    it.isSelected = it.name == dict(BO.TYPES)[kind]
-                inputs.itemById('bore_size').value = size * MM
-                inputs.itemById('bore_size2').value = size2 * MM
-        elif changed_id in ('bore', 'bore_size', 'bore_size2'):
-            dd = inputs.itemById('bore_preset')
-            for i in range(dd.listItems.count):
-                it = dd.listItems.item(i)
-                it.isSelected = it.name == 'Custom'
+        """Nothing to fill in any more: kept so the tools can call it."""
+        return None
 
     def bore_visibility(self, inputs, d):
-        kind = d.get('bore')
-        inputs.itemById('bore_size').isVisible = kind != 'none'
-        inputs.itemById('bore_clear').isVisible = kind != 'none'
-        inputs.itemById('bore_size2').isVisible = kind in ('d', 'rhex')
+        inputs.itemById('bore_dia').isVisible = d.get('bore_preset') == 'round'
 
     def bore_loop(self, d):
         from . import bores as BO
-        return BO.bore_loop(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
+        return BO.shaft_loop(d['bore_preset'], d['bore_dia'], d['bore_clear'])
 
     @staticmethod
     def select(inp, options, key):
@@ -177,35 +157,32 @@ class Tool(object):
             it = inp.listItems.item(i)
             it.isSelected = it.name == name
 
-    def pattern_follows_preset(self, inputs):
-        """The goBILDA shaft preset brings its bolt pattern along."""
-        from . import bores as BO
-        pat = inputs.itemById('pattern')
-        if pat is None:
-            return
-        key = self.key_of(inputs.itemById('bore_preset'), [(k, t) for k, t, _v in BO.PRESETS])
-        opts = [(k, t) for k, t, _n, _b, _h, _a in BO.PATTERNS]
-        if key == 'gobilda':
-            self.select(pat, opts, 'gb16')
-        elif key != 'custom':
-            self.select(pat, opts, 'none')
-
     def bore_problem(self, d, room):
-        """A message if the bore (or hub) doesn't fit inside radius ``room``."""
+        """A message if the bore, the mounting holes or the hub don't fit
+        inside radius ``room``."""
         from . import bores as BO
-        r = BO.outer_size(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
+        r = BO.shaft_radius(d['bore_preset'], d['bore_dia'], d['bore_clear'])
         if r >= room:
             return 'The bore is too big for this part.'
+        if BO.pattern_radius(d.get('pattern', 'none')) >= room:
+            return ('The mounting holes do not fit inside this part: make it bigger or choose '
+                    'no mounting holes.')
+        if d.get('pattern', 'none') != 'none' and r > 11.3 - 2.15 - 0.8:
+            return 'The bore runs into the mounting holes: use a smaller bore.'
         if d.get('hub_dia', 0) > 0 and d['hub_dia'] / 2.0 <= r + 0.5:
             return 'The hub must be bigger than the bore.'
         return ''
 
     # -- settings --------------------------------------------------------------
+    SETTINGS_VERSION = 2     # older saved settings (other bore options) are dropped
+
     def load(self):
         d = dict(self.DEFAULTS)
         try:
             with open(self.settings_file) as f:
-                for k, v in json.load(f).items():
+                saved = json.load(f)
+            if saved.get('_version') == self.SETTINGS_VERSION:
+                for k, v in saved.items():
                     if k in d:
                         d[k] = v
         except Exception:
@@ -214,8 +191,9 @@ class Tool(object):
 
     def save(self, d):
         try:
+            out = dict(d, _version=self.SETTINGS_VERSION)
             with open(self.settings_file, 'w') as f:
-                json.dump(d, f, indent=2)
+                json.dump(out, f, indent=2)
         except Exception:
             pass
 

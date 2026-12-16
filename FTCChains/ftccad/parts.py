@@ -28,9 +28,20 @@ def build_pulley(design, d, x=0.0, y=0.0, z=0.0, phase=0.0, name=None, angle=0.0
     if d.get('hub_dia', 0) > 0 and d.get('hub_len', 0) > 0:
         BU.disc(comp, top, d['hub_len'], d['hub_dia'] / 2.0, BU.JOIN, 'Hub')
         top += d['hub_len']
-    loop = BO.bore_loop(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
-    BU.cut_loop(comp, loop, 0.0, top, 'Bore')
+    cut_mount(comp, d, top)
     return _occ, tf
+
+
+def cut_mount(comp, d, top):
+    """Cut the shaft bore and the mounting holes through 0..top mm."""
+    BU.cut_loop(comp, BO.shaft_loop(d['bore_preset'], d['bore_dia'], d['bore_clear']), 0.0, top,
+                'Bore')
+    holes = BO.pattern_loops(d.get('pattern', 'none'))
+    if holes:
+        sk = BU.Sketch(comp, 0.0, 'Mounting holes')
+        for h in holes:
+            sk.draw(h)
+        BU.extrude_all(comp, sk, top, BU.CUT)
 
 
 def build_sprocket(design, d, teeth, x=0.0, y=0.0, z=0.0, phase=0.0, name=None):
@@ -63,12 +74,5 @@ def build_sprocket(design, d, teeth, x=0.0, y=0.0, z=0.0, phase=0.0, name=None):
     if hub_r:
         BU.disc(comp, top, d['hub_len'], hub_r, BU.JOIN, 'Hub')
         top += d['hub_len']
-    bore = BO.bore_loop(d['bore'], d['bore_size'], d['bore_size2'], d['bore_clear'])
-    BU.cut_loop(comp, bore, 0.0, top, 'Bore')
-    holes = BO.pattern_loops(d.get('pattern', 'none'))
-    if holes:
-        sk = BU.Sketch(comp, 0.0, 'Bolt pattern')
-        for h in holes:
-            sk.draw(h)
-        BU.extrude_all(comp, sk, top, BU.CUT)
+    cut_mount(comp, d, top)
     return occ

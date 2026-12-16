@@ -7,13 +7,24 @@ Five more add-ins next to Auto Pocket, each installed on its own:
 | **FTC Gear Generator** (`FTCGears`) | Spur, helical and double-helical (herringbone) involute gears, optionally with the gear it meshes with, placed at the right centre distance |
 | **FTC Pulley Generator** (`FTCPulleys`) | GT2, GT3 and HTD 5M timing belt pulleys with flanges |
 | **FTC Belt Generator** (`FTCBelts`) | A closed GT2 / GT3 / HTD 5M belt around two pulleys, at the exact centre distance for its tooth count, optionally with both pulleys |
-| **FTC Sprocket Generator** (`FTCSprockets`) | #25 (goBILDA), #35 and 05B roller chain sprockets with the real tooth profile, the goBILDA 14 mm bore and bolt pattern, optionally a second one at the exact centre distance for a whole number of links |
-| **FTC Chain Generator** (`FTCChains`) | A closed #25 (goBILDA) / #35 / 05B roller chain around two sprockets, with rollers, plates and pins, at the exact centre distance for its number of links, optionally with both sprockets |
+| **FTC Sprocket Generator** (`FTCSprockets`) | Sprockets for goBILDA's 8 mm chain (steel or plastic), #25 and #35, with the real tooth profile, optionally a second one at the exact centre distance for a whole number of links |
+| **FTC Chain Generator** (`FTCChains`) | A closed goBILDA 8 mm (steel or plastic), #25 or #35 roller chain around two sprockets, with rollers, plates and pins, at the exact centre distance for its number of links, optionally with both sprockets |
 
-Gears, pulleys and sprockets all get a **shaft bore** (5 mm hex, 8 mm round,
-6 mm D, 1/2 in hex, 14 mm bearing seat, goBILDA hub mount, or any round / hex /
-rounded hex / D size, with clearance) and an optional **hub**. Hovering a
-button shows a picture of what it makes, like Fusion's own commands. Every part goes into its own new
+Gears, pulleys and sprockets all get a **shaft bore**, with clearance:
+
+* **8 mm REX** (goBILDA's shaft: a 7 mm hex with its corners rounded to
+  8 mm), the default;
+* **5 mm hex**;
+* **6 mm D**;
+* **Round hole** of any diameter, 14 mm by default (a goBILDA 8 mm bearing).
+
+They can also get **mounting holes**: goBILDA's 16 mm square pattern (4 holes
+for M4 screws at the corners of a 16 mm square), to bolt the part to a goBILDA
+hub, usually with a 14 mm round hole for the hub. Gears, pulleys and
+sprockets can also have a **hub**.
+
+Each button's icon shows the part it makes, and hovering it shows a bigger
+picture, like Fusion's own commands. Every part goes into its own new
 component. A plate made with them can then be lightened with Auto Pocket.
 
 ![Gears, pulleys, a belt drive and a chain drive](docs/ftc_tools.png)
@@ -101,16 +112,16 @@ many teeth are in mesh on the smaller pulley (6 or more is recommended).
 
 ## Sprocket Generator
 
-* **Chain**: #25 (1/4 in, the chain goBILDA and ServoCity use), #35 (3/8 in)
-  or 05B (8 mm). Thickness defaults to a typical tooth width for the chain.
+* **Chain**: goBILDA's 8 mm pitch chain, **steel** (3308 series, ISO 05B) or
+  **plastic** (3309 series); #25 (1/4 in, ServoCity) or #35 (3/8 in).
+  goBILDA's steel and plastic chains run on the same sprockets, so the teeth
+  are the same for both. Thickness defaults to a typical tooth width for the
+  chain.
 * **Seat clearance** gives the rollers extra room (raise it a little for
   3D-printed sprockets).
 * **Tooth side profile** (on by default) rounds every tooth off towards its
   tip on both faces, as machined sprockets such as goBILDA's are, so the chain
   finds its way onto the teeth. Turn it off for flat-sided teeth.
-* **Shaft**: the default is goBILDA's hub mount, a 14 mm bore with the
-  **bolt pattern** of 4 holes for M4 screws on a 16 mm circle, to bolt the
-  sprocket to a goBILDA hub. Any other bore works too.
 * **Second sprocket**: its teeth, and either the **chain length in links** or
   a **centre distance** (rounded up to the next even number of links). It is
   placed on +X at the exact centre distance for that chain, turned so a roller
@@ -146,9 +157,11 @@ Works like the belt generator:
 * The dialog shows the ratio and how many teeth the chain wraps on the smaller
   sprocket.
 
-Chain sizes used (ANSI / ISO): #25 roller 3.30 mm, 3.18 mm between the inner
-plates, pin 2.31 mm, plates 0.76 × 5.9 mm; #35 5.08 / 4.77 / 3.58 mm, plates
-1.27 × 9.0 mm; 05B 5.0 / 3.0 / 2.31 mm, plates 0.8 × 7.1 mm.
+Chain sizes used (ISO 606 / ANSI): goBILDA 8 mm steel (05B) roller 5.0 mm,
+3.0 mm between the inner plates, pin 2.31 mm, plates 0.8 × 7.1 mm; goBILDA
+8 mm plastic: same pitch, rollers and inner width, plates modelled 1.3 × 7.6 mm
+(goBILDA publishes no drawing of them); #25 3.30 / 3.18 / 2.31 mm, plates
+0.76 × 5.9 mm; #35 5.08 / 4.77 / 3.58 mm, plates 1.27 × 9.0 mm.
 
 ## Limits
 
@@ -160,11 +173,11 @@ plates, pin 2.31 mm, plates 0.76 × 5.9 mm; #35 5.08 / 4.77 / 3.58 mm, plates
   set the clearance for how you make the part.
 * Gears: external gears only (no internal gears or racks). Pulleys, belts
   and chains: two-wheel drives only (no idlers or tensioners).
-* goBILDA's own drawings weren't available while writing this. The chain is
-  the standard #25 and the teeth follow ANSI B29.1, which goBILDA's #25
-  sprockets are made to; the 14 mm bore with 4 × M4 on a 16 mm circle is
-  goBILDA's 16 mm hub pattern. Check one printed or cut part against your
-  hardware before making many.
+* goBILDA's own drawings weren't available while writing this. The 8 mm
+  chain is the standard 05B and the teeth follow the ANSI tooth form; the
+  8 mm REX bore is a 7 mm hex rounded to 8 mm; the mounting holes are 4 ×
+  Ø4.3 mm at the corners of a 16 mm square. Check one printed or cut part
+  against your hardware before making many.
 
 ## Development
 

@@ -16,38 +16,59 @@ TYPES = [
     ('rhex', 'Rounded hex'),
     ('d', 'D shaft'),
 ]
-# (type, size, size2) quick presets for common FTC shafts
-PRESETS = [
-    ('custom', 'Custom', None),
-    ('hex5', '5 mm hex', ('hex', 5.0, 0.0)),
-    ('round8', '8 mm round', ('round', 8.0, 0.0)),
-    ('d6', '6 mm D', ('d', 6.0, 5.5)),
-    ('hex12', '1/2 in hex', ('hex', 12.7, 0.0)),
-    ('bearing', '14 mm (8 mm bearing)', ('round', 14.0, 0.0)),
-    ('gobilda', 'goBILDA hub mount (14 mm)', ('round', 14.0, 0.0)),
-]
 
-# bolt patterns around the bore: (key, label, holes, bolt circle, hole dia, start angle deg)
-PATTERNS = [
-    ('none', 'None', 0, 0.0, 0.0, 0.0),
-    ('gb16', 'goBILDA 16 mm (4 x M4)', 4, 16.0, 4.3, 0.0),
+# The shafts offered in the dialogs: (key, label, (type, size, size2)).
+# goBILDA's 8 mm REX shaft is a 7 mm hex with its corners rounded off to an
+# 8 mm circle. 'round' takes its diameter from the dialog (default 14 mm,
+# the outer diameter of goBILDA's 8 mm bearings).
+SHAFTS = [
+    ('rex8', '8 mm REX (goBILDA)', ('rhex', 7.0, 8.0)),
+    ('hex5', '5 mm hex', ('hex', 5.0, 0.0)),
+    ('d6', '6 mm D', ('d', 6.0, 5.5)),
+    ('round', 'Round hole', None),
 ]
+SHAFT_KEYS = [(k, t) for k, t, _v in SHAFTS]
+
+# bolt patterns around the bore: (key, label, hole centres (mm), hole diameter)
+PATTERNS = [
+    ('none', 'None', [], 0.0),
+    ('gb16', 'goBILDA 16 mm square (4 x M4)', [(8.0, 8.0), (-8.0, 8.0), (-8.0, -8.0), (8.0, -8.0)],
+     4.3),
+]
+PATTERN_KEYS = [(k, t) for k, t, _c, _d in PATTERNS]
+
+
+def shaft_loop(key, dia=14.0, clearance=0.0):
+    """The bore outline for a shaft choice."""
+    for k, _t, v in SHAFTS:
+        if k == key:
+            if v is None:
+                return bore_loop('round', dia, 0.0, clearance)
+            return bore_loop(v[0], v[1], v[2], clearance)
+    raise ValueError('unknown shaft %r' % key)
+
+
+def shaft_radius(key, dia=14.0, clearance=0.0):
+    """Radius of the circle around the bore."""
+    loop = shaft_loop(key, dia, clearance)
+    if not loop:
+        return 0.0
+    return max(math.hypot(*p) for p in S.loop_points(loop, 0.01))
 
 
 def pattern_loops(key):
     """The bolt holes of a pattern, each a circle loop."""
-    for k, _t, n, bc, hd, a0 in PATTERNS:
-        if k == key and n:
-            return [[S.Circle(S.polar(bc / 2.0, math.radians(a0) + 2 * math.pi * i / n), hd / 2.0)]
-                    for i in range(n)]
+    for k, _t, cs, hd in PATTERNS:
+        if k == key:
+            return [[S.Circle(c, hd / 2.0)] for c in cs]
     return []
 
 
 def pattern_radius(key):
     """Outer radius of a pattern's holes (0 for none)."""
-    for k, _t, n, bc, hd, _a in PATTERNS:
-        if k == key and n:
-            return bc / 2.0 + hd / 2.0
+    for k, _t, cs, hd in PATTERNS:
+        if k == key and cs:
+            return max(math.hypot(*c) for c in cs) + hd / 2.0
     return 0.0
 
 

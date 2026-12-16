@@ -1,6 +1,7 @@
 """FTC Chain Generator (Fusion 360 add-in).
 
-A closed roller chain (#25 as goBILDA uses, #35, 05B) around two sprockets:
+A closed roller chain (goBILDA 8 mm steel or plastic, #25, #35) around two
+sprockets:
 give the chain length in links, or the centre distance you would like and it
 picks the nearest even number of links. The chain is laid out tight at the
 exact centre distance for its length, every link one pitch long and every
@@ -11,23 +12,21 @@ plates and pins. It can make both sprockets too.
 import math
 import os
 
-from .ftccad import addin, bores as BO, build as BU, parts, sprockets as SP
+from .ftccad import addin, build as BU, parts, sprockets as SP
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHAINS = [(c.key, c.label) for c in SP.CHAINS]
 MODES = [('links', 'Chain length (links)'), ('center', 'Centre distance')]
-PATTERNS = [(k, t) for k, t, _n, _b, _h, _a in BO.PATTERNS]
 
 
 class ChainTool(addin.Tool):
     CMD_ID = 'FTCChainGeneratorCmd'
     NAME = 'FTC Chain Generator'
-    TIP = ('A closed #25 (goBILDA) / #35 / 05B roller chain around two sprockets at the exact '
+    TIP = ('A closed goBILDA 8 mm (steel or plastic) / #25 / #35 chain around two sprockets at the exact '
            'centre distance, with rollers, plates and pins, optionally with the sprockets.')
-    DEFAULTS = dict(addin.Tool.BORE_DEFAULTS, chain='25', n1=16, n2=16, mode='links', links=60,
-                    center=100.0, sprockets=True, thickness=2.8, seat=0.05, chamfer=True,
-                    preview=True, bore_preset='gobilda', bore='round', bore_size=14.0,
-                    bore_size2=0.0, bore_clear=0.0, pattern='gb16')
+    DEFAULTS = dict(addin.Tool.BORE_DEFAULTS, chain='05b', n1=14, n2=28, mode='links', links=60,
+                    center=100.0, sprockets=True, thickness=2.6, seat=0.05, chamfer=True,
+                    preview=True)
 
     def build_inputs(self, inputs, d):
         self.choice(inputs, 'chain', 'Chain', CHAINS, d['chain'])
@@ -47,16 +46,13 @@ class ChainTool(addin.Tool):
         pc = p.children
         self.check(pc, 'sprockets', 'Also make both sprockets', d['sprockets'])
         self.length(pc, 'thickness', 'Tooth width', d['thickness'],
-                    'About 2.8 mm for #25, 4.3 mm for #35, 2.6 mm for 05B. The chain is '
+                    'About 2.6 mm for 8 mm chain, 2.8 mm for #25, 4.3 mm for #35. The chain is '
                     'centred on it.')
         self.length(pc, 'seat', 'Seat clearance', d['seat'],
                     'Extra room around each roller (on the radius).')
         self.check(pc, 'chamfer', 'Tooth side profile', d['chamfer'],
                    'Round the teeth off towards the tip on both faces (ANSI tooth section).')
         self.bore_inputs(inputs, d, hub=False)
-        self.choice(inputs.itemById('g_bore').children, 'pattern', 'Bolt pattern', PATTERNS,
-                    d['pattern'], 'goBILDA hub-mount pattern: 4 holes for M4 screws on a 16 mm '
-                    'circle around the 14 mm bore.')
         self.check(inputs, 'preview', 'Live preview', d['preview'])
 
     def read(self, inputs):
@@ -72,14 +68,11 @@ class ChainTool(addin.Tool):
         d['seat'] = self.mm(inputs, 'seat')
         d['chamfer'] = inputs.itemById('chamfer').value
         self.read_bore(inputs, d)
-        d['pattern'] = self.key_of(inputs.itemById('pattern'), PATTERNS)
         d['preview'] = inputs.itemById('preview').value
         return d
 
     def on_input(self, inputs, changed_id):
         self.bore_changed(inputs, changed_id)
-        if changed_id == 'bore_preset':
-            self.pattern_follows_preset(inputs)
         if changed_id == 'chain':
             ch = SP.BY_KEY[self.key_of(inputs.itemById('chain'), CHAINS)]
             inputs.itemById('thickness').value = ch.width * addin.MM
@@ -122,9 +115,6 @@ class ChainTool(addin.Tool):
             return 'That chain is too short for these sprockets (they would touch).'
         if d['sprockets']:
             room = SP.pitch_radius(ch, min(d['n1'], d['n2'])) - ch.roller / 2.0 - 1.5
-            if BO.pattern_radius(d['pattern']) >= room:
-                return ('The bolt pattern does not fit inside the smaller sprocket: use more '
-                        'teeth or no pattern.')
             return self.bore_problem(d, room)
         return ''
 

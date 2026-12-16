@@ -1,35 +1,32 @@
 """FTC Sprocket Generator (Fusion 360 add-in).
 
-Roller chain sprockets (#25 as goBILDA uses, #35, 05B) with the ANSI tooth
+Roller chain sprockets for goBILDA's 8 mm chain (steel or plastic), #25 and
+#35, with the ANSI tooth
 form in both views: the seats and flanks in the plane, and the tooth side
-profile that narrows each tooth towards its tip. Shaft bore, goBILDA bolt
-pattern and hub; optionally a second sprocket at the exact centre distance
+profile that narrows each tooth towards its tip. Shaft bore (8 mm REX by
+default), goBILDA mounting holes and hub; optionally a second sprocket at the exact centre distance
 for a whole number of links, with the chain's pitch line sketched.
 """
 
 import math
 import os
 
-from .ftccad import addin, bores as BO, build as BU, parts, shapes as S, sprockets as SP
+from .ftccad import addin, build as BU, parts, shapes as S, sprockets as SP
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHAINS = [(c.key, c.label) for c in SP.CHAINS]
 MODES = [('links', 'Chain length (links)'), ('center', 'Centre distance')]
-PATTERNS = [(k, t) for k, t, _n, _b, _h, _a in BO.PATTERNS]
-GOBILDA = dict(bore_preset='gobilda', bore='round', bore_size=14.0, bore_size2=0.0,
-               bore_clear=0.0, hub_dia=0.0, hub_len=0.0, pattern='gb16')
 
 
 class SprocketTool(addin.Tool):
     CMD_ID = 'FTCSprocketGeneratorCmd'
     NAME = 'FTC Sprocket Generator'
-    TIP = ('Roller chain sprockets (#25 like goBILDA, #35, 05B) with real tooth profiles, '
-           'shaft bore, goBILDA bolt pattern and hub, and an optional second sprocket at the '
+    TIP = ('Sprockets for goBILDA 8 mm chain (steel or plastic), #25 and #35, with real tooth '
+           'profiles, shaft bore, goBILDA mounting holes and hub, and an optional second sprocket at the '
            'exact centre distance for the chain.')
-    DEFAULTS = dict(addin.Tool.BORE_DEFAULTS, chain='25', teeth=16, thickness=2.8, seat=0.05,
+    DEFAULTS = dict(addin.Tool.BORE_DEFAULTS, chain='05b', teeth=14, thickness=2.6, seat=0.05,
                     chamfer=True, mate=0, mode='links', links=60, center=100.0, path=True,
                     preview=True)
-    DEFAULTS.update(GOBILDA)
 
     def build_inputs(self, inputs, d):
         self.choice(inputs, 'chain', 'Chain', CHAINS, d['chain'])
@@ -38,7 +35,7 @@ class SprocketTool(addin.Tool):
         c = g.children
         self.integer(c, 'teeth', 'Teeth', 6, 200, d['teeth'])
         self.length(c, 'thickness', 'Thickness', d['thickness'],
-                    'Tooth width: about 2.8 mm for #25, 4.3 mm for #35, 2.6 mm for 05B.')
+                    'Tooth width: about 2.6 mm for 8 mm chain, 2.8 mm for #25, 4.3 mm for #35.')
         self.length(c, 'seat', 'Seat clearance', d['seat'],
                     'Extra room around each roller (on the radius). Raise it a little for '
                     '3D-printed sprockets.')
@@ -57,9 +54,6 @@ class SprocketTool(addin.Tool):
         self.check(mc, 'path', 'Sketch the chain path', d['path'],
                    'A sketch of the chain pitch line around both sprockets, for checking clearances.')
         self.bore_inputs(inputs, d)
-        self.choice(inputs.itemById('g_bore').children, 'pattern', 'Bolt pattern', PATTERNS,
-                    d['pattern'], 'goBILDA hub-mount pattern: 4 holes for M4 screws on a 16 mm '
-                    'circle around the 14 mm bore.')
         self.check(inputs, 'preview', 'Live preview', d['preview'])
 
     def read(self, inputs):
@@ -75,7 +69,6 @@ class SprocketTool(addin.Tool):
         d['center'] = self.mm(inputs, 'center')
         d['path'] = inputs.itemById('path').value
         self.read_bore(inputs, d)
-        d['pattern'] = self.key_of(inputs.itemById('pattern'), PATTERNS)
         d['preview'] = inputs.itemById('preview').value
         return d
 
@@ -84,8 +77,6 @@ class SprocketTool(addin.Tool):
         if changed_id == 'chain':
             ch = SP.BY_KEY[self.key_of(inputs.itemById('chain'), CHAINS)]
             inputs.itemById('thickness').value = ch.width * addin.MM
-        if changed_id == 'bore_preset':
-            self.pattern_follows_preset(inputs)
 
     def update_visibility(self, inputs, d):
         two = d['mate'] > 0
@@ -125,8 +116,6 @@ class SprocketTool(addin.Tool):
             if C is None or C < SP.outer_radius(ch, d['teeth']) + SP.outer_radius(ch, d['mate']) + 2:
                 return 'That chain is too short for these sprockets (they would touch).'
         room = SP.pitch_radius(ch, min(d['teeth'], d['mate'] or d['teeth'])) - ch.roller / 2.0 - 1.5
-        if BO.pattern_radius(d['pattern']) >= room:
-            return 'The bolt pattern does not fit inside these teeth: use more teeth or no pattern.'
         return self.bore_problem(d, room)
 
     def info(self, d):

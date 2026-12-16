@@ -506,8 +506,9 @@ def test_gears():
     tool = load('FTCGears').tool
     for over in ({}, {'type': 'helical', 'mate': 31}, {'type': 'double', 'teeth': 13, 'mate': 40,
                                                          'hub_dia': 14.0, 'hub_len': 5.0},
-                 {'bore': 'rhex', 'bore_size': 8.0, 'bore_size2': 8.8, 'bore_preset': 'custom'},
-                 {'bore': 'none', 'bore_preset': 'custom', 'teeth': 8, 'shift': 0.4}):
+                 {'bore_preset': 'round', 'bore_dia': 14.0, 'teeth': 40, 'pattern': 'gb16'},
+                 {'bore_preset': 'hex5', 'teeth': 8, 'module': 2.0, 'shift': 0.4},
+                 {'bore_preset': 'd6', 'teeth': 30, 'module': 1.5, 'pattern': 'gb16'}):
         d, _inp = dialog(tool, over)
         assert tool.validate(d) == '', (over, tool.validate(d))
         assert 'pitch' in tool.info(d)
@@ -539,22 +540,26 @@ def test_gears():
     finally:
         fusion.SweepFeatureInput = saved
     # problems are reported, not built
-    d, _ = dialog(tool, {'teeth': 6, 'module': 0.5, 'bore': 'round', 'bore_size': 8.0,
-                         'bore_preset': 'custom'})
+    d, _ = dialog(tool, {'teeth': 6, 'module': 0.5, 'bore_preset': 'round', 'bore_dia': 8.0})
+    assert tool.validate(d)
+    d, _ = dialog(tool, {'teeth': 20, 'pattern': 'gb16'})        # holes outside a small gear
     assert tool.validate(d)
 
 
 def test_pulleys():
     tool = load('FTCPulleys').tool
     for over in ({}, {'profile': 'htd5', 'teeth': 24, 'belt_width': 9.0, 'flanges': 'one'},
-                 {'profile': 'gt3', 'flanges': 'none', 'hub_dia': 16.0, 'hub_len': 6.0}):
+                 {'profile': 'gt3', 'flanges': 'none', 'hub_dia': 16.0, 'hub_len': 6.0},
+                 {'profile': 'htd5', 'teeth': 40, 'pattern': 'gb16', 'bore_preset': 'round',
+                  'bore_dia': 14.0}):
         d, _ = dialog(tool, over)
         assert tool.validate(d) == '', (over, tool.validate(d))
         des = build(tool, d)
         o = ops(des.components[0])
         assert o[0] == ('extrude', 'new') and o[-1] == ('extrude', 'cut'), o
         n_flanges = {'both': 2, 'one': 1, 'none': 0}[d['flanges']]
-        assert len(o) == 2 + n_flanges + (1 if d['hub_dia'] > 0 else 0)
+        assert len(o) == (2 + n_flanges + (1 if d['hub_dia'] > 0 else 0)
+                          + (1 if d['pattern'] != 'none' else 0)), o
 
 
 def test_belts():
@@ -583,9 +588,10 @@ def test_sprockets():
     SP = sys.modules['FTCSprockets.ftccad.sprockets']
     for over in ({}, {'mate': 30, 'links': 70}, {'chain': '35', 'thickness': 4.3, 'teeth': 12,
                                                   'mate': 20, 'mode': 'center', 'center': 120.0},
-                 {'hub_dia': 22.0, 'hub_len': 4.0, 'pattern': 'none'},
-                 {'chamfer': False, 'teeth': 10, 'pattern': 'none', 'bore_preset': 'hex5',
-                  'bore': 'hex', 'bore_size': 5.0}):
+                 {'hub_dia': 22.0, 'hub_len': 4.0, 'teeth': 18},
+                 {'chain': '05bp', 'teeth': 18, 'bore_preset': 'round', 'bore_dia': 14.0,
+                  'pattern': 'gb16'},
+                 {'chamfer': False, 'teeth': 10, 'bore_preset': 'hex5'}):
         d, _ = dialog(tool, over)
         assert tool.validate(d) == '', (over, tool.validate(d))
         des = build(tool, d)
@@ -615,11 +621,9 @@ def test_sprockets():
             assert abs(des.components[1].transform.translation.x * 10 - C) < 1e-6
             if d['mode'] == 'center':
                 assert links % 2 == 0 and C >= d['center'] - 0.1
-    # the goBILDA shaft preset brings its bolt pattern
-    d, inputs = dialog(tool, {'bore_preset': 'hex5', 'pattern': 'none'})
-    tool.select(inputs.itemById('bore_preset'), [('gobilda', 'goBILDA hub mount (14 mm)')], 'gobilda')
-    tool.on_input(inputs, 'bore_preset')
-    assert tool.read(inputs)['pattern'] == 'gb16'
+    # mounting holes that don't fit are refused
+    d, _ = dialog(tool, {'teeth': 10, 'pattern': 'gb16', 'bore_preset': 'round'})
+    assert tool.validate(d)
 
 
 def test_chains():
@@ -627,9 +631,10 @@ def test_chains():
     for over in ({}, {'mode': 'center', 'center': 120.0, 'n1': 14, 'n2': 30},
                  {'chain': '35', 'thickness': 4.3, 'n1': 12, 'n2': 24, 'links': 50,
                   'sprockets': False},
-                 {'chain': '05b', 'thickness': 2.6, 'n1': 9, 'n2': 15, 'links': 40,
-                  'chamfer': False, 'pattern': 'none', 'bore_preset': 'hex5', 'bore': 'hex',
-                  'bore_size': 5.0}):
+                 {'chain': '05bp', 'n1': 9, 'n2': 15, 'links': 40,
+                  'chamfer': False, 'bore_preset': 'hex5'},
+                 {'chain': '25', 'thickness': 2.8, 'n1': 18, 'n2': 36, 'links': 70,
+                  'bore_preset': 'round', 'bore_dia': 14.0, 'pattern': 'gb16'}):
         d, _ = dialog(tool, over)
         assert tool.validate(d) == '', (over, tool.validate(d))
         assert 'centre distance' in tool.info(d)

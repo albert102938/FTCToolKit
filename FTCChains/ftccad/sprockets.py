@@ -12,7 +12,8 @@ from . import shapes as S
 
 
 class Chain(object):
-    def __init__(self, key, label, pitch, roller, width, inner, pin, plate_t, plate_h):
+    def __init__(self, key, label, pitch, roller, width, inner, pin, plate_t, plate_h,
+                 plastic=False):
         self.key, self.label = key, label
         self.pitch = pitch      # chain pitch
         self.roller = roller    # roller diameter
@@ -21,13 +22,23 @@ class Chain(object):
         self.pin = pin          # pin diameter
         self.plate_t = plate_t  # link plate thickness
         self.plate_h = plate_h  # link plate height
+        self.plastic = plastic  # moulded plastic chain (thicker, taller plates)
+
+    @property
+    def short(self):
+        return self.label.split(' (')[0]
 
 
-# ANSI B29.1 / ISO 606 sizes. goBILDA (and ServoCity) use #25 chain.
+# goBILDA uses 8 mm pitch chain (ISO 05B): steel (3308 series) and moulded
+# plastic (3309 series), both on the same sprockets. Steel sizes are ISO 606
+# 05B; the plastic chain's plates are modelled thicker and taller (goBILDA
+# publishes no drawing of them), its pitch and rollers match the steel chain.
+# #25 is what ServoCity uses; #35 for heavier drives.
 CHAINS = [
-    Chain('25', '#25 (1/4 in, goBILDA)', 6.35, 3.30, 2.8, 3.18, 2.31, 0.76, 5.9),
+    Chain('05b', '8 mm goBILDA steel (05B)', 8.0, 5.0, 2.6, 3.0, 2.31, 0.8, 7.1),
+    Chain('05bp', '8 mm goBILDA plastic (3309)', 8.0, 5.0, 2.6, 3.0, 2.6, 1.3, 7.6, plastic=True),
+    Chain('25', '#25 (1/4 in, ServoCity)', 6.35, 3.30, 2.8, 3.18, 2.31, 0.76, 5.9),
     Chain('35', '#35 (3/8 in)', 9.525, 5.08, 4.3, 4.77, 3.58, 1.27, 9.0),
-    Chain('05b', '05B (8 mm)', 8.0, 5.0, 2.6, 3.0, 2.31, 0.8, 7.1),
 ]
 BY_KEY = dict((c.key, c) for c in CHAINS)
 

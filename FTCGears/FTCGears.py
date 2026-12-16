@@ -9,7 +9,7 @@ so small gears get the true root fillet (and undercut).
 import math
 import os
 
-from .ftccad import addin, build as BU, gears as GR, shapes as S
+from .ftccad import addin, build as BU, gears as GR, shapes as S, parts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -161,7 +161,7 @@ class GearTool(addin.Tool):
         if d['hub_dia'] > 0 and d['hub_len'] > 0:
             BU.disc(comp, w, d['hub_len'], d['hub_dia'] / 2.0, BU.JOIN, 'Hub')
             top += d['hub_len']
-        BU.cut_loop(comp, self.bore_loop(d), 0.0, top, 'Bore')
+        parts.cut_mount(comp, d, top)
 
 
 tool = GearTool(HERE)

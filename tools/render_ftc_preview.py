@@ -93,11 +93,11 @@ def main(out):
     ax.set_title('Belt teeth sit in the pulley grooves (zoom)', fontsize=14)
     # the chain generator: a tight chain on two goBILDA-style sprockets
     ax = axs[1, 2]
-    ch = SP.BY_KEY['25']
+    ch = SP.BY_KEY['05b']
     n1, n2, links = 12, 24, 40
     C, a1, a2, rollers = SP.chain_layout(ch, n1, n2, links)
-    holes = [BO.bore_loop('round', 14.0)] + BO.pattern_loops('gb16')
-    fill(ax, SP.sprocket_profile(ch, n1, 0.05), [BO.bore_loop('hex', 5, clearance=0.1)], rot=a1)
+    holes = [BO.shaft_loop('round', 14.0)] + BO.pattern_loops('gb16')
+    fill(ax, SP.sprocket_profile(ch, n1, 0.05), [BO.shaft_loop('rex8', clearance=0.1)], rot=a1)
     fill(ax, SP.sprocket_profile(ch, n2, 0.05), holes, dx=C, rot=a2)
     for i in range(links):
         pl = S.loop_points(SP.link_plate(ch, rollers[i], rollers[(i + 1) % links]), 0.01)
@@ -105,7 +105,7 @@ def main(out):
                 ec='#3b4453', lw=0.5, zorder=6 + (i % 2))
     for c in rollers:
         ax.add_patch(plt.Circle(c, ch.pin / 2, color='#3b4453', zorder=8))
-    ax.set_title('#25 chain, %d links on 12T + 24T: centre distance %.2f mm' % (links, C),
+    ax.set_title('goBILDA 8 mm chain, %d links on 12T + 24T: centre distance %.2f mm' % (links, C),
                  fontsize=14)
     fig.tight_layout()
     fig.savefig(out, dpi=60)

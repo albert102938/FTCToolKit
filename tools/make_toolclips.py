@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(ROOT, 'shared'))
 sys.path.insert(0, os.path.join(ROOT, 'AutoPocket'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ftccad import drive as DR, gears as GR, shapes as S, sprockets as SP, timing as TM  # noqa: E402
+from ftccad import bores as BO, drive as DR, gears as GR, shapes as S, sprockets as SP, timing as TM  # noqa: E402
 
 W, H = 300, 170          # picture size (px)
 SS = 4                   # supersampling
@@ -62,39 +62,46 @@ class Solid(object):
         self.hole_walls = hole_walls or [None] * len(self.holes)
 
     def walls(self):
-        """(depth, quad corners, colour, bottom edge, corner flags) of every
-        wall that faces the viewer."""
+        """(depth, quad corners, colour, line at start, line at end) of every
+        wall that faces the viewer; the lines are the vertical edges at sharp
+        corners and where the wall turns out of sight (the silhouette)."""
         out = []
         loops = [(self.outer, self.wall)] + [(h, c or self.wall)
                                              for h, c in zip(self.holes, self.hole_walls)]
         for pts, col in loops:
             n = len(pts)
+            segs = []
             for i in range(n):
                 p, q = pts[i], pts[(i + 1) % n]
                 dx, dy = q[0] - p[0], q[1] - p[1]
                 L = math.hypot(dx, dy)
                 if L < 1e-12:
+                    segs.append(None)
                     continue
                 nrm = (dy / L, -dx / L)            # outward from the material
-                if nrm[0] + nrm[1] <= 0:           # faces away from the viewer
+                segs.append((p, q, nrm, nrm[0] + nrm[1] > 0))
+            for i, sg in enumerate(segs):
+                if sg is None or not sg[3]:
                     continue
+                p, q, nrm, _v = sg
+                prev, nxt = segs[i - 1], segs[(i + 1) % n]
+
+                def bend(u, v):
+                    return abs(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]))
+                start = prev is None or not prev[3] or bend(prev[2], nrm) > math.radians(28)
+                end = nxt is None or not nxt[3]
                 depth = p[0] + p[1] + q[0] + q[1]
                 quad = [(p[0], p[1], self.z0), (q[0], q[1], self.z0),
                         (q[0], q[1], self.z1), (p[0], p[1], self.z1)]
-                # a sharp corner at p gets a vertical edge line
-                r = pts[i - 1]
-                ex, ey = p[0] - r[0], p[1] - r[1]
-                Le = math.hypot(ex, ey) or 1.0
-                turn = abs(math.atan2(ex * dy - ey * dx, ex * dx + ey * dy)) if L else 0
-                sharp = turn > math.radians(28) and Le > 1e-9
-                out.append((depth, quad, shade(col, nrm), sharp))
+                out.append((depth, quad, shade(col, nrm), start, end))
         return out
 
 
 class Picture(object):
-    def __init__(self, w=W, h=H):
+    def __init__(self, w=W, h=H, ss=SS, lw=0.9):
         self.w, self.h = w, h
-        self.img = Image.new('RGBA', (w * SS, h * SS), (0, 0, 0, 0))
+        self.ss, self.lw = ss, lw
+        self.img = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
         self.scale, self.off = 1.0, (0.0, 0.0)
 
@@ -115,21 +122,23 @@ class Picture(object):
 
     def S(self, p3):
         x, y = proj(*p3)
-        return ((self.off[0] + x * self.scale) * SS, (self.off[1] - y * self.scale) * SS)
+        return ((self.off[0] + x * self.scale) * self.ss, (self.off[1] - y * self.scale) * self.ss)
 
     def group(self, solids):
         """Draw solids that sit side by side: walls far to near, then tops."""
-        lw = max(1, int(round(SS * 0.9)))
+        lw = max(1, int(round(self.ss * self.lw)))
         walls = []
         for s in solids:
             walls.extend(s.walls())
         walls.sort(key=lambda w: w[0])          # far (small x + y) first
-        for _d, quad, col, sharp in walls:
+        for _d, quad, col, start, end in walls:
             poly = [self.S(p) for p in quad]
             self.d.polygon(poly, fill=col)
             self.d.line([poly[0], poly[1]], fill=EDGE, width=lw)
-            if sharp:
+            if start:
                 self.d.line([poly[0], poly[3]], fill=EDGE, width=lw)
+            if end:
+                self.d.line([poly[1], poly[2]], fill=EDGE, width=lw)
         for s in solids:
             mask = Image.new('L', self.img.size, 0)
             md = ImageDraw.Draw(mask)
@@ -201,23 +210,6 @@ def autopocket_clip():
     return two_up(before, after)
 
 
-def gears_clip():
-    g1 = GR.Gear(14, 1.0)
-    g2 = GR.Gear(24, 1.0)
-    a = GR.center_distance(g1, g2)
-    t = 6.0
-    l1 = pts(g1.profile(), 0.03)
-    l2 = moved(pts(S.rotate_loop(g2.profile(), GR.mate_phase(g2)), 0.03), a)
-    b1 = circle((0, 0), 2.5)
-    b2 = circle((a, 0), 2.5)
-    pic = Picture()
-    sol = [Solid(l1, [b1], 0, t, BLUE_TOP, BLUE_WALL), Solid(l2, [b2], 0, t, BLUE_TOP, BLUE_WALL)]
-    sol = [rot_solid(s, -0.5) for s in sol]
-    pic.fit([sol], (20, 10, 280, 160))
-    pic.group(sol)
-    return pic.done()
-
-
 def rot_solid(s, ang):
     r = lambda p: S.rot(p, ang)
     out = Solid([r(p) for p in s.outer], [], s.z0, s.z1, s.top, s.wall)
@@ -226,100 +218,126 @@ def rot_solid(s, ang):
     return out
 
 
-def pulley_stack(prof, n, x=0.0, y=0.0, z0=0.0, width=6.0, flange=True, colour='blue'):
-    top, wall = (BLUE_TOP, BLUE_WALL) if colour == 'blue' else (GREY_TOP, GREY_WALL)
-    teeth = moved(pts(TM.pulley_profile(prof, n, 0.0, 0.0), 0.02), x, y)
-    bore = circle((x, y), 2.5)
-    rf = TM.outer_radius(prof, n) + 1.2
-    out = []
-    z = z0
-    if flange:
-        out.append([Solid(circle((x, y), rf), [bore], z, z + 1.0, top, wall)])
-        z += 1.0
-    out.append([Solid(teeth, [bore], z, z + width, top, wall)])
-    z += width
-    if flange:
-        out.append([Solid(circle((x, y), rf), [bore], z, z + 1.0, top, wall)])
+def shaft(key='rex8', at=(0.0, 0.0), dia=14.0):
+    return moved(pts(BO.shaft_loop(key, dia), 0.02), at[0], at[1])
+
+
+def mount_holes(at=(0.0, 0.0)):
+    return [moved(pts(lp, 0.02), at[0], at[1]) for lp in BO.pattern_loops('gb16')]
+
+
+# Each scene returns the groups of solids to draw, in order (a group is drawn
+# walls far to near, then tops). ``icon`` asks for a plainer version that
+# still reads at 16-32 px: fewer, bigger teeth and no small holes.
+def gear_scene(icon=False):
+    if icon:
+        g1, g2, t, ang = GR.Gear(8, 1.0), GR.Gear(12, 1.0), 2.6, -0.45
+    else:
+        g1, g2, t, ang = GR.Gear(18, 1.0), GR.Gear(30, 1.0), 6.0, -0.5
+    a = GR.center_distance(g1, g2)
+    l1 = pts(g1.profile(), 0.02)
+    l2 = moved(pts(S.rotate_loop(g2.profile(), GR.mate_phase(g2)), 0.02), a)
+    if icon:
+        h1, h2 = [circle((0, 0), 1.3)], [circle((a, 0), 2.0)]
+    else:
+        h1, h2 = [shaft('rex8')], [shaft('rex8', (a, 0))]
+    sol = [Solid(l1, h1, 0, t, BLUE_TOP, BLUE_WALL), Solid(l2, h2, 0, t, BLUE_TOP, BLUE_WALL)]
+    return [[rot_solid(x, ang) for x in sol]]
+
+
+def pulley_scene(icon=False):
+    """A flanged timing pulley standing on its axis: flange, teeth, flange."""
+    if icon:
+        prof, n, width, fl, rim = TM.BY_KEY['htd5'], 12, 9.0, 1.6, 2.6
+    else:
+        prof, n, width, fl, rim = TM.BY_KEY['gt2'], 20, 6.0, 1.0, 1.2
+    teeth = pts(TM.pulley_profile(prof, n, 0.0, 0.0), 0.02)
+    bore = circle((0, 0), 3.2) if icon else shaft('rex8')
+    rf = TM.outer_radius(prof, n) + rim
+    out = [[Solid(circle((0, 0), rf), [bore], 0, fl, BLUE_TOP, BLUE_WALL)],
+           [Solid(teeth, [bore], fl, fl + width, BLUE_TOP, BLUE_WALL)],
+           [Solid(circle((0, 0), rf), [bore], fl + width, 2 * fl + width, BLUE_TOP, BLUE_WALL)]]
     return out
 
 
-def pulleys_clip():
-    prof = TM.BY_KEY['gt2']
-    stacks = pulley_stack(prof, 20, width=6.0)
-    pic = Picture()
-    pic.fit(stacks, (60, 8, 240, 162))
-    for g in stacks:
-        pic.group(g)
-    return pic.done()
-
-
-def belts_clip():
-    prof = TM.BY_KEY['gt2']
-    n1, n2, bt = 16, 30, 76
-    outer, inner, C, ph1, ph2 = DR.belt_loops(prof, n1, n2, bt, True)
-    t = 6.0
+def belt_scene(icon=False):
+    if icon:
+        prof, n1, n2, bt, t, ang = TM.BY_KEY['htd5'], 10, 14, 34, 11.0, -0.55
+    else:
+        prof, n1, n2, bt, t, ang = TM.BY_KEY['gt2'], 16, 30, 76, 6.0, -0.55
+    outer, inner, C, ph1, ph2 = DR.belt_loops(prof, n1, n2, bt, not icon)
     p1 = pts(TM.pulley_profile(prof, n1, 0.0, ph1), 0.03)
     p2 = moved(pts(TM.pulley_profile(prof, n2, 0.0, ph2), 0.03), C)
     belt = Solid(pts(outer, 0.03), [pts(inner, 0.03)], 0.0, t, BLUE_TOP, BLUE_WALL)
-    pul = [Solid(p1, [circle((0, 0), 2.5)], -1.0, t + 0.6),
-           Solid(p2, [circle((C, 0), 2.5)], -1.0, t + 0.6)]
-    ang = -0.55
-    sol = [rot_solid(s, ang) for s in [belt] + pul]
-    pic = Picture()
-    pic.fit([sol], (12, 10, 288, 160))
-    # belt first (it is lower), pulleys standing a little proud of it
-    pic.group(sol[:1])
-    pic.group(sol[1:])
-    return pic.done()
+    b1 = circle((0, 0), 2.5) if icon else shaft('rex8')
+    b2 = circle((C, 0), 3.5) if icon else shaft('rex8', (C, 0))
+    pul = [Solid(p1, [b1], -1.0, t + 0.8), Solid(p2, [b2], -1.0, t + 0.8)]
+    sol = [rot_solid(x, ang) for x in [belt] + pul]
+    return [sol[:1], sol[1:]]           # belt first, pulleys stand a little proud
 
 
-def sprocket_solids(ch, n, x, phase, t, top, wall, pattern=True):
+def sprocket_solid(ch, n, x, phase, t, top, wall, holes):
     teeth = moved(pts(S.rotate_loop(SP.sprocket_profile(ch, n, 0.05), phase), 0.02), x)
-    holes = [circle((x, 0), 7.0)]
-    if pattern:
-        holes += [circle((x + 8 * math.cos(a), 8 * math.sin(a)), 2.15)
-                  for a in (0, math.pi / 2, math.pi, 1.5 * math.pi)]
     return Solid(teeth, holes, 0.0, t, top, wall)
 
 
-def sprockets_clip():
-    ch = SP.BY_KEY['25']
-    t = 2.8
-    s = sprocket_solids(ch, 22, 0.0, 0.0, t, BLUE_TOP, BLUE_WALL)
-    pic = Picture()
-    pic.fit([[s]], (55, 12, 245, 158))
-    pic.group([s])
-    return pic.done()
+def sprocket_scene(icon=False):
+    ch = SP.BY_KEY['05b']
+    if icon:
+        n, t = 10, 3.2
+        holes = [shaft('rex8')]
+    else:
+        n, t = 18, 2.6
+        holes = [shaft('round', dia=14.0)] + mount_holes()
+    return [[sprocket_solid(ch, n, 0.0, 0.0, t, BLUE_TOP, BLUE_WALL, holes)]]
 
 
-def chains_clip():
-    ch = SP.BY_KEY['25']
-    n1, n2, L = 12, 20, 42
+def chain_scene(icon=False):
+    ch = SP.BY_KEY['05b']
+    n1, n2, L = (7, 7, 16) if icon else (12, 20, 42)
     C, a, b, R = SP.chain_layout(ch, n1, n2, L)
-    t = 2.8
+    t = 2.6
     zc = t / 2.0
-    s1 = sprocket_solids(ch, n1, 0.0, a, t, GREY_TOP, GREY_WALL, pattern=False)
-    s2 = sprocket_solids(ch, n2, C, b, t, GREY_TOP, GREY_WALL)
-    s1.holes = [circle((0, 0), 2.5)]
-    s1.hole_walls = [None]
+    s1 = sprocket_solid(ch, n1, 0.0, a, t, GREY_TOP, GREY_WALL, [shaft('rex8')])
+    s2 = sprocket_solid(ch, n2, C, b, t, GREY_TOP, GREY_WALL,
+                        [shaft('rex8', (C, 0))] if icon else
+                        [shaft('round', (C, 0))] + mount_holes((C, 0)))
     z_roll = zc - ch.inner / 2.0
-    pt = ch.plate_t
-    rollers = [Solid(circle(c, ch.roller / 2.0, 0.02), [], z_roll, z_roll + ch.inner,
-                     GREY_TOP, GREY_WALL) for c in R]
-    inner = [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], z_roll + ch.inner,
-                   z_roll + ch.inner + pt, BLUE_TOP, BLUE_WALL) for i in range(0, L, 2)]
-    outer = [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], z_roll + ch.inner + pt,
-                   z_roll + ch.inner + 2 * pt, BLUE_TOP, BLUE_WALL) for i in range(1, L, 2)]
-    pins = [Solid(circle(c, ch.pin / 2.0, 0.02), [], z_roll + ch.inner + 2 * pt,
-                  z_roll + ch.inner + 2 * pt + 0.3, GREY_TOP, GREY_WALL) for c in R]
+    pt = ch.plate_t * (1.6 if icon else 1.0)
+    top_z = z_roll + ch.inner
+    inner = [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], top_z, top_z + pt,
+                   BLUE_TOP, BLUE_WALL) for i in range(0, L, 2)]
+    outer = [Solid(pts(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02), [], top_z + pt,
+                   top_z + 2 * pt, BLUE_TOP, BLUE_WALL) for i in range(1, L, 2)]
+    groups = [[s1, s2]]
+    if not icon:
+        groups.append([Solid(circle(c, ch.roller / 2.0, 0.02), [], z_roll, top_z,
+                             GREY_TOP, GREY_WALL) for c in R])
+    groups += [inner, outer]
+    if not icon:
+        groups.append([Solid(circle(c, ch.pin / 2.0, 0.02), [], top_z + 2 * pt, top_z + 2 * pt + 0.3,
+                             GREY_TOP, GREY_WALL) for c in R])
     ang = -0.55
-    groups = [[s1, s2], rollers, inner, outer, pins]
-    groups = [[rot_solid(s, ang) for s in g] for g in groups]
-    pic = Picture()
-    pic.fit(groups, (10, 12, 290, 158))
+    return [[rot_solid(x, ang) for x in g] for g in groups]
+
+
+def render(groups, w, h, box, ss=SS, lw=0.9):
+    pic = Picture(w, h, ss, lw)
+    pic.fit(groups, box)
     for g in groups:
         pic.group(g)
     return pic.done()
+
+
+def clip(scene):
+    return lambda: render(scene(False), W, H, (12, 8, 288, 162))
+
+
+gears_clip = clip(gear_scene)
+pulleys_clip = lambda: render(pulley_scene(False), W, H, (60, 8, 240, 162))  # noqa: E731
+belts_clip = clip(belt_scene)
+sprockets_clip = lambda: render(sprocket_scene(False), W, H, (55, 10, 245, 160))  # noqa: E731
+chains_clip = clip(chain_scene)
 
 
 CLIPS = {

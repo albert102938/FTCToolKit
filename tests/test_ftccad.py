@@ -182,6 +182,25 @@ def test_bores():
     assert BO.bore_loop('none', 5) is None
 
 
+def test_shafts():
+    """goBILDA REX: 7 mm across the flats, corners rounded to 8 mm."""
+    lp = BO.shaft_loop('rex8')
+    flats = [S.seg_dist((0.0, 0.0), pc.a, pc.b) for pc in lp if pc.kind == 'line']
+    assert len(flats) == 6 and all(abs(f - 3.5) < 1e-9 for f in flats)
+    corners = [pc.r for pc in lp if pc.kind == 'arc']
+    assert len(corners) == 6 and all(abs(r - 4.0) < 1e-9 for r in corners)
+    assert abs(BO.shaft_radius('round', 14.0) - 7.0) < 1e-6
+    assert abs(BO.shaft_radius('hex5') - 2.5 / math.cos(math.pi / 6)) < 1e-6
+    pts = S.loop_points(BO.shaft_loop('d6'), 0.001)
+    ys = [p[1] for p in pts]
+    assert abs(max(ys) - min(ys) - 5.5) < 2e-3
+    for key, _t in BO.SHAFT_KEYS:
+        assert S.loop_gaps(BO.shaft_loop(key, 14.0, 0.1)) < 1e-9
+    # goBILDA 16 mm square pattern: holes at the corners of a 16 mm square
+    cs = [lp[0].c for lp in BO.pattern_loops('gb16')]
+    assert sorted(cs) == sorted([(8.0, 8.0), (-8.0, 8.0), (-8.0, -8.0), (8.0, -8.0)])
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_'):
