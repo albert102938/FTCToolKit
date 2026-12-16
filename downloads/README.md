@@ -1,0 +1,17 @@
+# Downloads
+
+Ready-to-install add-ins for Fusion 360. Click a file, then the download
+button (↓).
+
+| File | What you get |
+|---|---|
+| **[FTCToolkit.zip](FTCToolkit.zip)** | **All six tools behind one button. Take this one.** |
+| [AutoPocket.zip](AutoPocket.zip) | Only Auto Pocket (button in Solid → Modify) |
+| [FTCGears.zip](FTCGears.zip) | Only the gear generator |
+| [FTCPulleys.zip](FTCPulleys.zip) | Only the pulley generator |
+| [FTCBelts.zip](FTCBelts.zip) | Only the belt generator |
+| [FTCSprockets.zip](FTCSprockets.zip) | Only the sprocket generator |
+| [FTCChains.zip](FTCChains.zip) | Only the chain generator |
+
+Install either the toolkit or the single add-ins, not both. How to install:
+[installation guide](../docs/install.md).
