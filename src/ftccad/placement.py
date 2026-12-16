@@ -296,12 +296,50 @@ def shaft_span(entity):
     if found is None:
         return None
     body, p, u = found
-    # through proxies, vertex geometry is in the design's space
-    ts = [_dot(_sub(_xyz(body.vertices.item(i).geometry), p), u)
-          for i in range(body.vertices.count)]
+    ts = [_dot(_sub(q, p), u) for q in _body_points(adsk, body)]
     if not ts:
         return None
     return p, u, min(ts), max(ts)
+
+
+def _body_points(adsk, body):
+    """Points that mark a body's extent (cm): its corners, and the centres
+    and ends of its edges. A round shaft has no corners at all: its ends are
+    full circles, so their centres are what mark them. Through proxies, this
+    geometry is in the design's space."""
+    pts = [_xyz(body.vertices.item(i).geometry) for i in range(body.vertices.count)]
+    for i in range(body.edges.count):
+        g = body.edges.item(i).geometry
+        c = adsk.core.Circle3D.cast(g) or adsk.core.Arc3D.cast(g)
+        if c:
+            pts.append(_xyz(c.center))
+            continue
+        ln = adsk.core.Line3D.cast(g)
+        if ln:
+            pts.extend([_xyz(ln.startPoint), _xyz(ln.endPoint)])
+    return pts
+
+
+def describe(entity):
+    """A few lines on what was picked and how it reads as a shaft, for
+    last_run.log when a shaft is not recognised."""
+    import adsk.core
+    out = ['picked: %s' % type(entity).__name__]
+    body = _picked_body(adsk, entity)
+    if not body:
+        return '\n'.join(out + ['no body found for it'])
+    out.append('body: %s, %d faces, %d edges, %d vertices'
+               % (body.name, body.faces.count, body.edges.count, body.vertices.count))
+    kinds = {}
+    for i in range(body.faces.count):
+        k = type(body.faces.item(i).geometry).__name__
+        kinds[k] = kinds.get(k, 0) + 1
+    out.append('faces: %s' % kinds)
+    out.append('long axis: %r' % (_body_axis(adsk, body),))
+    out.append('picked centre: %r' % (center_of(entity),))
+    out.append('span: %r' % (shaft_span(entity),))
+    out.append('profile: %r' % (shaft_profile(entity),))
+    return '\n'.join(out)
 
 
 def shaft_profile(entity):
@@ -312,6 +350,12 @@ def shaft_profile(entity):
         return None
     body, p, u = found
     cyls, planes = [], []
+    # round edges around the shaft (its ends, also when its round face is not
+    # a true cylinder, as in some imported shafts) count like round faces
+    for i in range(body.edges.count):
+        c = adsk.core.Circle3D.cast(body.edges.item(i).geometry)
+        if c:
+            cyls.append((_xyz(c.center), _xyz(c.normal), c.radius))
     for i in range(body.faces.count):
         g = body.faces.item(i).geometry
         cyl = adsk.core.Cylinder.cast(g)

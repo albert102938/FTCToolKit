@@ -99,10 +99,13 @@ class SpacerTool(addin.Tool):
         if center.selectionCount < 1:
             return None
         try:
-            return PL.shaft_profile(center.selection(0).entity)
+            found = PL.shaft_profile(center.selection(0).entity)
         except Exception:
             self._log()
             return None
+        if found is None:
+            self.note(center.selection(0).entity)
+        return found
 
     def where(self, inputs, fr):
         """'over' a picked shaft, 'past' its end, 'none' (what was picked is
@@ -116,8 +119,23 @@ class SpacerTool(addin.Tool):
             self._log()          # last_run.log: what went wrong
             return 'none'
         if span is None:
+            self.note(center.selection(0).entity)
             return 'none'
         return 'over' if PL.over_shaft(fr, span) else 'past'
+
+    def note(self, entity):
+        """What was read from the pick, into last_run.log (to tell why a
+        shaft was not recognised or measured)."""
+        try:
+            text = PL.describe(entity)
+        except Exception:
+            import traceback
+            text = traceback.format_exc()
+        try:
+            with open(self.log_file, 'w') as f:
+                f.write(text + '\n')
+        except Exception:
+            pass
 
     def on_input(self, inputs, changed_id):
         if changed_id in ('inner', 'outer'):

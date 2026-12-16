@@ -959,7 +959,9 @@ def test_shaft_span_reads_a_shaft_body():
         span_fn = PLm.shaft_span
 
     class FakeBody(object):
-        def __init__(self, center, moments, axes, pts):
+        name = 'Shaft'
+
+        def __init__(self, center, moments, axes, pts, circles=()):
             ok_axes = (True,) + tuple(Vector3D(*a) for a in axes)
             self.physicalProperties = types.SimpleNamespace(
                 centerOfMass=Point3D(*center), getPrincipalAxes=lambda: ok_axes,
@@ -967,6 +969,8 @@ def test_shaft_span_reads_a_shaft_body():
             self.faces = types.SimpleNamespace(count=0)
             vs = [types.SimpleNamespace(geometry=Point3D(*q)) for q in pts]
             self.vertices = types.SimpleNamespace(count=len(vs), item=lambda i: vs[i])
+            es = [FakeEdge(self, c, n, r) for c, n, r in circles]
+            self.edges = types.SimpleNamespace(count=len(es), item=lambda i: es[i])
 
     class FakeEdge(object):
         def __init__(self, body, c, n, r):
@@ -977,10 +981,13 @@ def test_shaft_span_reads_a_shaft_body():
         def __init__(self, center, normal, radius):
             self.center, self.normal, self.radius = center, normal, radius
 
-    saved = tuple(getattr(m, n, None) for m, n in ((fusion, 'BRepBody'), (fusion, 'BRepEdge'),
-                                                   (core, 'Circle3D'), (core, 'Arc3D')))
+    names = ((fusion, 'BRepBody'), (fusion, 'BRepEdge'), (core, 'Circle3D'), (core, 'Arc3D'),
+             (core, 'Line3D'), (core, 'Cylinder'), (core, 'Plane'))
+    saved = tuple(getattr(m, n, None) for m, n in names)
     fusion.BRepBody, fusion.BRepEdge = _caster(FakeBody), _caster(FakeEdge)
     core.Circle3D, core.Arc3D = _caster(Circ), _caster(type('Arc', (), {}))
+    core.Line3D = _caster(type('Line', (), {}))
+    core.Cylinder, core.Plane = _caster(type('Cyl', (), {})), _caster(type('Pl', (), {}))
     try:
         hexes = [(2 + 0.4 * math.cos(k * math.pi / 3), 1 + 0.4 * math.sin(k * math.pi / 3), z)
                  for k in range(6) for z in (-1.0, 4.0)]
@@ -999,8 +1006,18 @@ def test_shaft_span_reads_a_shaft_body():
         plate = FakeBody((0, 0, 0.2), (1.0, 5.0, 6.0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
                          [(x, y, z) for x in (-5, 5) for y in (-2, 2) for z in (0, 0.4)])
         assert span_fn(FakeEdge(plate, (1.0, 0.0, 0.4), (0, 0, 1), 0.2)) is None
+        # a round 6 mm shaft has no corners at all: its two end circles mark
+        # its length and its size
+        rnd = FakeBody((2.0, 1.0, 1.5), (0.1, 9.0, 9.0), ((0, 0, 1), (1, 0, 0), (0, 1, 0)), [],
+                       [((2.0, 1.0, -1.0), (0, 0, -1), 0.3), ((2.0, 1.0, 4.0), (0, 0, 1), 0.3)])
+        p, u, lo, hi = span_fn(rnd)
+        assert abs(p[2] + lo + 1.0) < 1e-9 and abs(p[2] + hi - 4.0) < 1e-9
+        assert span_fn(rnd.edges.item(1))[2:] == (lo, hi)
+        assert PLm.shaft_profile(rnd) == {'kind': 'round', 'dia': 6.0}
+        assert 'span' in PLm.describe(rnd)
     finally:
-        fusion.BRepBody, fusion.BRepEdge, core.Circle3D, core.Arc3D = saved
+        for (m, n), v in zip(names, saved):
+            setattr(m, n, v)
 
 
 # ------------------------------------------------------------- DXF export
