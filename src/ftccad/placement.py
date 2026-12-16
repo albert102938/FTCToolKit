@@ -158,3 +158,77 @@ def _body_axis(adsk, body):
     if best:
         return _project(c, best[1], best[2]), u
     return c, u
+
+
+# -- a part between two faces, on a centre (spacers) --------------------------
+def between(plane1, plane2, center):
+    """The frame of a part that runs from one face to the other along a
+    centre line, or an error message.
+
+    ``plane1``, ``plane2``: (point, normal) of the two faces, in cm.
+    ``center``: (point, direction or None) in cm; with no direction (a point
+    or a circle's centre picked) it runs square to the faces. The frame's
+    origin is where the centre line meets face 1, z points to face 2; the
+    dict also has ``length`` in mm."""
+    (o1, n1), (o2, n2) = plane1, plane2
+    n1, n2 = _unit(n1), _unit(n2)
+    if n1 is None or n2 is None:
+        return 'A picked face is not flat.'
+    if math.sqrt(_dot(_cross(n1, n2), _cross(n1, n2))) > PARALLEL:
+        return 'The two faces must be parallel.'
+    p, u = center
+    u = _unit(u) if u is not None else n1
+    if u is None or abs(_dot(u, n1)) < math.cos(math.radians(0.5)):
+        return 'The shaft must be square to the faces.'
+    t1 = _dot(n1, _sub(o1, p)) / _dot(n1, u)
+    t2 = _dot(n2, _sub(o2, p)) / _dot(n2, u)
+    if t2 < t1:
+        u, t1, t2 = _mul(u, -1.0), -t1, -t2
+    length = (t2 - t1) / MM
+    if length < 0.01:
+        return 'The two faces are in the same plane: pick the faces to fit the spacer between.'
+    # any x square to the axis
+    ref = (1.0, 0.0, 0.0) if abs(u[0]) < 0.9 else (0.0, 1.0, 0.0)
+    ex = _unit(_sub(ref, _mul(u, _dot(ref, u))))
+    origin = _add(p, _mul(u, t1))
+    return {'origin': origin, 'base': origin, 'ex': ex, 'ey': _cross(u, ex), 'ez': u,
+            'length': length}
+
+
+def plane_of(face):
+    """(point, normal) in cm of a flat face, or None."""
+    import adsk.core
+    pl = adsk.core.Plane.cast(face.geometry)
+    if not pl:
+        return None
+    return _xyz(pl.origin), _xyz(pl.normal)
+
+
+def center_of(entity):
+    """(point, direction or None) in cm of a picked centre: everything
+    ``axis_of`` takes, plus a circular edge or sketch circle (its centre and
+    axis) and a sketch or construction point (a point only)."""
+    import adsk.core
+    import adsk.fusion
+
+    edge = adsk.fusion.BRepEdge.cast(entity)
+    if edge:
+        c = adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)
+        return (_xyz(c.center), _xyz(c.normal)) if c else None
+    for kind in (adsk.fusion.SketchCircle, adsk.fusion.SketchArc):
+        circ = kind.cast(entity)
+        if circ:
+            g = circ.worldGeometry
+            return _xyz(g.center), _xyz(g.normal)
+    sp = adsk.fusion.SketchPoint.cast(entity)
+    if sp:
+        return _xyz(sp.worldGeometry), None
+    cp = adsk.fusion.ConstructionPoint.cast(entity)
+    if cp:
+        pt = cp.geometry
+        ctx = cp.assemblyContext
+        if ctx:
+            pt = pt.copy()
+            pt.transformBy(ctx.transform2 if hasattr(ctx, 'transform2') else ctx.transform)
+        return _xyz(pt), None
+    return axis_of(entity)

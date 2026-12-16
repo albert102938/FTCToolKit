@@ -4,8 +4,8 @@ The button opens a small menu with one row per tool (its icon and name; hover
 a row for a picture of what it makes). Clicking a row closes the menu and
 opens that tool's own dialog, exactly as the separate add-ins do:
 
-    Auto Pocket, the Gear, Pulley, Belt, Sprocket and Chain generators, and
-    DXF Export.
+    Auto Pocket, the Gear, Pulley, Belt, Sprocket, Chain and Spacer generators,
+    and DXF Export.
 
 The tools live in the sub-folders next to this file (copies of the separate
 add-ins, put there by dev/tools/build.py); here they register their commands
@@ -24,6 +24,7 @@ from .FTCPulleys import FTCPulleys as PULLEYS
 from .FTCBelts import FTCBelts as BELTS
 from .FTCSprockets import FTCSprockets as SPROCKETS
 from .FTCChains import FTCChains as CHAINS
+from .FTCSpacers import FTCSpacers as SPACERS
 from .FTCExportDXF import FTCExportDXF as EXPORT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,8 +32,9 @@ RESOURCES = os.path.join(HERE, 'resources')
 MENU_ID = 'FTCToolkitMenuCmd'
 VERSION = '1.1'
 MENU_NAME = 'FTC Toolkit'
-MENU_TIP = ('FTC tools in one place: Auto Pocket, the gear, pulley, belt, sprocket and chain '
-            'generators, and DXF Export. Pick one from the menu to open it. (v%s)' % VERSION)
+MENU_TIP = ('FTC tools in one place: Auto Pocket, the gear, pulley, belt, sprocket, chain and '
+            'spacer generators, and DXF Export. Pick one from the menu to open it. (v%s)'
+            % VERSION)
 PANEL_ID = 'SolidCreatePanel'
 WORKSPACE_ID = 'FusionSolidEnvironment'
 PICK_EVENT = 'FTCToolkitPickTool'
@@ -47,10 +49,12 @@ TOOLS = [
     ('sprockets', 'Sprocket Generator', 'Sprockets for goBILDA 8 mm, #25 and #35 chain.',
      'FTCSprockets'),
     ('chains', 'Chain Generator', 'A roller chain around two sprockets.', 'FTCChains'),
+    ('spacers', 'Spacer Generator', 'A spacer between two faces, on a shaft or hole.',
+     'FTCSpacers'),
     ('exportdxf', 'DXF Export', 'Many plates to DXF files in one folder, for CNC.', 'FTCExportDXF'),
 ]
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
-               'chains': CHAINS, 'exportdxf': EXPORT}
+               'chains': CHAINS, 'spacers': SPACERS, 'exportdxf': EXPORT}
 
 _app = None
 _ui = None
@@ -112,7 +116,7 @@ class MenuCreated(adsk.core.CommandCreatedEventHandler):
             cmd.isOKButtonVisible = False
             cmd.cancelButtonText = 'Close'
             try:
-                cmd.setDialogInitialSize(260, 340)
+                cmd.setDialogInitialSize(260, 380)
             except Exception:
                 pass
             inputs = cmd.commandInputs

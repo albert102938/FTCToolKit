@@ -7,6 +7,7 @@
 * [Belts](belts.md)
 * [Sprockets](sprockets.md)
 * [Chains](chains.md)
+* [Spacers](spacers.md): a spacer between two faces, on a shaft
 * [DXF Export](export-dxf.md): plates to DXF files for CNC
 * [Shafts, mounting holes and hubs](shafts-and-mounting.md)
 * [Troubleshooting](troubleshooting.md)

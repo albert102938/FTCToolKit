@@ -17,8 +17,9 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 SRC = os.path.join(ROOT, 'src')
 KIT = os.path.join(SRC, 'FTCToolkit')
 PARTS = ['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains',
-         'FTCExportDXF']
-LABELS = ['Auto Pocket', 'Gears', 'Pulleys', 'Belts', 'Sprockets', 'Chains', 'DXF Export']
+         'FTCSpacers', 'FTCExportDXF']
+LABELS = ['Auto Pocket', 'Gears', 'Pulleys', 'Belts', 'Sprockets', 'Chains', 'Spacers',
+          'DXF Export']
 
 
 def _toolbox_scene():
@@ -62,7 +63,7 @@ def _toolclip():
     f = _font(12)
     for i, (name, label) in enumerate(zip(PARTS, LABELS)):
         row, col = divmod(i, 4)
-        cx = 50 + col * 100 + (50 if row else 0)      # 4 on top, 3 below, centred
+        cx = 50 + col * 100      # 4 to a row
         cy = 8 + row * 82
         im = Image.open(os.path.join(SRC, name, 'resources', '64x64.png')).convert('RGBA')
         img.paste(im, (cx - 32, cy), im)

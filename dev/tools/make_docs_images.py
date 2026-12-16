@@ -147,6 +147,7 @@ def heroes():
               ('belts', 'Belts', TC.belt_scene(False)),
               ('sprockets', 'Sprockets', TC.sprocket_scene(False)),
               ('chains', 'Chains', TC.chain_scene(False)),
+              ('spacers', 'Spacers', TC.spacer_scene(False)),
               ('exportdxf', 'DXF Export',
                [[TC.rot_solid(x, -0.5) for x in g] for g in TC.export_scene(False)])]
     tiles = []
@@ -158,14 +159,14 @@ def heroes():
             bg.convert('RGB').save(os.path.join(OUT, 'hero_%s.png' % key))
             print('wrote docs/img/hero_%s.png' % key)
         tiles.append((label, bg))
-    # sheet: 4 on top, 3 below (centred), label under each
+    # sheet: 4 to a row, label under each
     tw, th = 400, 250
     sheet = Image.new('RGB', (4 * tw, 2 * (th + 40)), 'white')
     d = ImageDraw.Draw(sheet)
     f = font(26, True)
     for i, (label, im) in enumerate(tiles):
         row, col = divmod(i, 4)
-        x, y = col * tw + (tw // 2 if row else 0), row * (th + 40)
+        x, y = col * tw, row * (th + 40)
         im = im.resize((tw, int(im.height * tw / im.width)), Image.LANCZOS)
         sheet.paste(im, (x, y + (th - im.height) // 2))
         w = d.textlength(label, font=f)

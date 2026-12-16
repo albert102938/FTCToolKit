@@ -236,6 +236,27 @@ def autopocket_scene(icon=True):
     return [[Solid(engine.loop_points(outer), hs, 0, 0.38, BLUE_TOP, BLUE_WALL)]]
 
 
+def spacer_scene(icon=True):
+    """Spacer Generator: a spacer on a REX shaft, standing on a plate; in the
+    tooltip a second plate on top shows the gap it fills."""
+    t, ro, ri = 3.0, 7.0, 4.1
+    L = 14.0 if icon else 30.0
+    w = 30.0 if icon else 36.0
+    plate = Solid(_rounded_rect(-w / 2, -w / 2, w / 2, w / 2, 3.0), [shaft('rex8')], 0.0, t,
+                  GREY_TOP, GREY_WALL)
+    tube = Solid(circle((0.0, 0.0), ro, 0.02), [circle((0.0, 0.0), ri, 0.02)], t, t + L,
+                 BLUE_TOP, BLUE_WALL)
+    solids = [plate, tube]
+    z = t + L
+    if not icon:
+        solids.append(Solid(_rounded_rect(-w / 2, -9.0, w / 2, 9.0, 3.0), [shaft('rex8')],
+                            z, z + t, GREY_TOP, GREY_WALL))
+        z += t
+    # only the shaft above the spacer (or the top plate) shows
+    solids.append(Solid(shaft('rex8'), [], z, z + (6.0 if icon else 8.0), GREY_TOP, GREY_WALL))
+    return [[rot_solid(x, 0.3)] for x in solids]
+
+
 def _rounded_rect(x0, y0, x1, y1, r, n=8):
     """Corner points of a rectangle with rounded corners."""
     pts_ = []
@@ -398,6 +419,7 @@ pulleys_clip = lambda: render(pulley_scene(False), W, H, (60, 8, 240, 162))  # n
 belts_clip = clip(belt_scene)
 sprockets_clip = lambda: render(sprocket_scene(False), W, H, (55, 10, 245, 160))  # noqa: E731
 chains_clip = clip(chain_scene)
+spacers_clip = lambda: render(spacer_scene(False), W, H, (60, 8, 240, 162))  # noqa: E731
 export_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in export_scene(False)],  # noqa: E731
                              W, H, (40, 8, 260, 162))
 
@@ -409,6 +431,7 @@ CLIPS = {
     'FTCBelts': belts_clip,
     'FTCSprockets': sprockets_clip,
     'FTCChains': chains_clip,
+    'FTCSpacers': spacers_clip,
     'FTCExportDXF': export_clip,
 }
 

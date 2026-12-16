@@ -42,8 +42,8 @@ in the **Create ▾** drop-down.
 Every tool also comes as its own add-in, with its own button. They are in
 the [downloads](../downloads) folder: `AutoPocket.zip` (button in
 **Solid → Modify**), `FTCGears.zip`, `FTCPulleys.zip`, `FTCBelts.zip`,
-`FTCSprockets.zip`, `FTCChains.zip` and `FTCExportDXF.zip` (buttons in
-**Solid → Create**).
+`FTCSprockets.zip`, `FTCChains.zip`, `FTCSpacers.zip` and `FTCExportDXF.zip`
+(buttons in **Solid → Create**).
 Install them the same way, selecting the folder with the add-in's name.
 
 Use either the toolkit **or** the separate add-ins. With both running you

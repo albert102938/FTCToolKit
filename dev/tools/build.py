@@ -29,7 +29,8 @@ BUILD = os.path.join(ROOT, 'build')
 DOWNLOADS = os.path.join(ROOT, 'downloads')
 
 # the add-ins built on src/ftccad (each gets its own copy)
-GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCExportDXF']
+GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers',
+              'FTCExportDXF']
 TOOLS = ['AutoPocket'] + GENERATORS
 ADDINS = ['FTCToolkit'] + TOOLS
 # written next to the add-in while it runs in Fusion; never shipped

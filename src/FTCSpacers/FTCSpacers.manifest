@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "d44c87c6-0b12-4f8f-9674-cf23d8a77328",
+	"author": "",
+	"description": {
+		"": "FTC Spacer Generator: a round spacer between two faces, on a shaft or the centre of a hole, at exactly the length of the gap. Made for FTC teams."
+	},
+	"version": "1.1.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

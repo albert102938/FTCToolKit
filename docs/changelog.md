@@ -10,6 +10,9 @@
   with the belt or chain in between. An arrow on the shaft slides the whole
   drive along the shafts. See [Belts](belts.md#on-shafts-you-already-have)
   and [Chains](chains.md#on-shafts-you-already-have).
+* New tool, **Spacers**: pick the two faces a spacer goes between and the
+  shaft or hole it sits on, type its diameters, and it is made at exactly
+  the length of the gap. See [Spacers](spacers.md).
 * New tool, **DXF Export**: pick any number of plates and get one DXF file
   per plate, all in one folder, named after the plates and their thickness.
   See [DXF Export](export-dxf.md).

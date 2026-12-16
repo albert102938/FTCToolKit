@@ -519,10 +519,32 @@ def _caster(cls):
     return types.SimpleNamespace(cast=lambda e: e if isinstance(e, cls) else None)
 
 
+class FlatFace(object):
+    """A picked planar face: a point on it and its normal (cm)."""
+
+    def __init__(self, p, n):
+        self.geometry = PlaneGeom(Point3D(*p), Vector3D(*n))
+
+
+class PlaneGeom(object):
+    def __init__(self, origin, normal):
+        self.origin, self.normal = origin, normal
+
+
+class Point(object):
+    """A picked sketch point (cm)."""
+
+    def __init__(self, p):
+        self.worldGeometry = Point3D(*p)
+
+
 fusion.ConstructionAxis = _caster(Axis)
-for _n in ('BRepFace', 'BRepBody', 'SketchLine'):
+fusion.SketchPoint = _caster(Point)
+for _n in ('BRepFace', 'BRepBody', 'SketchLine', 'BRepEdge', 'SketchCircle', 'SketchArc',
+           'ConstructionPoint'):
     setattr(fusion, _n, _caster(type(_n, (), {})))
 core.Cylinder = _caster(type('Cylinder', (), {}))
+core.Plane = _caster(PlaneGeom)
 core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType='plane', CylinderSurfaceType='cylinder')
 core.DialogResults = types.SimpleNamespace(DialogOK=0)
 fusion.DistanceUnits = types.SimpleNamespace(MillimeterDistanceUnits='mm')
@@ -804,6 +826,52 @@ def test_drive_on_picked_shafts():
         assert d['place'] is None and inputs.itemById('mode').isVisible
         tool.save(dict(d, place={'dist': 1}, offset=3.0))
         assert 'place' not in json.load(open(tool.settings_file))
+
+
+# ---------------------------------------------------------------- spacers
+def test_spacers():
+    tool = load('FTCSpacers').tool
+    d, inputs = dialog(tool)
+    assert 'Pick the two faces' in tool.validate(d)
+    faces, center = inputs.itemById('faces'), inputs.itemById('center')
+    assert faces.limits == (2, 2) and 'PlanarFaces' in faces.filters
+    assert center.limits == (1, 1) and 'CircularEdges' in center.filters
+    # plates facing each other at z = 1 cm and z = 3.4 cm (normals pointing
+    # at each other), a shaft along z at (2, 1)
+    faces.picked = [FlatFace((0, 0, 3.4), (0, 0, -1)), FlatFace((5, 5, 1.0), (0, 0, 1))]
+    center.picked = [Axis((2.0, 1.0, -7.0), (0.0, 0.0, 1.0))]
+    d = tool._refresh(inputs)
+    assert tool.validate(d) == '', tool.validate(d)
+    assert abs(d['place']['length'] - 24.0) < 1e-9
+    assert '24.00 mm' in tool.info(d)
+    des = build(tool, d)
+    comp = des.components[0]
+    t = comp.transform
+    # on the shaft, starting at the face it was picked first, running to the other
+    got = (t.translation.x, t.translation.y, t.translation.z)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(got, (2.0, 1.0, 3.4))), got
+    assert t.axes[2] == (0.0, 0.0, -1.0)
+    assert ops(comp) == [('extrude', 'new')]
+    assert abs(comp.log[0][2] - 2.4) < 1e-9 and comp.log[0][3].profileLoops.count == 2
+    # a gap at each end makes it shorter and starts it further in
+    inputs.itemById('gap').value = 0.02
+    d = tool.read(inputs)
+    des = build(tool, d)
+    assert abs(des.components[0].log[0][2] - 2.36) < 1e-9
+    assert abs(des.components[0].transform.translation.z - 3.38) < 1e-9
+    # a point for the centre: square to the faces
+    center.picked = [Point((1.0, 1.0, 2.0))]
+    d = tool.read(inputs)
+    assert tool.validate(d) == '' and abs(d['place']['length'] - 24.0) < 1e-9
+    # tilted faces, a tilted shaft, a wall too thin
+    faces.picked[1] = FlatFace((0, 0, 1.0), (0, 0.5, 1))
+    assert 'parallel' in tool.validate(tool.read(inputs))
+    faces.picked[1] = FlatFace((5, 5, 1.0), (0, 0, 1))
+    center.picked = [Axis((0, 0, 0), (0.0, 0.3, 1.0))]
+    assert 'square' in tool.validate(tool.read(inputs))
+    center.picked = [Axis((0, 0, 0), (0.0, 0.0, 1.0))]
+    inputs.itemById('outer').value = 0.85
+    assert '0.8 mm bigger' in tool.validate(tool.read(inputs))
 
 
 # ------------------------------------------------------------- DXF export

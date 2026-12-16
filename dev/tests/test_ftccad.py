@@ -266,6 +266,22 @@ def test_frame_on_two_shafts():
                       dict)
 
 
+
+def test_between_two_faces():
+    up, down = (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)
+    # faces at z = 1 and z = 3 cm, a shaft along -z: runs from face 1 to face 2
+    fr = PL.between(((5, 5, 1.0), up), ((0, 0, 3.0), down), ((2.0, 3.0, 9.0), down))
+    assert abs(fr['length'] - 20.0) < 1e-9
+    assert fr['origin'] == (2.0, 3.0, 1.0) and fr['ez'] == up
+    assert abs(sum(a * b for a, b in zip(fr['ex'], fr['ez']))) < 1e-12
+    # no direction (a point): square to the faces
+    fr = PL.between(((0, 0, 3.0), down), ((0, 0, 1.0), up), ((7.0, 0.0, 0.0), None))
+    assert fr['origin'] == (7.0, 0.0, 3.0) and fr['ez'] == down and abs(fr['length'] - 20) < 1e-9
+    assert 'parallel' in PL.between(((0, 0, 0), up), ((0, 0, 1), (0, 1, 1)), ((0, 0, 0), None))
+    assert 'square' in PL.between(((0, 0, 0), up), ((0, 0, 1), up), ((0, 0, 0), (0, 1, 1)))
+    assert 'same plane' in PL.between(((0, 0, 1), up), ((4, 0, 1), down), ((0, 0, 0), None))
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_'):

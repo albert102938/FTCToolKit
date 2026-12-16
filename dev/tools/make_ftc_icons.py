@@ -260,6 +260,7 @@ ICONS = {'FTCGears': iso_icon(TC.gear_scene), 'FTCPulleys': iso_icon(TC.pulley_s
          'FTCBelts': iso_icon(TC.belt_scene), 'FTCSprockets': iso_icon(TC.sprocket_scene),
          'FTCChains': iso_icon(TC.chain_scene),
          'AutoPocket': iso_icon(TC.autopocket_scene, turn=0.0),
+         'FTCSpacers': iso_icon(TC.spacer_scene, turn=0.0),
          'FTCExportDXF': iso_icon(TC.export_scene, turn=-0.5)}
 
 
