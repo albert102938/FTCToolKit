@@ -58,18 +58,19 @@ class SpacerTool(addin.Tool):
         d['where'] = self.where(inputs, d['place'])
         return d
 
-    @staticmethod
-    def where(inputs, fr):
-        """'over' a picked shaft, 'past' its end, or None (no shaft picked)."""
+    def where(self, inputs, fr):
+        """'over' a picked shaft, 'past' its end, 'none' (what was picked is
+        not on a shaft) or None (nothing to tell yet)."""
         if not isinstance(fr, dict):
             return None
         center = inputs.itemById('center')
         try:
             span = PL.shaft_span(center.selection(0).entity)
         except Exception:
-            span = None
+            self._log()          # last_run.log: what went wrong
+            return 'none'
         if span is None:
-            return None
+            return 'none'
         return 'over' if PL.over_shaft(fr, span) else 'past'
 
     def on_input(self, inputs, changed_id):
@@ -122,15 +123,17 @@ class SpacerTool(addin.Tool):
         fr = d.get('place')
         if not isinstance(fr, dict):
             return ''           # the message above says what is missing
-        lines = ['Gap between the faces: <b>%.2f mm</b>%s'
-                 % (fr['length'], {'over': ', over the shaft',
-                                   'past': ', past the end of the shaft'}.get(d.get('where'), '')),
+        lines = ['Gap between the faces: <b>%.2f mm</b>' % fr['length'],
+                 {'over': 'On a shaft: the spacer goes <b>over the shaft</b>.',
+                  'past': 'On a shaft: the spacer is <b>past the end of the shaft</b>, in line '
+                          'with it.',
+                  'none': 'On: not a shaft (a hole, circle, point or axis).'}.get(d['where'], ''),
                  'Spacer: <b>Ø%g / Ø%g mm, %.2f mm long</b>'
                  % (d['inner'], d['outer'], self.spacer_length(d))]
         wall = (d['outer'] - d['inner']) / 2.0
         if wall < 1.2:
             lines.append('Thin wall (%.2f mm): print it slowly or make it thicker.' % wall)
-        return '<br>'.join(lines)
+        return '<br>'.join(ln for ln in lines if ln)
 
     def make(self, design, d):
         fr = d['place']

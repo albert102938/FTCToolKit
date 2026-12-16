@@ -16,7 +16,7 @@ diameters. It is made at the length of the gap, in the right place.
 2. **Between faces**: click the two flat faces the spacer goes between, for
    example the inside faces of two plates. They must be parallel.
 3. **On**: click what the spacer sits on. Any of these works:
-   * a shaft: its round face, or the shaft body for a hex, REX or D shaft;
+   * a shaft: its body, its round face or the round edge at its end;
    * a hole: its round face or its round edge (a bearing hole, a bolt hole);
    * a sketch circle, a sketch point or a construction point (the spacer is
      then square to the faces);
@@ -28,8 +28,9 @@ diameters. It is made at the length of the gap, in the right place.
 
 ## The sizes it picks
 
-When **On** is a shaft (its round face or its body), the tool looks at where
-the spacer is along it:
+When **On** is a shaft (its body, its round face or the round edge at its
+end), the tool measures the shaft from end to end and looks at where the
+spacer is along it:
 
 | The spacer is... | Inside / outside diameter | For |
 |---|---|---|
@@ -39,6 +40,11 @@ the spacer is along it:
 For anything else picked as **On** (a hole, a circle, a point, an axis) it
 uses 8.2 / 11 mm. Once you type a diameter yourself, it stays as you typed
 it, whatever you pick next.
+
+The box at the bottom of the window always says what it found: *over the
+shaft*, *past the end of the shaft* or *not a shaft*. If it says *not a shaft*
+for a shaft, pick the shaft's body instead (in the browser, or by clicking
+it while the **On** box is active).
 
 ## The settings
 

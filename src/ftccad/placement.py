@@ -103,6 +103,15 @@ def axis_of(entity):
             return None
         u = _unit(_xyz(cyl.axis))
         o = _xyz(cyl.origin)
+        if cyl.radius < 0.2 and face.body:
+            # a small round: the rounded corner of a REX or hex shaft? then the
+            # shaft's own axis, not the corner's
+            whole = _body_axis(adsk, face.body)
+            if whole and abs(_dot(whole[1], u)) > 1 - 1e-4:
+                c = whole[0]
+                off = _sub(_project(c, o, u), c)
+                if math.sqrt(_dot(off, off)) > 2 * cyl.radius:
+                    return _project(_xyz(face.centroid), c, whole[1]), whole[1]
         return _project(_xyz(face.centroid), o, u), u
 
     body = adsk.fusion.BRepBody.cast(entity)
@@ -214,7 +223,17 @@ def center_of(entity):
     edge = adsk.fusion.BRepEdge.cast(entity)
     if edge:
         c = adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)
-        return (_xyz(c.center), _xyz(c.normal)) if c else None
+        if not c:
+            return None
+        o, u = _xyz(c.center), _unit(_xyz(c.normal))
+        if c.radius < 0.2 and edge.body:
+            # the rounded corner at the end of a REX or hex shaft: the shaft's axis
+            whole = _body_axis(adsk, edge.body)
+            if whole and abs(_dot(whole[1], u)) > 1 - 1e-4:
+                off = _sub(_project(whole[0], o, u), whole[0])
+                if math.sqrt(_dot(off, off)) > 2 * c.radius:
+                    return _project(o, whole[0], whole[1]), whole[1]
+        return o, u
     for kind in (adsk.fusion.SketchCircle, adsk.fusion.SketchArc):
         circ = kind.cast(entity)
         if circ:
@@ -235,28 +254,36 @@ def center_of(entity):
 
 
 def shaft_span(entity):
-    """For a picked shaft (a round face or a shaft body): (point, direction,
-    lo, hi), where the shaft runs from point + lo * direction to point + hi *
-    direction (cm). None for anything else (a hole edge, a point, an axis)."""
+    """For a picked shaft: (point, direction, lo, hi), the shaft running from
+    point + lo * direction to point + hi * direction (cm); None when what was
+    picked is not on a shaft.
+
+    The shaft can be picked by its body, any of its round faces or the round
+    edge at its end. A body counts as a shaft when it is long along the
+    picked axis (a plate with a hole in it does not)."""
+    import adsk.core
     import adsk.fusion
     face = adsk.fusion.BRepFace.cast(entity)
+    edge = adsk.fusion.BRepEdge.cast(entity)
     body = adsk.fusion.BRepBody.cast(entity)
-    if not (face or body):
+    if face:
+        body = face.body
+    elif edge:
+        if not (adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)):
+            return None
+        body = edge.body
+    if not body:
         return None
-    ax = axis_of(entity)
+    ax = _body_axis(adsk, body)
     if ax is None:
         return None
     p, u = ax
-    ts = []
-    edges = (face or body).edges
-    for i in range(edges.count):
-        ev = edges.item(i).evaluator
-        ok, a, b = ev.getParameterExtents()
-        if not ok:
-            continue
-        ok, pts = ev.getPointsAtParameters([a, (a + b) / 2.0, b])
-        if ok:
-            ts.extend(_dot(_sub(_xyz(q), p), u) for q in pts)
+    picked = center_of(entity)
+    if picked is None or picked[1] is None or abs(_dot(_unit(picked[1]), u)) < 1 - 1e-4:
+        return None              # the body's long way is not along the pick: not a shaft
+    # through proxies, vertex geometry is in the design's space
+    ts = [_dot(_sub(_xyz(body.vertices.item(i).geometry), p), u)
+          for i in range(body.vertices.count)]
     if not ts:
         return None
     return p, u, min(ts), max(ts)

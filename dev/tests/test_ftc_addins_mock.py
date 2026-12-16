@@ -861,6 +861,7 @@ def test_spacers():
     assert abs(des.components[0].transform.translation.z - 3.38) < 1e-9
     # sizes follow what the spacer sits on: over a shaft or past its end
     PLm = sys.modules['FTCSpacers.ftccad.placement']
+    PLm._real_shaft_span = getattr(PLm, '_real_shaft_span', PLm.shaft_span)
     PLm.shaft_span = lambda e: getattr(e, 'span', None)
     shaft = Axis((2.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     shaft.span = ((2.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.0, 5.0)      # z = 0 .. 5 cm
@@ -885,6 +886,7 @@ def test_spacers():
     center.picked = [Point((1.0, 1.0, 2.0))]
     d = tool.read(inputs)
     assert tool.validate(d) == '' and abs(d['place']['length'] - 24.0) < 1e-9
+    assert d['where'] == 'none' and 'not a shaft' in tool.info(d)
     # tilted faces, a tilted shaft, a wall too thin
     faces.picked[1] = FlatFace((0, 0, 1.0), (0, 0.5, 1))
     assert 'parallel' in tool.validate(tool.read(inputs))
@@ -894,6 +896,59 @@ def test_spacers():
     center.picked = [Axis((0, 0, 0), (0.0, 0.0, 1.0))]
     inputs.itemById('outer').value = 0.45        # 4.5 mm over a 4.2 mm hole
     assert '0.8 mm bigger' in tool.validate(tool.read(inputs))
+
+
+def test_shaft_span_reads_a_shaft_body():
+    """placement.shaft_span on a fake hex shaft (z = -1 .. 4 cm at (2, 1)) and
+    a fake plate: the shaft's ends come from its vertices, its round end edge
+    counts as the shaft, the plate (long the other way) does not."""
+    PLm = importlib.import_module('FTCSpacers.ftccad.placement')
+    if hasattr(PLm, '_real_shaft_span'):
+        span_fn = PLm._real_shaft_span
+    else:
+        span_fn = PLm.shaft_span
+
+    class FakeBody(object):
+        def __init__(self, center, moments, axes, pts):
+            ok_axes = (True,) + tuple(Vector3D(*a) for a in axes)
+            self.physicalProperties = types.SimpleNamespace(
+                centerOfMass=Point3D(*center), getPrincipalAxes=lambda: ok_axes,
+                getPrincipalMomentsOfInertia=lambda: (True,) + tuple(moments))
+            self.faces = types.SimpleNamespace(count=0)
+            vs = [types.SimpleNamespace(geometry=Point3D(*q)) for q in pts]
+            self.vertices = types.SimpleNamespace(count=len(vs), item=lambda i: vs[i])
+
+    class FakeEdge(object):
+        def __init__(self, body, c, n, r):
+            self.body = body
+            self.geometry = Circ(Point3D(*c), Vector3D(*n), r)
+
+    class Circ(object):
+        def __init__(self, center, normal, radius):
+            self.center, self.normal, self.radius = center, normal, radius
+
+    saved = tuple(getattr(m, n, None) for m, n in ((fusion, 'BRepBody'), (fusion, 'BRepEdge'),
+                                                   (core, 'Circle3D'), (core, 'Arc3D')))
+    fusion.BRepBody, fusion.BRepEdge = _caster(FakeBody), _caster(FakeEdge)
+    core.Circle3D, core.Arc3D = _caster(Circ), _caster(type('Arc', (), {}))
+    try:
+        hexes = [(2 + 0.4 * math.cos(k * math.pi / 3), 1 + 0.4 * math.sin(k * math.pi / 3), z)
+                 for k in range(6) for z in (-1.0, 4.0)]
+        shaft = FakeBody((2.0, 1.0, 1.5), (0.1, 9.0, 9.0),
+                         ((0, 0, 1), (1, 0, 0), (0, 1, 0)), hexes)
+        p, u, lo, hi = span_fn(shaft)
+        assert u == (0.0, 0.0, 1.0)
+        assert abs(p[2] + lo - (-1.0)) < 1e-9 and abs(p[2] + hi - 4.0) < 1e-9
+        # its round end edge picks the same shaft
+        end = FakeEdge(shaft, (2.0, 1.0, 4.0), (0, 0, -1), 0.4)
+        p2, u2, lo2, hi2 = span_fn(end)
+        assert (lo2, hi2) == (lo, hi)
+        # a plate, long in x, with a hole along z: not a shaft
+        plate = FakeBody((0, 0, 0.2), (1.0, 5.0, 6.0), ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+                         [(x, y, z) for x in (-5, 5) for y in (-2, 2) for z in (0, 0.4)])
+        assert span_fn(FakeEdge(plate, (1.0, 0.0, 0.4), (0, 0, 1), 0.2)) is None
+    finally:
+        fusion.BRepBody, fusion.BRepEdge, core.Circle3D, core.Arc3D = saved
 
 
 # ------------------------------------------------------------- DXF export
