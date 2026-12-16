@@ -232,3 +232,42 @@ def center_of(entity):
             pt.transformBy(ctx.transform2 if hasattr(ctx, 'transform2') else ctx.transform)
         return _xyz(pt), None
     return axis_of(entity)
+
+
+def shaft_span(entity):
+    """For a picked shaft (a round face or a shaft body): (point, direction,
+    lo, hi), where the shaft runs from point + lo * direction to point + hi *
+    direction (cm). None for anything else (a hole edge, a point, an axis)."""
+    import adsk.fusion
+    face = adsk.fusion.BRepFace.cast(entity)
+    body = adsk.fusion.BRepBody.cast(entity)
+    if not (face or body):
+        return None
+    ax = axis_of(entity)
+    if ax is None:
+        return None
+    p, u = ax
+    ts = []
+    edges = (face or body).edges
+    for i in range(edges.count):
+        ev = edges.item(i).evaluator
+        ok, a, b = ev.getParameterExtents()
+        if not ok:
+            continue
+        ok, pts = ev.getPointsAtParameters([a, (a + b) / 2.0, b])
+        if ok:
+            ts.extend(_dot(_sub(_xyz(q), p), u) for q in pts)
+    if not ts:
+        return None
+    return p, u, min(ts), max(ts)
+
+
+def over_shaft(fr, span, tol_mm=0.1):
+    """True when a part with frame ``fr`` (``between``) sits over the shaft
+    ``span`` (``shaft_span``), False when it is past the shaft's end (in line
+    with it, like a spacer under a screw into the shaft's end)."""
+    p, u, lo, hi = span
+    a = _dot(_sub(fr['origin'], p), u)
+    b = a + _dot(fr['ez'], u) * fr['length'] * MM
+    a, b = min(a, b), max(a, b)
+    return min(b, hi) - max(a, lo) > tol_mm * MM

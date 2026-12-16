@@ -21,9 +21,24 @@ diameters. It is made at the length of the gap, in the right place.
    * a sketch circle, a sketch point or a construction point (the spacer is
      then square to the faces);
    * a construction axis or a sketch line.
-4. Type the **Inside diameter** and **Outside diameter**.
+4. The diameters are filled in from what you picked (see below); type
+   others if you want.
 5. The box shows the gap and the spacer's size. Press **Create**: the spacer
    is a new component, on the shaft, from one face to the other.
+
+## The sizes it picks
+
+When **On** is a shaft (its round face or its body), the tool looks at where
+the spacer is along it:
+
+| The spacer is... | Inside / outside diameter | For |
+|---|---|---|
+| **over the shaft** (the faces are along the shaft) | **8.2 / 11 mm** | sliding over an 8 mm REX shaft |
+| **past the end of the shaft** (the faces are beyond it, in line with it) | **4.2 / 8 mm** | an M4 screw going into the end of the shaft |
+
+For anything else picked as **On** (a hole, a circle, a point, an axis) it
+uses 8.2 / 11 mm. Once you type a diameter yourself, it stays as you typed
+it, whatever you pick next.
 
 ## The settings
 
@@ -31,8 +46,8 @@ diameters. It is made at the length of the gap, in the right place.
 |---|---|---|
 | **Between faces** | | The two parallel faces the spacer goes between. |
 | **On** | | The shaft, hole, circle, point or axis it sits on. |
-| **Inside diameter** | 8.2 mm | The hole through it. 8.2 mm slides over an 8 mm REX shaft, 4.2 mm over an M4 screw. 0 makes a solid rod. |
-| **Outside diameter** | 14 mm | |
+| **Inside diameter** | 8.2 or 4.2 mm | The hole through it (see above). 0 makes a solid rod. |
+| **Outside diameter** | 11 or 8 mm | See above. |
 | **Gap at each end** | 0 mm | Makes the spacer that much shorter at each end, so it slides in easily (for example 0.1 mm for a printed spacer). |
 | **Live preview** | On | |
 

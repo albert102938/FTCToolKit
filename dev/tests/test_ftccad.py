@@ -282,6 +282,20 @@ def test_between_two_faces():
     assert 'same plane' in PL.between(((0, 0, 1), up), ((4, 0, 1), down), ((0, 0, 0), None))
 
 
+
+def test_over_or_past_a_shaft():
+    up, down = (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)
+    shaft = ((0.0, 0.0, 0.0), up, -2.0, 5.0)          # the shaft runs z = -2 .. 5 cm
+    over = PL.between(((0, 0, 1.0), up), ((0, 0, 3.0), down), ((0, 0, 0), up))
+    past = PL.between(((0, 0, 5.0), up), ((0, 0, 6.0), down), ((0, 0, 0), up))
+    below = PL.between(((0, 0, -4.0), up), ((0, 0, -2.0), down), ((0, 0, 0), up))
+    assert PL.over_shaft(over, shaft)
+    assert not PL.over_shaft(past, shaft)           # starts at the shaft's end
+    assert not PL.over_shaft(below, shaft)
+    # the shaft's direction the other way round changes nothing
+    assert PL.over_shaft(over, ((0, 0, 3.0), down, -2.0, 5.0)) is True
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_'):

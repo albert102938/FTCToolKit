@@ -11,6 +11,10 @@ import os
 from .ftccad import addin, build as BU, placement as PL, shapes as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# (inside, outside) diameter: over a shaft, and in line past a shaft's end
+# (a spacer under a screw into the end of the shaft)
+OVER_SHAFT = (8.2, 11.0)
+PAST_SHAFT = (4.2, 8.0)
 
 
 class SpacerTool(addin.Tool):
@@ -18,9 +22,11 @@ class SpacerTool(addin.Tool):
     NAME = 'FTC Spacer Generator'
     TIP = ('A round spacer between two faces, on a shaft or the centre of a hole: pick the faces '
            'and the centre, type the diameters, and it is made at exactly the right length.')
-    DEFAULTS = {'inner': 8.2, 'outer': 14.0, 'gap': 0.0, 'preview': True}
+    DEFAULTS = {'inner': OVER_SHAFT[0], 'outer': OVER_SHAFT[1], 'gap': 0.0, 'preview': True}
 
     def build_inputs(self, inputs, d):
+        self.sizes_typed = False         # diameters typed by hand are never replaced
+        self.auto_sizes = None
         faces = inputs.addSelectionInput('faces', 'Between faces',
                                          'Pick the two flat faces the spacer goes between')
         faces.addSelectionFilter('PlanarFaces')
@@ -37,7 +43,8 @@ class SpacerTool(addin.Tool):
                           'a bearing or bolt hole (its round face or edge), a sketch circle, an '
                           'axis, or a point.')
         self.length(inputs, 'inner', 'Inside diameter', d['inner'],
-                    '8.2 mm slides over an 8 mm REX shaft; 4.2 mm over an M4 screw.')
+                    'Set when you pick: 8.2 mm over a shaft (slides over 8 mm REX), 4.2 mm past '
+                    'the end of a shaft (an M4 screw into it). Type to change.')
         self.length(inputs, 'outer', 'Outside diameter', d['outer'])
         self.length(inputs, 'gap', 'Gap at each end', d['gap'],
                     'Makes the spacer this much shorter at each end, so it slides in easily. '
@@ -48,7 +55,36 @@ class SpacerTool(addin.Tool):
         d = {'inner': self.mm(inputs, 'inner'), 'outer': self.mm(inputs, 'outer'),
              'gap': self.mm(inputs, 'gap'), 'preview': inputs.itemById('preview').value}
         d['place'] = self.place_of(inputs)
+        d['where'] = self.where(inputs, d['place'])
         return d
+
+    @staticmethod
+    def where(inputs, fr):
+        """'over' a picked shaft, 'past' its end, or None (no shaft picked)."""
+        if not isinstance(fr, dict):
+            return None
+        center = inputs.itemById('center')
+        try:
+            span = PL.shaft_span(center.selection(0).entity)
+        except Exception:
+            span = None
+        if span is None:
+            return None
+        return 'over' if PL.over_shaft(fr, span) else 'past'
+
+    def on_input(self, inputs, changed_id):
+        if changed_id in ('inner', 'outer'):
+            # typed by hand (not the sizes set below, should Fusion report those)
+            now = (self.mm(inputs, 'inner'), self.mm(inputs, 'outer'))
+            if getattr(self, 'auto_sizes', None) is None or \
+                    max(abs(a - b) for a, b in zip(now, self.auto_sizes)) > 1e-6:
+                self.sizes_typed = True
+        elif changed_id in ('faces', 'center') and not self.sizes_typed:
+            fr = self.place_of(inputs)
+            sizes = PAST_SHAFT if self.where(inputs, fr) == 'past' else OVER_SHAFT
+            self.auto_sizes = sizes
+            inputs.itemById('inner').value = sizes[0] * addin.MM
+            inputs.itemById('outer').value = sizes[1] * addin.MM
 
     @staticmethod
     def place_of(inputs):
@@ -86,7 +122,9 @@ class SpacerTool(addin.Tool):
         fr = d.get('place')
         if not isinstance(fr, dict):
             return ''           # the message above says what is missing
-        lines = ['Gap between the faces: <b>%.2f mm</b>' % fr['length'],
+        lines = ['Gap between the faces: <b>%.2f mm</b>%s'
+                 % (fr['length'], {'over': ', over the shaft',
+                                   'past': ', past the end of the shaft'}.get(d.get('where'), '')),
                  'Spacer: <b>Ø%g / Ø%g mm, %.2f mm long</b>'
                  % (d['inner'], d['outer'], self.spacer_length(d))]
         wall = (d['outer'] - d['inner']) / 2.0

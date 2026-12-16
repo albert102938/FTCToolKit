@@ -859,6 +859,28 @@ def test_spacers():
     des = build(tool, d)
     assert abs(des.components[0].log[0][2] - 2.36) < 1e-9
     assert abs(des.components[0].transform.translation.z - 3.38) < 1e-9
+    # sizes follow what the spacer sits on: over a shaft or past its end
+    PLm = sys.modules['FTCSpacers.ftccad.placement']
+    PLm.shaft_span = lambda e: getattr(e, 'span', None)
+    shaft = Axis((2.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    shaft.span = ((2.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.0, 5.0)      # z = 0 .. 5 cm
+    center.picked = [shaft]
+    inputs.itemById('gap').value = 0.0
+    tool.on_input(inputs, 'center')
+    d = tool._refresh(inputs)
+    assert (d['inner'], d['outer']) == (8.2, 11.0) and d['where'] == 'over'
+    assert 'over the shaft' in tool.info(d)
+    shaft.span = ((2.0, 1.0, 0.0), (0.0, 0.0, 1.0), -4.0, 1.0)     # ends at face 1
+    tool.on_input(inputs, 'center')
+    d = tool._refresh(inputs)
+    assert (d['inner'], d['outer']) == (4.2, 8.0) and d['where'] == 'past'
+    # sizes typed by hand stay
+    inputs.itemById('outer').value = 1.0
+    tool.on_input(inputs, 'outer')
+    shaft.span = ((2.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.0, 5.0)
+    tool.on_input(inputs, 'faces')
+    d = tool.read(inputs)
+    assert (d['inner'], d['outer']) == (4.2, 10.0)
     # a point for the centre: square to the faces
     center.picked = [Point((1.0, 1.0, 2.0))]
     d = tool.read(inputs)
@@ -870,7 +892,7 @@ def test_spacers():
     center.picked = [Axis((0, 0, 0), (0.0, 0.3, 1.0))]
     assert 'square' in tool.validate(tool.read(inputs))
     center.picked = [Axis((0, 0, 0), (0.0, 0.0, 1.0))]
-    inputs.itemById('outer').value = 0.85
+    inputs.itemById('outer').value = 0.45        # 4.5 mm over a 4.2 mm hole
     assert '0.8 mm bigger' in tool.validate(tool.read(inputs))
 
 
