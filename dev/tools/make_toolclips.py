@@ -298,7 +298,8 @@ def belt_scene(icon=False):
     # straight spans (the teeth behind the near span stay hidden)
     belt = Solid(dense(pts(outer, 0.03), 0.5), [dense(pts(inner, 0.03), 0.5)], 0.0, t,
                  BLUE_TOP, BLUE_WALL)
-    b1 = circle((0, 0), 2.5) if icon else shaft('rex8')
+    # the 16T GT2 pulley is too small for an 8 mm REX bore: 5 mm hex
+    b1 = circle((0, 0), 2.5) if icon else shaft('hex5')
     b2 = circle((C, 0), 3.5) if icon else shaft('rex8', (C, 0))
     pul = [Solid(p1, [b1], -1.0, t + 0.8), Solid(p2, [b2], -1.0, t + 0.8)]
     # one group: walls far to near, so the belt hides the pulleys behind it
