@@ -1,7 +1,9 @@
 # Development
 
-How the tools work inside, and how to test and build them. For using the
-tools, see the [README](../README.md).
+How the tools work inside, and how to test and build them. This folder
+holds the tests ([`tests`](tests)) and the build script, picture makers and
+debugging helpers ([`tools`](tools)). For using the tools, see the
+[README](../README.md).
 
 Repository layout:
 
