@@ -62,9 +62,14 @@ for long, press **Stop** (nothing is added), then send
 `FTCToolkit/AutoPocket/last_run.log`: it records how long each step took,
 as it happens.
 
-Use **Operation → Sketch only** (the default) and cut with Extrude
-yourself; the cut is the slow part in Fusion. Turning off *Live preview*
-while you change many values also helps in very large designs.
+Use **Operation → Cut through plate** (the default) or **Cut to depth**:
+they need no sketch and are the fastest. *Sketch only* is the slow one on
+big plates. Turning off *Live preview* while you change many values also
+helps in very large designs.
+
+If Fusion won't make the pocket solids or the Combine on some plate, Auto
+Pocket draws sketches and cuts them with Extrude instead, which is slower.
+`last_run.log` then says why it switched.
 
 ### Auto Pocket: Extrude doesn't select every pocket
 

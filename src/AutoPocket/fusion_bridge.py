@@ -9,20 +9,24 @@ Speed matters in big designs, so:
 * they are drawn in several small sketches, not one big one: the time
   Fusion takes to find a sketch's profiles grows much faster than its
   number of curves;
-* each sketch is drawn with one SVG import, not one API call per curve.
+* each sketch is drawn with one SVG import, not one API call per curve;
+* fastest of all, the cut needs no sketch: every pocket is built as a solid
+  in memory (no design, no timeline, no screen), and one Combine cuts them
+  all from the plate.
 """
 
 import math
 import os
 import tempfile
 import time
+import traceback
 
 import adsk.core
 import adsk.fusion
 
 from .pocketing import engine
 from .pocketing.engine import Piece
-from .pocketing.prims import clean_loop
+from .pocketing.prims import Arc, Line, clean_loop
 
 STROKE_TOL = 0.0005  # cm
 
@@ -867,6 +871,281 @@ def _same_place(a, b):
                for u, v in zip(p, q))
 
 
+# ---------------------------------------------------------------------------
+# the fastest cut: the pockets as one solid made in memory, one Combine
+# ---------------------------------------------------------------------------
+
+SOLID_CURVES = 400    # curves per in-memory solid (a failure loses only one)
+SOLID_MARGIN = 0.05   # cm the tool sticks out past the plate's faces
+
+
+def _ccw(loop):
+    """The loop running counter-clockwise (pocket on its left), as lines and
+    arcs only (a circle becomes two half arcs). Returns (loop, area)."""
+    if len(loop) == 1 and loop[0].kind == 'circle':
+        c, r = loop[0].c, loop[0].r
+        a, b = (c[0] + r, c[1]), (c[0] - r, c[1])
+        loop = [Arc(a, b, c, r, math.pi), Arc(b, a, c, r, math.pi)]
+    pts = []
+    for pr in loop:
+        pts.extend(pr.points(0.001))
+    area = 0.0
+    for i in range(len(pts)):
+        x0, y0 = pts[i - 1]
+        x1, y1 = pts[i]
+        area += x0 * y1 - x1 * y0
+    area *= 0.5
+    if area < 0:
+        loop = [pr.reversed() for pr in reversed(loop)]
+    return loop, abs(area)
+
+
+def _as_lines(loop, tol=0.002):
+    """The same loop with every arc replaced by short lines."""
+    out = []
+    for pr in loop:
+        if pr.kind == 'arc':
+            pts = pr.points(tol) + [pr.b]
+            out.extend(Line(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+        else:
+            out.append(pr)
+    return out
+
+
+def _prisms(loops, frame, z0, z1):
+    """One temporary solid holding a prism per loop (frame coordinates,
+    counter-clockwise), from height z0 up to z1 along the frame's z.
+
+    Built face by face with BRepBodyDefinition: the B-Rep convention is that
+    each face's loop runs counter-clockwise seen from outside the solid, and
+    every edge is used once in each direction."""
+    core = adsk.core
+    P, V = core.Point3D.create, core.Vector3D.create
+    up = V(*frame.z)
+    down = V(-frame.z[0], -frame.z[1], -frame.z[2])
+
+    def at(p, z):
+        return P(*frame.to_parent((p[0], p[1], z)))
+
+    def vec(x, y):
+        return V(*(frame.x[i] * x + frame.y[i] * y for i in range(3)))
+
+    def curve(pr, z):
+        if pr.kind == 'line':
+            return core.Line3D.create(at(pr.a, z), at(pr.b, z))
+        return core.Arc3D.createByThreePoints(at(pr.a, z), at(pr.mid(), z), at(pr.b, z))
+
+    bdef = adsk.fusion.BRepBodyDefinition.create()
+    for loop in loops:
+        n = len(loop)
+        vb = [bdef.createVertexDefinition(at(pr.a, z0)) for pr in loop]
+        vt = [bdef.createVertexDefinition(at(pr.a, z1)) for pr in loop]
+        eb, et, ev = [], [], []
+        for i, pr in enumerate(loop):
+            j = (i + 1) % n
+            eb.append(bdef.createEdgeDefinitionByCurve(vb[i], vb[j], curve(pr, z0)))
+            et.append(bdef.createEdgeDefinitionByCurve(vt[i], vt[j], curve(pr, z1)))
+            ev.append(bdef.createEdgeDefinitionByCurve(
+                vb[i], vt[i], core.Line3D.create(at(pr.a, z0), at(pr.a, z1))))
+        faces = bdef.lumpDefinitions.add().shellDefinitions.add().faceDefinitions
+        # top, seen from above: the pocket's own counter-clockwise order
+        co = faces.add(core.Plane.create(at(loop[0].a, z1), up),
+                       False).loopDefinitions.add().bRepCoEdgeDefinitions
+        for e in et:
+            co.add(e, False)
+        # bottom, seen from below: the same edges the other way round
+        co = faces.add(core.Plane.create(at(loop[0].a, z0), down),
+                       False).loopDefinitions.add().bRepCoEdgeDefinitions
+        for e in reversed(eb):
+            co.add(e, True)
+        # sides, seen from outside: bottom edge forward, up, top edge back, down
+        for i, pr in enumerate(loop):
+            j = (i + 1) % n
+            if pr.kind == 'line':
+                dx, dy = pr.b[0] - pr.a[0], pr.b[1] - pr.a[1]
+                ln = math.hypot(dx, dy)
+                surf, rev = core.Plane.create(at(pr.a, z0), vec(dy / ln, -dx / ln)), False
+            else:
+                # a cylinder's normal points away from its axis: right for an
+                # arc bulging out of the pocket, reversed for one bulging in
+                surf, rev = core.Cylinder.create(at(pr.c, z0), up, pr.r), pr.sweep < 0
+            co = faces.add(surf, rev).loopDefinitions.add().bRepCoEdgeDefinitions
+            co.add(eb[i], False)
+            co.add(ev[j], False)
+            co.add(et[i], True)
+            co.add(ev[i], True)
+    return bdef
+
+
+def _solid(loops, areas, frame, z0, z1, log=None):
+    """The prisms as one temporary body, checked by its volume, or None."""
+    try:
+        bdef = _prisms(loops, frame, z0, z1)
+        body = bdef.createBody()
+    except Exception:
+        body, bdef = None, None
+    want = sum(areas) * (z1 - z0)
+    got = None
+    if body is not None:
+        try:
+            got = body.volume
+        except Exception:
+            got = None
+    if body is None or got is None or abs(got - want) > 0.03 * want + 1e-9:
+        if log:
+            info = ''
+            try:
+                info = '; '.join(bdef.outcomeInfo)[:300] if bdef is not None else ''
+            except Exception:
+                pass
+            log('  in-memory solid of %d pockets refused (volume %s, expected %.4f) %s'
+                % (len(loops), got, want, info))
+        return None
+    return body
+
+
+def _tool_bodies(job, z0, z1, say, log):
+    """Temporary solids of all pockets: a few big ones, and a pocket that
+    can't be built with the others is retried alone, then with its arcs
+    made of short lines. Returns (bodies, failed)."""
+    loops, areas, failed = [], [], 0
+    for loop in job.res.pockets:
+        loop = _sanitize(loop)
+        if loop is None:
+            failed += 1
+            continue
+        loop, area = _ccw(loop)
+        loops.append(loop)
+        areas.append(area)
+    groups = pocket_groups(loops, SOLID_CURVES)
+    out = []
+    for k, idx in enumerate(groups):
+        say('Building the pockets in memory: %d of %d' % (k + 1, len(groups)), k, len(groups))
+        body = _solid([loops[i] for i in idx], [areas[i] for i in idx], job.frame, z0, z1, log)
+        if body is not None:
+            out.append(body)
+            continue
+        for i in idx:
+            body = (_solid([loops[i]], [areas[i]], job.frame, z0, z1, log) or
+                    _solid([_as_lines(loops[i])], [areas[i]], job.frame, z0, z1, log))
+            if body is None:
+                failed += 1
+            else:
+                out.append(body)
+    # one body is simplest for Fusion; joining far apart solids is cheap
+    tbm = adsk.fusion.TemporaryBRepManager.get()
+    union = adsk.fusion.BooleanTypes.UnionBooleanType
+    while len(out) > 1:
+        nxt = []
+        for i in range(0, len(out) - 1, 2):
+            a, b = out[i], out[i + 1]
+            try:
+                ok = tbm.booleanOperation(a, b, union)
+            except Exception:
+                ok = False
+            nxt.extend([a] if ok else [a, b])
+        if len(out) % 2:
+            nxt.append(out[-1])
+        if len(nxt) == len(out):
+            break  # nothing joins: keep them apart
+        out = nxt
+    return out, failed
+
+
+def _depth_along(body, frame):
+    """How far the body reaches below the face plane (cm, > 0)."""
+    bb = body.boundingBox
+    lo, hi = bb.minPoint, bb.maxPoint
+    deepest = 0.0
+    for x in (lo.x, hi.x):
+        for y in (lo.y, hi.y):
+            for z in (lo.z, hi.z):
+                deepest = min(deepest, frame.to_local((x, y, z))[2])
+    return -deepest
+
+
+def solid_cut(job, operation, depth, name, say, log):
+    """Cut the pockets with one Combine of a solid made in memory.
+
+    Returns ``(features, failed)``, or None when Fusion would not make it
+    (nothing is left in the design then)."""
+    body = job.face.body
+    comp = body.parentComponent
+    z1 = SOLID_MARGIN
+    if operation == 'through':
+        z0 = -(_depth_along(body, job.frame) + SOLID_MARGIN)
+    else:
+        z0 = -depth
+    if z0 >= 0:
+        return None
+    tools, failed = _tool_bodies(job, z0, z1, say, log)
+    if not tools:
+        return None
+    say('Cutting the plate: one Combine for all pockets', 1, 1)
+    try:
+        parametric = (comp.parentDesign.designType ==
+                      adsk.fusion.DesignTypes.ParametricDesignType)
+    except Exception:
+        parametric = True
+    before = None
+    try:
+        before = body.volume
+    except Exception:
+        pass
+    made = []
+    try:
+        if parametric:
+            bf = comp.features.baseFeatures.add()
+            made.append(bf)
+            bf.startEdit()
+            try:
+                added = [comp.bRepBodies.add(t, bf) for t in tools]
+            finally:
+                bf.finishEdit()
+            bf.name = name + ' - pocket solids'
+            try:
+                added = [bf.bodies.item(i) for i in range(bf.bodies.count)] or added
+            except Exception:
+                pass
+        else:
+            added = [comp.bRepBodies.add(t) for t in tools]
+            made.extend(added)
+        coll = adsk.core.ObjectCollection.create()
+        for b in added:
+            coll.add(b)
+        combines = comp.features.combineFeatures
+        ci = combines.createInput(body, coll)
+        ci.operation = adsk.fusion.FeatureOperations.CutFeatureOperation
+        ci.isKeepToolBodies = False
+        feat = combines.add(ci)
+        made.append(feat)
+        feat.name = name
+        try:
+            bad = feat.healthState == adsk.fusion.FeatureHealthStates.ErrorFeatureHealthState
+        except Exception:
+            bad = False
+        after = None
+        try:
+            after = body.volume
+        except Exception:
+            pass
+        if bad or (before is not None and after is not None and after >= before - 1e-9):
+            raise RuntimeError('the Combine removed nothing')
+        if log and before is not None and after is not None:
+            log('  plate volume %.3f -> %.3f cm3' % (before, after))
+    except Exception:
+        if log:
+            log('  Combine failed: %s' % traceback.format_exc().strip().splitlines()[-1])
+        for obj in reversed(made):
+            try:
+                obj.deleteMe()
+            except Exception:
+                pass
+        return None
+    features = [obj for obj in made if hasattr(obj, 'timelineObject')] or [feat]
+    return features, failed
+
+
 def run(job, operation, depth, name, fast=True, progress=None, log=None):
     """Draw the pockets in sketches on the face and, if asked, cut them.
 
@@ -874,6 +1153,30 @@ def run(job, operation, depth, name, fast=True, progress=None, log=None):
     maximum)`` is told each step; when it returns False, everything made so
     far is removed and Cancelled is raised. ``log(text)`` gets each step as
     it starts, so a slow step can be found."""
+    def say(text, value, maximum):
+        if log:
+            log(text)
+        if progress is not None and progress(text, value, maximum) is False:
+            raise Cancelled()
+
+    if fast and operation in ('through', 'depth') and job.res.pockets:
+        t0 = time.time()
+        res = None
+        try:
+            res = solid_cut(job, operation, depth, name, say, log)
+        except Cancelled:
+            raise
+        except Exception:
+            if log:
+                log('  in-memory cut failed: %s' % traceback.format_exc().strip().splitlines()[-1])
+        if res is not None:
+            run.last_stats = {'method': 'solid', 'sketches': 0, 'svg_groups': 0,
+                              'api_groups': 0, 'profiles': None,
+                              'draw_s': 0.0, 'cut_s': time.time() - t0}
+            return [], res[0], res[1]
+        if log:
+            log('In-memory cut not possible here: drawing sketches instead')
+
     face = job.face
     body = face.body
     comp = body.parentComponent
@@ -884,13 +1187,6 @@ def run(job, operation, depth, name, fast=True, progress=None, log=None):
     made, features = [], []
     stats = {'sketches': n, 'svg_groups': 0, 'api_groups': 0, 'profiles': 0}
     run.last_stats = stats
-
-    def say(text, value, maximum):
-        if log:
-            log(text)
-        if progress is not None and progress(text, value, maximum) is False:
-            raise Cancelled()
-
     t0 = time.time()
     try:
         say('Preparing %d pockets (%d sketches)' % (len(pockets), n), 0, n)

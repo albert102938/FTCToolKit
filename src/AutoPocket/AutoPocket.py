@@ -28,15 +28,15 @@ WORKSPACE_ID = 'FusionSolidEnvironment'
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.join(HERE, 'resources')
 SETTINGS_FILE = os.path.join(HERE, 'settings.json')
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 LOG_FILE = os.path.join(HERE, 'last_run.log')
 # the plate and settings of the last run, to reproduce a problem outside Fusion
 CASE_FILE = os.path.join(HERE, 'last_plate.json')
 
 OPERATIONS = [
-    ('sketch', 'Sketch only (fastest)'),
-    ('through', 'Sketch + cut through plate'),
-    ('depth', 'Sketch + cut to depth'),
+    ('through', 'Cut through plate (fastest)'),
+    ('depth', 'Cut to depth'),
+    ('sketch', 'Sketch only (pocket outlines)'),
 ]
 
 # id, label, default (cm), tooltip
@@ -62,7 +62,7 @@ LENGTH_INPUTS = [
 DEFAULTS = {
     'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
     'seed': 1, 'randomness': 0.6, 'relax': 2, 'rib_angle': 35, 'symmetry': True,
-    'operation': 'sketch', 'depth': 0.15, 'preview': True,
+    'operation': 'through', 'depth': 0.15, 'preview': True,
 }
 for _id, _label, _val, _tip in LENGTH_INPUTS:
     DEFAULTS[_id] = _val
@@ -82,8 +82,7 @@ def load_settings():
         with open(SETTINGS_FILE, 'r') as f:
             saved = json.load(f)
         if saved.get('settings_version', 1) < SETTINGS_VERSION:
-            # older versions defaulted to cutting; the default is now the
-            # much faster "Sketch only"
+            # the operation's default changed: cutting is now the fastest
             saved.pop('operation', None)
         for k, v in saved.items():
             if k in data:
@@ -196,13 +195,12 @@ def build_inputs(inputs, d):
                                              adsk.core.DropDownStyles.TextListDropDownStyle)
     for key, label in OPERATIONS:
         op.listItems.add(label, key == d['operation'], '')
-    op.tooltip = 'Sketch only is the fastest: the cut is the slow part in Fusion.'
+    op.tooltip = 'Cutting is the fastest: no sketch is needed.'
     op.tooltipDescription = (
-        'The pockets are drawn in several small sketches, which Fusion handles '
-        'much faster than one big one. To cut them yourself: Extrude (E), drag a '
-        'selection window just inside the plate edge so every pocket profile is '
-        'selected, set the operation to Cut and the extent to All (or a depth), '
-        'then OK.')
+        'Cut: every pocket is built as one solid in memory and cut from the plate '
+        'with a single Combine, with no sketch at all. Sketch only: draws the '
+        'pocket outlines in several small sketches, to edit them or cut them '
+        'yourself (Extrude, select every pocket profile, Cut); slower on big plates.')
     g4.children.addValueInput('depth', 'Pocket depth',
                               _units_mgr().defaultLengthUnits if _units_mgr() else 'mm',
                               adsk.core.ValueInput.createByString(_length_expr(d['depth'])))
@@ -339,7 +337,10 @@ def execute(inputs, final):
     except Exception:
         pass
     problems = []
-    if failed:
+    if failed and not sketches:
+        problems.append('%d of %d pockets could not be made and were left out.'
+                        % (failed, len(res.pockets)))
+    elif failed:
         problems.append('%d of %d pockets could not be drawn as closed outlines. '
                         'Check the sketch before cutting.' % (failed, len(res.pockets)))
     if d['operation'] != 'sketch' and not features:
@@ -413,10 +414,11 @@ class RunLog(object):
     def done(self):
         st = getattr(bridge.run, 'last_stats', {})
         self.line('Done')
-        self.write('a', '\nsketches: %s (SVG import: %s, curve by curve: %s)\n'
+        self.write('a', '\nmethod: %s\nsketches: %s (SVG import: %s, curve by curve: %s)\n'
                         'closed profiles: %s\ndrawing: %.2f s\ncut: %.2f s\n' % (
-                            st.get('sketches'), st.get('svg_groups'), st.get('api_groups'),
-                            st.get('profiles'), st.get('draw_s', 0.0), st.get('cut_s', 0.0)))
+                            st.get('method'), st.get('sketches'), st.get('svg_groups'),
+                            st.get('api_groups'), st.get('profiles'), st.get('draw_s', 0.0),
+                            st.get('cut_s', 0.0)))
 
 
 # ---------------------------------------------------------------------------

@@ -397,6 +397,354 @@ class Face(object):
         return True, self.m.cs[3].copy()
 
 
+# ------------------------------------------------ fake in-memory B-Rep
+def _sub(a, b):
+    return (a.x - b.x, a.y - b.y, a.z - b.z)
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+class FLine3D(object):
+    def __init__(self, a, b):
+        self.a, self.b = a, b
+
+    def samples(self):
+        return [self.a, self.b]
+
+
+class FArc3D(object):
+    fail_flat = False  # refuse almost straight arcs, like a strict kernel
+
+    def __init__(self, a, m, b):
+        self.a, self.m, self.b = a, m, b
+        ab, ac = _sub(m, a), _sub(b, a)
+        n = _cross(ab, ac)
+        nn = _dot(n, n)
+        if nn < 1e-18:
+            raise RuntimeError('collinear arc')
+        t1 = _cross(ac, n)
+        t2 = _cross(n, ab)
+        la, lc = _dot(ab, ab), _dot(ac, ac)
+        self.c = tuple(getattr(a, k) + (la * t1[i] + lc * t2[i]) / (2 * nn)
+                       for i, k in enumerate('xyz'))
+        u = (a.x - self.c[0], a.y - self.c[1], a.z - self.c[2])
+        self.r = math.sqrt(_dot(u, u))
+        self.u = tuple(x / self.r for x in u)
+        nl = math.sqrt(nn)
+        self.n = tuple(x / nl for x in n)
+        self.v = _cross(self.n, self.u)
+        e = (b.x - self.c[0], b.y - self.c[1], b.z - self.c[2])
+        ang = math.atan2(_dot(e, self.v), _dot(e, self.u)) % (2 * math.pi)
+        self.sweep = ang if ang > 1e-12 else 2 * math.pi
+
+    @staticmethod
+    def make(a, m, b):
+        arc = FArc3D(a, m, b)
+        if FArc3D.fail_flat and arc.sweep < math.radians(30):
+            return None
+        return arc
+
+    def samples(self, k=32):
+        out = []
+        for i in range(k + 1):
+            t = self.sweep * i / k
+            ct, st = math.cos(t), math.sin(t)
+            out.append(Point3D(*(self.c[j] + self.r * (ct * self.u[j] + st * self.v[j])
+                                 for j in range(3))))
+        out[0], out[-1] = self.a, self.b
+        return out
+
+
+class FPlane(object):
+    def __init__(self, o, n):
+        self.o, self.n = o, n
+
+
+class FCylinder(object):
+    def __init__(self, o, axis, r):
+        self.o, self.axis, self.r = o, axis, r
+
+
+class _Coll(list):
+    def __init__(self, make):
+        list.__init__(self)
+        self.make = make
+
+    def add(self, *a):
+        it = self.make(*a)
+        self.append(it)
+        return it
+
+    @property
+    def count(self):
+        return len(self)
+
+    def item(self, i):
+        return self[i]
+
+
+class FVertexDef(object):
+    def __init__(self, p):
+        self.p = p
+
+
+class FEdgeDef(object):
+    def __init__(self, v0, v1, curve):
+        if curve is None:
+            raise RuntimeError('no curve')
+        ends = curve.samples()
+        assert ends[0].distanceTo(v0.p) < 1e-9 and ends[-1].distanceTo(v1.p) < 1e-9, \
+            'edge curve does not run from its start vertex to its end vertex'
+        self.v0, self.v1, self.curve = v0, v1, curve
+
+
+class FCoEdgeDef(object):
+    def __init__(self, edge, opposed):
+        self.edge, self.opposed = edge, opposed
+
+    def start(self):
+        return self.edge.v1 if self.opposed else self.edge.v0
+
+    def end(self):
+        return self.edge.v0 if self.opposed else self.edge.v1
+
+    def samples(self):
+        pts = self.edge.curve.samples()
+        return pts[::-1] if self.opposed else pts
+
+
+class FLoopDef(object):
+    def __init__(self):
+        self.bRepCoEdgeDefinitions = _Coll(FCoEdgeDef)
+
+
+class FFaceDef(object):
+    def __init__(self, surf, rev):
+        self.surf, self.rev = surf, rev
+        self.loopDefinitions = _Coll(FLoopDef)
+
+
+class FShellDef(object):
+    def __init__(self):
+        self.faceDefinitions = _Coll(FFaceDef)
+
+
+class FLumpDef(object):
+    def __init__(self):
+        self.shellDefinitions = _Coll(FShellDef)
+
+
+def _newell(pts):
+    n = [0.0, 0.0, 0.0]
+    for i in range(len(pts)):
+        a, b = pts[i - 1], pts[i]
+        n[0] += (a.y - b.y) * (a.z + b.z)
+        n[1] += (a.z - b.z) * (a.x + b.x)
+        n[2] += (a.x - b.x) * (a.y + b.y)
+    return tuple(0.5 * x for x in n)
+
+
+def _polygon(loop):
+    pts = []
+    for co in loop.bRepCoEdgeDefinitions:
+        pts.extend(co.samples()[:-1])
+    return pts
+
+
+class FTempBody(object):
+    """A checked temporary solid: lumps and volume."""
+
+    def __init__(self, lumps, volume):
+        self.lumps, self.volume, self.isSolid = lumps, volume, True
+
+
+class FBodyDef(object):
+    max_lumps = None  # refuse bigger definitions, to test the fallbacks
+
+    def __init__(self):
+        self.lumpDefinitions = _Coll(FLumpDef)
+        self.doFullHealing = True
+        self.outcomeInfo = []
+
+    @staticmethod
+    def create():
+        return FBodyDef()
+
+    def createVertexDefinition(self, p):
+        return FVertexDef(p)
+
+    def createEdgeDefinitionByCurve(self, v0, v1, curve):
+        return FEdgeDef(v0, v1, curve)
+
+    def createBody(self):
+        try:
+            if FBodyDef.max_lumps and len(self.lumpDefinitions) > FBodyDef.max_lumps:
+                raise ValueError('too many lumps for this test')
+            volume = sum(self._lump_volume(l) for l in self.lumpDefinitions)
+        except (AssertionError, ValueError) as e:
+            self.outcomeInfo = ['{"description": "%s"}' % e]
+            return None
+        return FTempBody(len(self.lumpDefinitions), volume)
+
+    @staticmethod
+    def _lump_volume(lump):
+        """Checks a closed, outward-facing shell and returns its volume."""
+        uses = {}
+        vol = 0.0
+        for shell in lump.shellDefinitions:
+            for face in shell.faceDefinitions:
+                for loop in face.loopDefinitions:
+                    cos = loop.bRepCoEdgeDefinitions
+                    for k, co in enumerate(cos):
+                        uses.setdefault(id(co.edge), []).append(co.opposed)
+                        if co.end() is not cos[(k + 1) % len(cos)].start():
+                            raise AssertionError('loop not closed')
+                    pts = _polygon(loop)
+                    area = _newell(pts)
+                    if isinstance(face.surf, FPlane):
+                        n = (face.surf.n.x, face.surf.n.y, face.surf.n.z)
+                        vol += _dot((pts[0].x, pts[0].y, pts[0].z), area) / 3.0
+                    else:
+                        # the side of a pocket: a cylinder strip between two arcs
+                        bot = cos[0].samples()
+                        top = cos[2].samples()[::-1]
+                        ax = face.surf.axis
+                        mid = bot[len(bot) // 2]
+                        rad = _sub(mid, face.surf.o)
+                        a = (ax.x, ax.y, ax.z)
+                        rad = tuple(rad[i] - _dot(rad, a) * a[i] for i in range(3))
+                        n = rad
+                        for i in range(len(bot) - 1):
+                            quad = [bot[i], bot[i + 1], top[i + 1], top[i]]
+                            q = _newell(quad)
+                            vol += _dot((quad[0].x, quad[0].y, quad[0].z), q) / 3.0
+                    if face.rev:
+                        n = tuple(-x for x in n)
+                    if _dot(n, area) <= 0:
+                        raise AssertionError('face loop runs clockwise seen from outside')
+        for flags in uses.values():
+            if sorted(flags) != [False, True]:
+                raise AssertionError('edge not used once each way')
+        if vol <= 0:
+            raise AssertionError('shell inside out')
+        return vol
+
+
+class FTBM(object):
+    unions = 0
+
+    @staticmethod
+    def get():
+        return FTBM()
+
+    def booleanOperation(self, a, b, kind):
+        assert kind == 'union'
+        FTBM.unions += 1
+        a.lumps += b.lumps
+        a.volume += b.volume
+        return True
+
+
+class FFeature(object):
+    def __init__(self, comp, kind):
+        self.comp, self.kind, self.name = comp, kind, ''
+        self.timelineObject = types.SimpleNamespace(index=len(comp.timeline))
+        self.healthState = 0
+        comp.timeline.append(self)
+
+    def deleteMe(self):
+        self.comp.timeline.remove(self)
+        if self.kind == 'combine':
+            self.comp.plate.volume = self.before
+
+
+class FBaseFeature(FFeature):
+    def __init__(self, comp):
+        FFeature.__init__(self, comp, 'base')
+        self.editing = False
+        self.added = []
+        self.bodies = ObjectCollection()
+
+    def startEdit(self):
+        self.editing = True
+
+    def finishEdit(self):
+        self.editing = False
+        for b in self.added:
+            self.bodies.add(b)
+
+
+class FBaseFeatures(object):
+    def __init__(self, comp):
+        self.comp = comp
+
+    def add(self):
+        return FBaseFeature(self.comp)
+
+
+class FCombines(object):
+    fail = False
+
+    def __init__(self, comp):
+        self.comp = comp
+
+    def createInput(self, target, tools):
+        return types.SimpleNamespace(target=target, tools=list(tools), operation=None,
+                                     isKeepToolBodies=True)
+
+    def add(self, ci):
+        if FCombines.fail:
+            raise RuntimeError('Fusion refused the combine')
+        assert ci.target is self.comp.plate and ci.operation == 1 and not ci.isKeepToolBodies
+        f = FFeature(self.comp, 'combine')
+        f.input = ci
+        f.before = self.comp.plate.volume
+        self.comp.plate.volume -= 0.5 * sum(t.temp.volume for t in ci.tools)
+        return f
+
+
+class FDesignBody(object):
+    def __init__(self, temp):
+        self.temp = temp
+
+
+class FBodies(object):
+    def __init__(self, comp):
+        self.comp = comp
+
+    def add(self, temp, bf=None):
+        assert bf is not None and bf.editing, 'bodies go into a base feature in a parametric design'
+        b = FDesignBody(temp)
+        bf.added.append(b)
+        return b
+
+
+def _solid_face(plate_m, outer, holes, sketch_m, thickness=0.6):
+    """A face whose plate body and component know about features."""
+    face = Face(plate_m, outer, holes, sketch_m)
+    comp = face.body.parentComponent
+    comp.timeline = []
+    comp.features = types.SimpleNamespace(baseFeatures=FBaseFeatures(comp),
+                                          combineFeatures=FCombines(comp))
+    comp.bRepBodies = FBodies(comp)
+    comp.parentDesign = types.SimpleNamespace(designType='parametric')
+    corners = [plate_m.apply((p[0], p[1], z)) for p in engine.loop_points(outer)
+               for z in (0.0, -thickness)]
+    lo = Point3D(*(min(getattr(c, k) for c in corners) for k in 'xyz'))
+    hi = Point3D(*(max(getattr(c, k) for c in corners) for k in 'xyz'))
+    plate = types.SimpleNamespace(parentComponent=comp, volume=100.0,
+                                  boundingBox=types.SimpleNamespace(minPoint=lo, maxPoint=hi))
+    comp.plate = plate
+    face.body = plate
+    return face
+
+
 def _caster(cls):
     return staticmethod(lambda o: o if isinstance(o, cls) else None)
 
@@ -406,12 +754,20 @@ core = types.ModuleType('adsk.core')
 fusion = types.ModuleType('adsk.fusion')
 core.Point3D, core.Vector3D, core.ObjectCollection = Point3D, Vec, ObjectCollection
 core.Curve3DTypes = Curve3DTypes
-core.Plane = type('Plane', (), {'cast': _caster(Plane)})
+core.Plane = type('Plane', (), {'cast': _caster(Plane), 'create': staticmethod(FPlane)})
 for nm in ('Line3D', 'Arc3D', 'Circle3D'):
     setattr(core, nm, type(nm, (), {'cast': _caster(Geo)}))
+core.Line3D.create = staticmethod(FLine3D)
+core.Arc3D.createByThreePoints = staticmethod(FArc3D.make)
+core.Cylinder = types.SimpleNamespace(create=FCylinder)
 core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType=0)
 fusion.ExtentDirections = types.SimpleNamespace(NegativeExtentDirection=0, PositiveExtentDirection=1)
 fusion.FeatureOperations = types.SimpleNamespace(CutFeatureOperation=1)
+fusion.BRepBodyDefinition = FBodyDef
+fusion.TemporaryBRepManager = FTBM
+fusion.BooleanTypes = types.SimpleNamespace(UnionBooleanType='union')
+fusion.DesignTypes = types.SimpleNamespace(ParametricDesignType='parametric')
+fusion.FeatureHealthStates = types.SimpleNamespace(ErrorFeatureHealthState=2)
 for name, cls in (('SketchCurve', Curve), ('SketchPoint', SketchPoint),
                   ('Profile', type('P', (), {})), ('BRepFace', Face),
                   ('BRepBody', type('B', (), {}))):
@@ -460,7 +816,7 @@ def test_roundtrip():
             bridge._arc_swapped = spy
             face.body.parentComponent.sketches.made = []
             try:
-                sketches, feats, failed = bridge.run(job, 'through', 0.0, 'test')
+                sketches, feats, failed = bridge.run(job, 'sketch', 0.0, 'test')
             finally:
                 bridge._arc_swapped = orig
             assert failed == 0, (name, style, failed)
@@ -645,10 +1001,121 @@ def test_stop_removes_everything():
     assert lines and lines[0].startswith('Preparing')
 
 
+def _solid_setup(name='ftc_round'):
+    plate_m = _frame((3.0, -2.0, 5.0), 0.5, 0.3)
+    o, x, y, z = plate_m.cs
+    sketch_m = Matrix(plate_m.apply((4.0, -7.0, 0.0)), x, y, z)
+    outer, holes = PLATES[name]()
+    return _solid_face(plate_m, outer, holes, sketch_m)
+
+
+def _pocket_area(job):
+    return sum(bridge._ccw(bridge._sanitize(lp))[1] for lp in job.res.pockets)
+
+
+def test_solid_cut():
+    """Cut: every pocket is a closed prism facing outwards (checked face by
+    face) in one solid made in memory, and one Combine cuts it out."""
+    for name in ('ftc_round', 'gearbox', 'rail', 'side'):
+        for style in ('truss', 'voronoi', 'hexagons', 'triangles'):
+            face = _solid_setup(name)
+            comp = face.body.parentComponent
+            s = engine.Settings(style=style, size=2.2, rib=0.3, border=0.4, boss=0.3,
+                                corner_radius=0.16, min_pocket=0.5)
+            job = bridge.Job(face, [], s)
+            lines = []
+            sketches, feats, failed = bridge.run(job, 'through', 0.0, 'AP', log=lines.append)
+            assert bridge.run.last_stats['method'] == 'solid', (name, style, lines)
+            assert failed == 0 and sketches == [] and comp.sketches.made == []
+            assert [f.kind for f in feats] == ['base', 'combine']
+            assert comp.timeline == feats
+            tools = feats[1].input.tools
+            assert len(tools) == 1, len(tools)  # joined into one body
+            assert tools[0].temp.lumps == len(job.res.pockets)
+            assert face.body.volume < 100.0
+            # through: the tool reaches past both faces of the plate
+            h = bridge._depth_along(face.body, job.frame) + 2 * bridge.SOLID_MARGIN
+            assert h > 0.6 + 2 * bridge.SOLID_MARGIN - 1e-9
+            want = _pocket_area(job) * h
+            assert abs(tools[0].temp.volume - want) < 0.01 * want, (tools[0].temp.volume, want)
+
+
+def test_solid_cut_to_depth():
+    face = _solid_setup()
+    s = engine.Settings(style='voronoi', size=2.5, rib=0.35, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    job = bridge.Job(face, [], s)
+    sketches, feats, failed = bridge.run(job, 'depth', 0.3, 'AP')
+    tool = feats[1].input.tools[0].temp
+    want = _pocket_area(job) * (0.3 + bridge.SOLID_MARGIN)
+    assert abs(tool.volume - want) < 0.01 * want, (tool.volume, want)
+
+
+def test_solid_cut_falls_back_pocket_by_pocket():
+    """A refused solid only costs its own pockets a retry: alone, then with
+    the arcs made of short lines; the pieces are joined into one body."""
+    s = engine.Settings(style='truss', size=2.2, rib=0.3, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    try:
+        FBodyDef.max_lumps = 1
+        FArc3D.fail_flat = True
+        FTBM.unions = 0
+        face = _solid_setup()
+        job = bridge.Job(face, [], s)
+        lines = []
+        sketches, feats, failed = bridge.run(job, 'through', 0.0, 'AP', log=lines.append)
+    finally:
+        FBodyDef.max_lumps = None
+        FArc3D.fail_flat = False
+    assert bridge.run.last_stats['method'] == 'solid' and failed == 0
+    assert any('refused' in ln for ln in lines)
+    tools = feats[1].input.tools
+    assert len(tools) == 1 and tools[0].temp.lumps == len(job.res.pockets)
+    assert FTBM.unions == len(job.res.pockets) - 1
+
+
+def test_refused_combine_falls_back_to_sketches():
+    face = _solid_setup()
+    comp = face.body.parentComponent
+    s = engine.Settings(style='truss', size=2.2, rib=0.3, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    job = bridge.Job(face, [], s)
+    lines = []
+    try:
+        FCombines.fail = True
+        sketches, feats, failed = bridge.run(job, 'through', 0.0, 'AP', log=lines.append)
+    finally:
+        FCombines.fail = False
+    assert comp.timeline == []          # the pocket solids were removed again
+    assert face.body.volume == 100.0
+    assert sketches and bridge.run.last_stats['method'] != 'solid'
+    assert any('Combine failed' in ln for ln in lines)
+
+
+def test_stop_while_building_adds_nothing():
+    face = _solid_setup()
+    comp = face.body.parentComponent
+    s = engine.Settings(style='voronoi', size=1.6, rib=0.3, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.4)
+    job = bridge.Job(face, [], s)
+    try:
+        bridge.run(job, 'through', 0.0, 'AP', progress=lambda t, v, m: v < 1)
+    except bridge.Cancelled:
+        pass
+    else:
+        raise AssertionError('not stopped')
+    assert comp.timeline == [] and comp.sketches.made == []
+
+
 if __name__ == '__main__':
     test_roundtrip()
     test_svg_import()
     test_pocket_groups()
     test_one_bad_sketch_is_redrawn_alone()
     test_stop_removes_everything()
+    test_solid_cut()
+    test_solid_cut_to_depth()
+    test_solid_cut_falls_back_pocket_by_pocket()
+    test_refused_combine_falls_back_to_sketches()
+    test_stop_while_building_adds_nothing()
     print('bridge mock ok')

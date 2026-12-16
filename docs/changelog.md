@@ -23,12 +23,14 @@
   [Standoffs](standoffs.md).
 * Every tool's cuts (bores, holes) now change only the part being made,
   never a plate or shaft it touches.
-* **Auto Pocket** is much faster after you press **Pocket**, above all on
-  big plates: the pockets go into several small sketches instead of one
-  big one, which Fusion handled very slowly, and each sketch is drawn in
-  one step. A progress window shows each sketch, with a **Stop** button
-  that cancels and adds nothing, and `last_run.log` records each step as
-  it happens.
+* **Auto Pocket** cuts much faster after you press **Pocket**, above all
+  on big plates. The pockets are built as solids in Fusion's memory and cut
+  from the plate with a single Combine, with no sketch and no Extrude,
+  which were the steps Fusion was slow at. *Cut through plate* is now the
+  default. *Sketch only* draws the outlines in several small sketches
+  instead of one big one. A progress window shows each step, with a
+  **Stop** button that cancels and adds nothing, and `last_run.log`
+  records each step as it happens.
 * New tool, **DXF Export**: pick any number of plates and get one DXF file
   per plate, all in one folder, named after the plates and their thickness.
   See [DXF Export](export-dxf.md).

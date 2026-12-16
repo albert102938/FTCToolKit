@@ -30,9 +30,8 @@ already there.
    closed sketch curves that must stay solid: under a motor, a standoff, where
    wires pass.
 5. Choose the **Operation** (below) and click **Pocket**. A progress window
-   shows each sketch being drawn; **Stop** cancels and adds nothing.
-6. If you chose *Sketch only* (the default and the fastest), cut the pockets
-   yourself:
+   shows each step; **Stop** cancels and adds nothing.
+6. Only if you chose *Sketch only*, cut the pockets yourself:
    1. Press **E** (Extrude).
    2. Drag a selection window **just inside the plate's edge**, so every
       pocket profile is selected, in all the Auto Pocket sketches at once.
@@ -40,12 +39,21 @@ already there.
    3. Set **Operation** to **Cut** and **Extent** to **All** (or a distance).
    4. Click **OK**.
 
-The pockets are drawn in several small sketches, of at most 150 lines and arcs each,
-named *Auto Pocket – \<pattern\> (1 of 8)* and so on. Fusion slows down a
-lot on one sketch with thousands of lines, but handles small ones fast.
-The sketches (and the cut, if Auto Pocket made it) are grouped in the
-timeline as *Auto Pocket – \<pattern\>*. To try again, delete that group
-and run Auto Pocket again; it opens with your last settings.
+**How the cut is made, and why it's fast:** Auto Pocket builds every
+pocket as a solid in Fusion's memory, where there is no timeline, no
+sketch and nothing drawn on screen. It then adds them to the design all at
+once and cuts them from the plate with a single **Combine**. There is no
+sketch, no profile to find and no Extrude, which are the steps Fusion is
+slow at on a plate with hundreds of pockets. In the timeline that's two
+items: *Auto Pocket – \<pattern\> – pocket solids* (a base feature) and
+the *Auto Pocket – \<pattern\>* Combine, grouped together. To try again,
+delete that group and run Auto Pocket again; it opens with your last
+settings.
+
+With *Sketch only*, the pocket outlines are drawn in several small
+sketches of at most 150 lines and arcs each, named *Auto Pocket –
+\<pattern\> (1 of 8)* and so on, because Fusion slows down a lot on one
+sketch with thousands of lines.
 
 ## Patterns
 
@@ -101,7 +109,7 @@ the same ring of material as holes.
 
 | Setting | What it does |
 |---|---|
-| **Operation** | **Sketch only (fastest)**, the default: draws the sketch; you do the cut (step 6 above). The cut is the slow part in Fusion, so this way you choose when it happens. **Sketch + cut through plate**: Auto Pocket cuts too. **Sketch + cut to depth**: pockets that don't go through, for thick plates. |
+| **Operation** | **Cut through plate (fastest)**, the default: the pockets go right through the plate, made as one solid and cut with one Combine (see above). **Cut to depth**: pockets that don't go through, for thick plates. **Sketch only (pocket outlines)**: draws the outlines for you to edit or cut yourself (step 6 above); slower on big plates. |
 | **Pocket depth** | Only with *cut to depth*. |
 | **Live preview** | Draws the orange preview as you change values. |
 
@@ -137,8 +145,9 @@ the same ring of material as holes.
 
 ## Tips
 
-* **Pockets cut in the wrong body?** With *Sketch only* you choose the body
-  when you extrude; with the cut options, only the selected body is cut.
+* **Pockets cut in the wrong body?** With the cut options only the
+  selected plate is cut, never a part that touches it. With *Sketch only*
+  you choose the body when you extrude.
 * **Want it lighter?** Bigger *Pocket size*, thinner ribs, or Truss.
   **Want it stiffer?** Smaller pockets and Triangles.
 * **For heavily loaded plates** (drivetrain sides, arm pivots) use wider ribs
