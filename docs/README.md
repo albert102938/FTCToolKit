@@ -1,0 +1,14 @@
+# User guide
+
+* [Installing, updating and removing](install.md)
+* [Auto Pocket](auto-pocket.md): lighten a plate with pockets
+* [Gears](gears.md)
+* [Pulleys](pulleys.md)
+* [Belts](belts.md)
+* [Sprockets](sprockets.md)
+* [Chains](chains.md)
+* [Shafts, mounting holes and hubs](shafts-and-mounting.md)
+* [Troubleshooting](troubleshooting.md)
+
+The pictures in [`img`](img) are drawn from the tools' own geometry by
+[`dev/tools/make_docs_images.py`](../dev/tools/make_docs_images.py).
