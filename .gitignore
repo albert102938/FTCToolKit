@@ -1,8 +1,9 @@
 __pycache__/
 *.pyc
-AutoPocket/settings.json
 .pytest_cache/
-AutoPocket/last_run.log
-AutoPocket/last_plate.json
-FTC*/settings.json
-FTC*/last_run.log
+# put together by dev/tools/build.py
+build/
+# written next to an add-in while it runs in Fusion
+settings.json
+last_run.log
+last_plate.json

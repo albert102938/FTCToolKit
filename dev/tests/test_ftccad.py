@@ -1,0 +1,250 @@
+"""Geometry of the FTC CAD add-ins (gears, pulleys, belts, sprockets, bores),
+checked without Fusion."""
+
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'src'))
+
+from ftccad import gears as GR, timing as TM, sprockets as SP, bores as BO, drive as DR  # noqa: E402
+from ftccad import shapes as S  # noqa: E402
+
+
+def _inv(a):
+    return math.tan(a) - a
+
+
+def test_involute_is_exact():
+    """Above the root fillet the generated flank is the textbook involute."""
+    for z, beta, x, bl in ((20, 0, 0, 0), (12, 0, 0, 0.1), (30, 20, 0, 0.05), (9, 0, 0.5, 0)):
+        g = GR.Gear(z, 1.0, 20, beta, x, bl)
+        st = g.mt * math.pi / 2 + 2 * x * g.m * math.tan(g.alpha_t) - bl / 2
+        for r, psi in g.space_half_angles():
+            if max(g.rb, g.rf + 0.5 * g.m) < r <= g.ra:
+                th = st / (2 * g.rp) + _inv(g.alpha_t) - _inv(math.acos(g.rb / r))
+                assert abs((math.pi / z - th) - psi) * r < 1e-6, (z, r)
+
+
+def _interference(z1, z2, bl, beta=0.0, x1=0.0, x2=0.0):
+    g1 = GR.Gear(z1, 1.0, 20, beta, x1, bl)
+    g2 = GR.Gear(z2, 1.0, 20, beta, x2, bl)
+    a = GR.center_distance(g1, g2)
+    p1 = S.loop_points(g1.profile(), 0.002)
+    p2 = S.loop_points(g2.profile(), 0.002)
+    worst = 0.0
+    for i in range(25):
+        th = (i / 24.0) * 2 * math.pi / z1
+        q1 = [S.rot(p, th) for p in p1]
+        q1 = [p for p in q1 if p[0] > a - g2.ra - 0.1]
+        q2 = [S.rot(p, GR.mate_phase(g2) - th * z1 / z2) for p in p2]
+        q2 = [(p[0] + a, p[1]) for p in q2]
+        for p in q1:
+            if S.point_in_poly(p, q2):
+                worst = max(worst, S.poly_dist(p, q2))
+    return worst
+
+
+def test_gear_pairs_mesh():
+    """Two gears turning together never overlap (backlash 0.1 mm), small
+    undercut pinions, shifted pairs and helical pairs included."""
+    for args in ((20, 40, 0.1), (12, 36, 0.1), (9, 30, 0.1, 0, 0.5, -0.5),
+                 (15, 15, 0.1, 20), (8, 25, 0.1, 0, 0.6, 0.0)):
+        assert _interference(*args) < 1e-4, args
+
+
+def test_gear_outlines():
+    for z in (6, 10, 17, 40, 90):
+        g = GR.Gear(z, 0.8)
+        loop = g.profile()
+        assert S.loop_gaps(loop) < 1e-9
+        pts = S.loop_points(loop, 0.005)
+        assert S.signed_area(pts) > 0
+        if z <= 17:
+            assert not S.self_intersects(pts)
+    assert GR.Gear(10, 1).check()           # undercut warning
+    assert not GR.Gear(20, 1).check()
+
+
+def test_pulleys():
+    gt2 = TM.BY_KEY['gt2']
+    assert abs(2 * TM.outer_radius(gt2, 20) - 12.224) < 0.01   # published GT2 20T OD
+    for p in TM.PROFILES:
+        for n in range(8, 80, 3):
+            loop = TM.pulley_profile(p, n, 0.1)
+            assert S.loop_gaps(loop) < 1e-9, (p.key, n)
+            pts = S.loop_points(loop, 0.005)
+            assert S.signed_area(pts) > 0
+            assert min(math.hypot(*q) for q in pts) > TM.outer_radius(p, n) - p.height - 0.11 - 1e-6
+        loop = TM.pulley_profile(p, 14)
+        assert not S.self_intersects(S.loop_points(loop, 0.005))
+
+
+def test_belt_fits_pulleys():
+    """The belt is exactly N pitches long, closes, and its teeth sit in the
+    grooves of both pulleys (turned to the phases it reports)."""
+    for key, n1, n2, bt in (('gt2', 20, 40, 100), ('htd5', 18, 36, 80), ('gt3', 24, 12, 70)):
+        p = TM.BY_KEY[key]
+        outer, inner, C, ph1, ph2 = DR.belt_loops(p, n1, n2, bt)
+        L = DR.path_length(TM.pitch_radius(p, n1), TM.pitch_radius(p, n2), C)
+        assert abs(L - bt * p.pitch) < 1e-6
+        assert S.loop_gaps(outer) < 1e-9 and S.loop_gaps(inner) < 1e-9
+        pi = S.loop_points(inner, 0.01)
+        pul1 = S.loop_points(TM.pulley_profile(p, n1, 0.0, ph1), 0.005)
+        pul2 = [(q[0] + C, q[1]) for q in S.loop_points(TM.pulley_profile(p, n2, 0.0, ph2), 0.005)]
+        pen = 0.0
+        for q in pi:
+            for pul in (pul1, pul2):
+                if S.point_in_poly(q, pul):
+                    pen = max(pen, S.poly_dist(q, pul))
+        assert pen < 0.2, (key, pen)
+    # the tooth count / centre distance round trip
+    p = TM.BY_KEY['gt2']
+    C = DR.belt_center(p, 20, 20, 100)
+    assert abs(DR.belt_teeth_for(p, 20, 20, C) - 100) < 1e-6
+
+
+def test_sprockets():
+    ch = SP.BY_KEY['25']
+    assert abs(2 * SP.pitch_radius(ch, 15) - 30.54) < 0.05     # #25 15T PD 1.202 in
+    for c in SP.CHAINS:
+        for n in (8, 9, 12, 15, 22, 40, 60):
+            loop = SP.sprocket_profile(c, n)
+            assert S.loop_gaps(loop) < 1e-9, (c.key, n)
+            pts = S.loop_points(loop, 0.005)
+            assert S.signed_area(pts) > 0
+            # every roller fits its seat
+            for k in range(n):
+                cen = S.polar(SP.pitch_radius(c, n), 2 * math.pi * k / n)
+                assert S.poly_dist(cen, pts) >= c.roller / 2 - 1e-6
+        assert not S.self_intersects(S.loop_points(SP.sprocket_profile(c, 12), 0.005))
+    L = SP.chain_links(ch, 15, 30, 100.0)
+    assert abs(SP.center_for_links(ch, 15, 30, L) - 100.0) < 1e-6
+
+
+def test_chain_layout():
+    """Every link exactly one pitch, the length matches the usual chain
+    formula, and no roller runs into a tooth."""
+    for key in ('25', '35', '05b'):
+        ch = SP.BY_KEY[key]
+        for n1, n2, L in ((16, 16, 60), (10, 24, 52), (12, 36, 80), (9, 13, 34), (20, 40, 120)):
+            C, a, b, R = SP.chain_layout(ch, n1, n2, L)
+            assert len(R) == L
+            for i in range(L):
+                assert abs(S.dist(R[i], R[(i + 1) % L]) - ch.pitch) < 1e-9
+            approx = SP.center_for_links(ch, n1, n2, L)
+            assert abs(C - approx) / approx < 1e-3, (key, n1, n2, L, C, approx)
+            t1 = S.loop_points(S.rotate_loop(SP.sprocket_profile(ch, n1), a), 0.02)
+            t2 = [(x + C, y) for x, y in
+                  S.loop_points(S.rotate_loop(SP.sprocket_profile(ch, n2), b), 0.02)]
+            for r in R:
+                for pts in (t1, t2):
+                    assert not S.point_in_poly(r, pts)
+                    assert min(S.dist(r, q) for q in pts) > ch.roller / 2.0 - 1e-6
+            # link plates of one layer never touch each other
+            for first in (0, 1):
+                plates = [S.loop_points(SP.link_plate(ch, R[i], R[(i + 1) % L]), 0.02)
+                          for i in range(first, L, 2)]
+                for i in range(len(plates)):
+                    j = (i + 1) % len(plates)
+                    assert min(S.poly_dist(q, plates[j]) for q in plates[i]) > 0.1
+                    assert not any(S.point_in_poly(q, plates[j]) for q in plates[i])
+
+
+def test_plastic_chain():
+    """goBILDA plastic links: the sizes of goBILDA's drawing, closed outlines,
+    and no two links overlap at any height however far the chain bends."""
+    ch = SP.BY_KEY['05bp']
+    lay = SP.plastic_layers(ch)
+    assert abs(lay['pin'][1] * 2 - 9.0) < 1e-9 and abs(ch.plate_h - 6.5) < 1e-9
+    assert abs(lay['roller'][1] * 2 - ch.inner) < 1e-9
+    assert lay['narrow'][1] < lay['wide'][0]            # narrow end fits in the wide end
+    assert lay['joggle'][0] == lay['narrow'][0] and lay['joggle'][1] == lay['wide'][1]
+    assert SP.plastic_pin(ch) < ch.pin
+    for n1, n2, L in ((9, 15, 40), (14, 28, 61), (6, 40, 75), (20, 20, 37)):
+        C, a, b, R = SP.chain_layout(ch, n1, n2, L)
+        assert len(R) == L
+        for i in range(L):
+            assert abs(S.dist(R[i], R[(i + 1) % L]) - ch.pitch) < 1e-9
+        parts = [[S.loop_points(lp, 0.02) for lp in SP.plastic_link(ch, R[i], R[(i + 1) % L])]
+                 for i in range(L)]
+        for i in range(L):
+            for lp in SP.plastic_link(ch, R[i], R[(i + 1) % L]):
+                assert S.loop_gaps(lp) < 1e-9
+            j = (i + 1) % L
+            nar, jog, wid = parts[i]
+            nar2, jog2, _w2 = parts[j]
+            # same layer, next link: narrow ends and joggles apart
+            for A, B in ((nar, nar2), (jog, jog2)):
+                assert not any(S.point_in_poly(q, B) for q in A)
+                assert min(S.poly_dist(q, B) for q in A) > 0.05
+            # the wide end round the next roller clears the next link's
+            # joggle and wide plate (same heights)
+            _n2, _j2, wid2 = parts[j]
+            for B in (jog2, wid2):
+                assert not any(S.point_in_poly(q, B) for q in wid)
+                assert min(S.poly_dist(q, B) for q in wid) > 0.05
+            # the hole round the next roller is in this link's wide plate
+            # and clear of everything of the next link at that height
+            hole = S.loop_points([S.Circle(R[j], ch.pin / 2.0)], 0.02)
+            assert all(S.point_in_poly(q, wid) for q in hole)
+            assert min(S.poly_dist(q, jog2) for q in hole) > 0.05
+            # the joggle clears the next link's narrow plate
+            assert min(S.poly_dist(q, nar2) for q in jog) > 0.05
+
+
+def test_tooth_side_profile():
+    for key in ('25', '35', '05b'):
+        ch = SP.BY_KEY[key]
+        for n in (9, 16, 40):
+            r0, Ro, g, Rc = SP.tooth_chamfer(ch, n, ch.width)
+            assert 0 < g < ch.width / 2 and r0 < Ro
+            # it starts above the bottom of the roller seats
+            assert r0 > SP.pitch_radius(ch, n) - SP.seat_radius(ch) - 0.5
+            for top in (True, False):
+                lp = SP.chamfer_section(ch, n, ch.width, top)
+                assert S.loop_gaps(lp) < 1e-9
+                pts = S.loop_points(lp, 0.01)
+                zs = [p[1] for p in pts]
+                if top:
+                    assert min(zs) > ch.width - g - 1e-9
+                else:
+                    assert max(zs) < g + 1e-9
+
+
+def test_bores():
+    for args, area in ((('round', 8), math.pi * 16), (('hex', 5), 25 * math.sqrt(3) / 2)):
+        loop = BO.bore_loop(*args)
+        assert abs(S.signed_area(S.loop_points(loop, 0.0005)) - area) < 0.01
+    for args in (('rhex', 8, 8.8), ('d', 6, 5.5), ('hex', 12.7)):
+        loop = BO.bore_loop(*args, clearance=0.1)
+        assert S.loop_gaps(loop) < 1e-9
+        assert S.signed_area(S.loop_points(loop, 0.001)) > 0
+    assert BO.bore_loop('none', 5) is None
+
+
+def test_shafts():
+    """goBILDA REX: 7 mm across the flats, corners rounded to 8 mm."""
+    lp = BO.shaft_loop('rex8')
+    flats = [S.seg_dist((0.0, 0.0), pc.a, pc.b) for pc in lp if pc.kind == 'line']
+    assert len(flats) == 6 and all(abs(f - 3.5) < 1e-9 for f in flats)
+    corners = [pc.r for pc in lp if pc.kind == 'arc']
+    assert len(corners) == 6 and all(abs(r - 4.0) < 1e-9 for r in corners)
+    assert abs(BO.shaft_radius('round', 14.0) - 7.0) < 1e-6
+    assert abs(BO.shaft_radius('hex5') - 2.5 / math.cos(math.pi / 6)) < 1e-6
+    pts = S.loop_points(BO.shaft_loop('d6'), 0.001)
+    ys = [p[1] for p in pts]
+    assert abs(max(ys) - min(ys) - 5.5) < 2e-3
+    for key, _t in BO.SHAFT_KEYS:
+        assert S.loop_gaps(BO.shaft_loop(key, 14.0, 0.1)) < 1e-9
+    # goBILDA 16 mm square pattern: holes at the corners of a 16 mm square
+    cs = [lp[0].c for lp in BO.pattern_loops('gb16')]
+    assert sorted(cs) == sorted([(8.0, 8.0), (-8.0, 8.0), (-8.0, -8.0), (8.0, -8.0)])
+
+
+if __name__ == '__main__':
+    for name, fn in sorted(globals().items()):
+        if name.startswith('test_'):
+            fn()
+            print(name, 'ok')

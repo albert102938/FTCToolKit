@@ -6,9 +6,9 @@
 
 ## Install the FTC Toolkit
 
-1. **Download** [FTCToolkit.zip](https://github.com/albert102938/Fusion-pocketing-add-on/raw/main/FTCToolkit.zip).
-   On the GitHub page you can also click `FTCToolkit.zip` in the file list
-   and then the download button (↓).
+1. **Download** [FTCToolkit.zip](https://github.com/albert102938/Fusion-pocketing-add-on/raw/main/downloads/FTCToolkit.zip).
+   On the GitHub page you can also open the `downloads` folder, click
+   `FTCToolkit.zip` and then the download button (↓).
 2. **Unzip it.**
    * Windows: right-click the ZIP → **Extract All…**
    * Mac: double-click the ZIP.
@@ -39,11 +39,11 @@ in the **Create ▾** drop-down.
 
 ## One tool on its own
 
-Every tool also comes as its own add-in, with its own button:
-`AutoPocket.zip` (button in **Solid → Modify**), `FTCGears.zip`,
-`FTCPulleys.zip`, `FTCBelts.zip`, `FTCSprockets.zip` and `FTCChains.zip`
-(buttons in **Solid → Create**). Install them the same way, selecting the
-folder with the add-in's name.
+Every tool also comes as its own add-in, with its own button. They are in
+the [downloads](../downloads) folder: `AutoPocket.zip` (button in
+**Solid → Modify**), `FTCGears.zip`, `FTCPulleys.zip`, `FTCBelts.zip`,
+`FTCSprockets.zip` and `FTCChains.zip` (buttons in **Solid → Create**).
+Install them the same way, selecting the folder with the add-in's name.
 
 Use either the toolkit **or** the separate add-ins. With both running you
 get two buttons for the same tool (they don't conflict, it's just
