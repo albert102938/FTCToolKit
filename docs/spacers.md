@@ -37,26 +37,27 @@ spacer is along it:
 
 | The spacer is... | Inside | Outside |
 |---|---|---|
-| **over the shaft**, round hole | the shaft's diameter + 0.2 mm | inside + 4 mm (a 2 mm wall) |
-| **over the shaft**, hex hole | the shaft's size across the flats + 0.2 mm | a 2 mm wall at the hole's corners |
-| **past the end of the shaft** (the faces are beyond it, in line with it) | 4.2 mm, round | 8 mm (an M4 screw into the end of the shaft) |
+| **over the shaft** | the shaft's widest + 0.2 mm | inside + 4 mm (a 2 mm wall) |
+| **past the end of the shaft** (the faces are beyond it, in line with it) | 4.2 mm | 8 mm (an M4 screw into the end of the shaft) |
 
-The 0.2 mm is there so a 3D-printed spacer slides on. For example:
+The shaft's widest is a round shaft's diameter, or a hex shaft's corners (on
+a REX shaft, its rounded corners). The 0.2 mm is there so a 3D-printed spacer
+slides on. For example:
 
-| Shaft | Round hole | Hex hole |
-|---|---|---|
-| 8 mm REX (7 mm across the flats) | 8.2 / 12.2 mm | 7.2 / 12.4 mm |
-| 5 mm hex | 5.97 / 9.97 mm | 5.2 / 10.1 mm |
-| 6 mm D shaft | 6.2 / 10.2 mm | 6.2 / 11.2 mm |
+| Shaft | Inside / outside |
+|---|---|
+| 8 mm REX (7 mm across the flats, 8 mm across the corners) | 8.2 / 12.2 mm |
+| 5 mm hex | 5.97 / 9.97 mm |
+| 6 mm round or D shaft | 6.2 / 10.2 mm |
 
-A round hole goes over the shaft's widest (a REX shaft's rounded corners, a
-hex shaft's corners). A hex hole is turned to line up with the hex shaft's
-flats.
+The inside is the same for both holes: a round hole's diameter, or the circle
+through a hex hole's corners. Switching between **Round** and **Hex** changes
+only the hole's shape, not the sizes. A hex hole is turned so its flats line
+up with the hex shaft's.
 
 For anything else picked as **On** (a hole, a circle, a point, an axis) it
-uses 8.2 / 11 mm for a round hole and 7.2 / 12.4 mm for a hex one (for 8 mm
-REX). Once you type a size yourself, it stays as you typed it, whatever you
-pick next.
+uses 8.2 / 11 mm. Once you type a size yourself, it stays as you typed it,
+whatever you pick next; the other size still follows what you pick.
 
 The box at the bottom of the window always says what it found: *over the
 shaft*, *past the end of the shaft* or *not a shaft*, and the shaft's size
@@ -71,7 +72,7 @@ it while the **On** box is active).
 | **Between faces** | | The two parallel faces the spacer goes between. |
 | **On** | | The shaft, hole, circle, point or axis it sits on. |
 | **Inside hole** | Round | Round, or Hex for a spacer keyed to a hex or REX shaft. |
-| **Inside size** | from the shaft | Round hole: its diameter. Hex hole: across its flats. 0 makes a solid rod. |
+| **Inside size** | from the shaft | Round hole: its diameter. Hex hole: the circle through its corners. 0 makes a solid rod. |
 | **Outside diameter** | from the shaft | See above. |
 | **Gap at each end** | 0 mm | Makes the spacer that much shorter at each end, so it slides in easily (for example 0.1 mm for a printed spacer). |
 | **Live preview** | On | |

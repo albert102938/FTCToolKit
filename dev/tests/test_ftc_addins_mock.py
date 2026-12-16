@@ -886,21 +886,35 @@ def test_spacers():
     d = tool._refresh(inputs)
     assert close(d, 8.2, 12.2), (d['inner'], d['outer'])
     assert 'hex 7 mm across the flats' in tool.info(d)
-    # a hex hole: 7.2 across its flats, the wall 2 mm at its corners
+    # Fusion reports the sizes the tool fills in as changes: not typed by hand,
+    # so a smaller shaft picked next still sets them
+    tool.on_input(inputs, 'inner')
+    tool.on_input(inputs, 'outer')
+    shaft.profile = {'kind': 'round', 'dia': 6.0}
+    tool.on_input(inputs, 'center')
+    assert close(tool._refresh(inputs), 6.2, 10.2)
+    shaft.profile = {'kind': 'hex', 'flat': 7.0, 'dia': 8.0, 'normal': (1.0, 0.0, 0.0)}
+    tool.on_input(inputs, 'center')
+    # a hex hole: the same sizes, the inside now across its corners
     hole = inputs.itemById('hole')
     for it in hole.listItems.items:
         it.isSelected = it.name == 'Hex'
     tool.on_input(inputs, 'hole')
     d = tool._refresh(inputs)
-    assert d['hole'] == 'hex' and close(d, 7.2, 12.4), (d['inner'], d['outer'])
-    assert tool.validate(d) == '' and 'hex 7.2 / Ø12.4' in tool.info(d)
+    assert d['hole'] == 'hex' and close(d, 8.2, 12.2), (d['inner'], d['outer'])
+    assert tool.validate(d) == '' and 'hex Ø8.2 / Ø12.2' in tool.info(d)
+    assert '7.1 mm across the flats' in tool.info(d)
     des = build(tool, d)
     comp = des.components[0]
-    assert comp.name.startswith('Spacer hex 7.2 x 12.4')
+    assert comp.name.startswith('Spacer hex 8.2 x 12.2')
     # turned so the hole's flats face the shaft's: a flat at 0 deg
     ax = comp.transform.axes[0]
     turn = math.degrees(math.atan2(ax[1], ax[0])) + 30.0
     assert abs((turn + 1e-9) % 60.0) < 1e-6 or abs(turn % 60.0 - 60.0) < 1e-6, turn
+    # the hex's corners on the 8.2 mm circle
+    import FTCSpacers.ftccad.bores as BOm
+    pts = [pc.a for pc in BOm.bore_loop('hex', d['inner'] * math.cos(math.pi / 6))]
+    assert all(abs(math.hypot(*q) - 4.1) < 1e-9 for q in pts)
     for it in hole.listItems.items:
         it.isSelected = it.name == 'Round'
     shaft.profile = None
@@ -915,7 +929,7 @@ def test_spacers():
     shaft.span = ((2.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.0, 5.0)
     tool.on_input(inputs, 'faces')
     d = tool.read(inputs)
-    assert (d['inner'], d['outer']) == (4.2, 10.0)
+    assert (d['inner'], d['outer']) == (8.2, 10.0)      # the inside still follows the pick
     # a point for the centre: square to the faces
     center.picked = [Point((1.0, 1.0, 2.0))]
     d = tool.read(inputs)
