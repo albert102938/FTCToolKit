@@ -21,13 +21,13 @@ Repository layout:
 | `dev/tests/` | Tests, runnable without Fusion |
 | `dev/tools/` | The build script, picture and icon makers, debugging helpers |
 | `docs/` | The user guide; `docs/img` is drawn by `dev/tools/make_docs_images.py` |
-| `downloads/` | Ready-to-install ZIPs, made by `dev/tools/build.py` |
+| `downloads/` | The toolkit ZIP; `downloads/single-tools/` has each tool's own ZIP. Made by `dev/tools/build.py` |
 
 Every file is kept once, in `src/`. Fusion loads each add-in from one
 folder, so `dev/tools/build.py` puts together what each one needs in
 `build/` (not committed): each generator gets its own copy of `ftccad`, and
 the toolkit gets every tool as a sub-folder, and each gets the `LICENSE`.
-It then zips each folder into `downloads/`. To try a change in Fusion, run the build and add the folder
+It then zips the toolkit into `downloads/` and each tool into `downloads/single-tools/`. To try a change in Fusion, run the build and add the folder
 from `build/` (for example `build/FTCToolkit`) in the Add-Ins dialog.
 
 Requirements for the tests and tools:
@@ -242,7 +242,7 @@ python dev/tools/build.py
   too).
   `dev/tools/render_ftc_preview.py` draws every part on one sheet.
   `dev/tools/build.py` puts the add-ins together in `build/` and zips them
-  into `downloads/`.
+  into `downloads/` (the toolkit) and `downloads/single-tools/` (each tool).
 * `dev/tests/test_partfetch.py`: Part Import's look-up, offline, on pages
   shaped like goBILDA's, REV's and AndyMark's (product, variant and search
   pages): the right STEP link and SKU are found, SKUs go straight to the

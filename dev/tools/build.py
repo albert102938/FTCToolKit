@@ -10,7 +10,8 @@ each needs:
 * build/FTCToolkit: the toolkit menu with every tool above inside it as a
   sub-package (without the tools' own manifests, so Fusion lists only the
   toolkit).
-* downloads/<name>.zip: each of those folders, ready to install.
+* downloads/FTCToolkit.zip: the toolkit, ready to install.
+* downloads/single-tools/<name>.zip: each tool as its own add-in.
 
 To try a change in Fusion without zipping, add a folder from build/ in the
 Add-Ins dialog. build/ is not committed: run this script again after every
@@ -27,6 +28,7 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 SRC = os.path.join(ROOT, 'src')
 BUILD = os.path.join(ROOT, 'build')
 DOWNLOADS = os.path.join(ROOT, 'downloads')
+SINGLE = os.path.join(DOWNLOADS, 'single-tools')    # the tools on their own
 
 # the add-ins built on src/ftccad (each gets its own copy)
 GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers',
@@ -77,16 +79,16 @@ def build(out=BUILD):
 
 
 def pack(out=BUILD):
-    os.makedirs(DOWNLOADS, exist_ok=True)
+    os.makedirs(SINGLE, exist_ok=True)
     for name in ADDINS:
-        path = os.path.join(DOWNLOADS, name + '.zip')
+        path = os.path.join(DOWNLOADS if name == 'FTCToolkit' else SINGLE, name + '.zip')
         with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
             for base, dirs, files in os.walk(os.path.join(out, name)):
                 dirs.sort()
                 for f in sorted(files):
                     full = os.path.join(base, f)
                     z.write(full, os.path.relpath(full, out))
-        print('downloads/%s.zip' % name)
+        print(os.path.relpath(path, ROOT))
 
 
 if __name__ == '__main__':

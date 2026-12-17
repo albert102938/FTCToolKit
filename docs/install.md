@@ -56,7 +56,7 @@ the mouse over a tool and click the **⋮** at the right of its row.
 ## One tool on its own
 
 Every tool also comes as its own add-in, with its own button. They are in
-the [downloads](../downloads) folder: `AutoPocket.zip` (button in
+the [downloads/single-tools](../downloads/single-tools) folder: `AutoPocket.zip` (button in
 **Solid → Modify**), `FTCGears.zip`, `FTCPulleys.zip`, `FTCBelts.zip`,
 `FTCSprockets.zip`, `FTCChains.zip`, `FTCSpacers.zip`, `FTCStandoffs.zip`,
 `FTCExportDXF.zip`, `FTCPartImport.zip` and `FTCBuyList.zip` (buttons in

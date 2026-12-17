@@ -44,7 +44,8 @@ DESCRIPTIONS = {
     'dev/tools/assets': 'Pictures drawn once from makers\' STEP models, for the guides',
     'docs': 'User guide: a page for each tool, install, troubleshooting, what\'s new',
     'docs/img': 'Pictures and diagrams of the user guide',
-    'downloads': 'Ready-to-install ZIPs: the toolkit and each tool on its own',
+    'downloads': 'Ready-to-install ZIPs: the FTC Toolkit with every tool',
+    'downloads/single-tools': 'Each tool as its own add-in, if you want just one',
     'src': 'Source of the add-ins: one folder per tool, shared code in ftccad',
     'src/ftccad': 'Shared geometry (gears, pulleys, sprockets, bores) and Fusion helpers',
     'src/AutoPocket/pocketing': 'Auto Pocket engine: pockets, ribs and fillets in plain Python',
@@ -76,12 +77,12 @@ ROOT_FILES = {
     'README.md': 'FTC Toolkit for Fusion 360: the tools, install, support and licence',
 }
 
-# the ZIPs in downloads/: a ZIP made again differs (its files' dates), so
+# the ZIPs in downloads/ and downloads/single-tools/: a ZIP made again differs (its files' dates), so
 # each gets a commit of its own with its description
 ZIPS = {'downloads/FTCToolkit.zip': 'FTC Toolkit: every tool on one FTC ToolKit panel (install this one)'}
 for _k, _name in TOOLS.items():
     if _k != 'FTCToolkit':
-        ZIPS.setdefault('downloads/%s.zip' % _k, '%s on its own' % _name)
+        ZIPS.setdefault('downloads/single-tools/%s.zip' % _k, '%s on its own' % _name)
 
 MARK = re.compile(r'\n?<!-- folder description: .*? -->\n?$', re.S)
 
