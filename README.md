@@ -18,11 +18,6 @@ Eleven tools for FTC robots, on one panel in Fusion 360:
 | <img src="src/FTCPartImport/resources/32x32@2x.png" width="40"> | **Part Import** | Paste the link of a goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part (or its SKU): its STEP model is downloaded, unzipped and imported | [Part Import guide](docs/part-import.md) |
 | <img src="src/FTCBuyList/resources/32x32@2x.png" width="40"> | **Buy List** | Lists every bought part in the design with its SKU, name, quantity and link, grouped by maker, as an Excel or CSV file | [Buy List guide](docs/buy-list.md) |
 
-Every part fits goBILDA hardware out of the box: the default shaft hole is
-goBILDA's **8 mm REX** shaft, and gears, pulleys and sprockets can get
-goBILDA's **16 mm mounting hole pattern**
-([shafts and mounting holes](docs/shafts-and-mounting.md)).
-
 ## Install in 2 minutes
 
 ![Download, unzip, Shift+S, add the folder, Run](docs/img/install_steps.png)
