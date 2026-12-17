@@ -50,6 +50,9 @@ def _copy_tree(src, dst, skip=()):
             shutil.copy2(os.path.join(base, f), os.path.join(dst, rel))
 
 
+LICENSE = os.path.join(SRC, '..', 'LICENSE')
+
+
 def build(out=BUILD):
     """Assemble every add-in folder under `out` (emptied first)."""
     if os.path.isdir(out):
@@ -60,10 +63,13 @@ def build(out=BUILD):
             _copy_tree(os.path.join(SRC, 'ftccad'), os.path.join(out, name, 'ftccad'))
         for src_rel, dst_rel in SHARED.get(name, ()):
             shutil.copy2(os.path.join(SRC, src_rel), os.path.join(out, name, dst_rel))
+        shutil.copy2(LICENSE, os.path.join(out, name, 'LICENSE'))    # MIT: with every copy
     kit = os.path.join(out, 'FTCToolkit')
     _copy_tree(os.path.join(SRC, 'FTCToolkit'), kit)
+    shutil.copy2(LICENSE, os.path.join(kit, 'LICENSE'))
     for name in TOOLS:
-        _copy_tree(os.path.join(out, name), os.path.join(kit, name), skip={name + '.manifest'})
+        _copy_tree(os.path.join(out, name), os.path.join(kit, name),
+                   skip={name + '.manifest', 'LICENSE'})
         with open(os.path.join(kit, name, '__init__.py'), 'w') as f:
             f.write('# %s inside the FTC Toolkit add-in (put here by dev/tools/build.py)\n' % name)
     return out
