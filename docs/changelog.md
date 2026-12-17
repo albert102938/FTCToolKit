@@ -2,6 +2,12 @@
 
 [← Back to the overview](../README.md)
 
+## v1.1.1
+
+* **Auto Pocket** works on plates whose outline has edges shorter than a
+  micron where two arcs meet, which some CAD and DXF files have. Such a
+  plate used to get no pockets at all.
+
 ## v1.1
 
 * **Belts** and **Chains** can be built on shafts that are already in your

@@ -1107,6 +1107,34 @@ def test_stop_while_building_adds_nothing():
     assert comp.timeline == [] and comp.sketches.made == []
 
 
+def test_sliver_edges_in_outline():
+    """CAD files can have edges under a micron long where arcs meet. They
+    must not become loops of their own and push the outline out."""
+    from AutoPocket.pocketing.engine import Piece
+    outer, holes = PLATES['ftc_round']()
+    pieces = list(outer)
+    for k in (0, len(pieces) // 2):
+        e = pieces[k].pts[-1]
+        sliver = Piece('arc', [e, (e[0] + 4e-5, e[1]), (e[0] + 9e-5, e[1])],
+                       (e[0] + 4e-5, e[1] - 50.0), 50.0)
+        pieces.insert(k + 1, sliver)
+    pieces = pieces[-1:] + pieces[:-1]
+    pieces.insert(0, pieces.pop(2))  # a sliver is the face's first edge
+    face = _solid_setup()
+    plate_m = _frame((3.0, -2.0, 5.0), 0.5, 0.3)
+    o, x, y, z = plate_m.cs
+    sketch_m = Matrix(plate_m.apply((4.0, -7.0, 0.0)), x, y, z)
+    face = _solid_face(plate_m, pieces, holes, sketch_m)
+    s = engine.Settings(style='triangles', size=2.2, rib=0.3, border=0.4, boss=0.3,
+                        corner_radius=0.16, min_pocket=0.5)
+    job = bridge.Job(face, [], s)
+    assert len(job.holes) == len(holes), len(job.holes)
+    assert len(job.outer) == len(outer), len(job.outer)
+    assert len(job.res.pockets) > 5
+    sketches, feats, failed = bridge.run(job, 'through', 0.0, 'AP')
+    assert bridge.run.last_stats['method'] == 'solid' and failed == 0
+
+
 if __name__ == '__main__':
     test_roundtrip()
     test_svg_import()
@@ -1118,4 +1146,5 @@ if __name__ == '__main__':
     test_solid_cut_falls_back_pocket_by_pocket()
     test_refused_combine_falls_back_to_sketches()
     test_stop_while_building_adds_nothing()
+    test_sliver_edges_in_outline()
     print('bridge mock ok')

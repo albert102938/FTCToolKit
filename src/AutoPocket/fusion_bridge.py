@@ -25,6 +25,7 @@ import adsk.core
 import adsk.fusion
 
 from .pocketing import engine
+from .pocketing import geom as G
 from .pocketing.engine import Piece
 from .pocketing.prims import Arc, Line, clean_loop
 
@@ -178,8 +179,11 @@ def read_plate(face, frame):
         if not loops:
             continue
         if lp.isOuter and outer is None:
-            outer = loops[0]
-            holes.extend(loops[1:])
+            # the outline is the biggest loop of the face's outer boundary
+            areas = [abs(G.signed_area(engine.loop_points(l))) for l in loops]
+            k = max(range(len(loops)), key=lambda i: areas[i])
+            outer = loops[k]
+            holes.extend(l for i, l in enumerate(loops) if i != k)
         else:
             holes.extend(loops)
     if outer is None:

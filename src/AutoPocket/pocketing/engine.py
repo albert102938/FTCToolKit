@@ -1395,7 +1395,13 @@ def chain_pieces(pieces, tol=1e-4):
     for pc in pieces:
         if len(pc.pts) < 2:
             continue
-        if pc.kind == 'circle' or (len(pc.pts) > 2 and G.dist(pc.pts[0], pc.pts[-1]) < tol):
+        length = sum(G.dist(pc.pts[i], pc.pts[i + 1]) for i in range(len(pc.pts) - 1))
+        if pc.kind != 'circle' and length < 2 * tol:
+            # a sliver edge (CAD files can have them where arcs meet): its
+            # neighbours meet across it, within the tolerance
+            continue
+        if pc.kind == 'circle' or (len(pc.pts) > 2 and G.dist(pc.pts[0], pc.pts[-1]) < tol
+                                   and length > 10 * tol):
             loops.append([pc])
         else:
             open_.append(pc)
