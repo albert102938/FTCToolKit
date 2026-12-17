@@ -10,6 +10,11 @@
   broken the symmetry. Each bend is now fixed together with its mirror
   images. Straightening also runs again after the extra ribs it adds, and
   small bends (from about 10°) are straightened too.
+* **Auto Pocket, bolt holes next to a bearing:** in the Voronoi style a
+  small hole right next to a big one (or a hole too close to it for ribs
+  of its own) was left alone in a pocket, held by a short stub. The ribs
+  around the big hole are now turned so that one runs straight through the
+  small hole: it sits on that rib or where it meets another one.
 
 ## v1.3
 

@@ -251,6 +251,20 @@ def _anchors(holes, s, gap=None):
     return big, clusters
 
 
+def _satellites(holes, s, big):
+    """Centres of the small holes that _anchors leaves to a big hole next
+    to them: a rib of the big hole should run through them."""
+    if not big:
+        return []
+    gap = 2 * s.boss + s.size * 0.35
+    out = []
+    for h in holes:
+        c, r = _hole_circle(h)
+        if r < s.hub_min_r and any(G.dist(c, bc) < br + r + gap for bc, br in big):
+            out.append(c)
+    return out
+
+
 def _vkey(p):
     return (round(p[0], 6), round(p[1], 6))
 
@@ -702,7 +716,7 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
             cells = P.pentagons(outer_pts, s.size, origin, s.angle)
         elif st == 'voronoi':
             cells = P.voronoi(outer_pts, s.size, s.angle, big + small, s.seed,
-                              s.randomness, s.relax, s.boss)
+                              s.randomness, s.relax, s.boss, _satellites(all_holes, s, big))
         elif st == 'truss':
             cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
                             tb + ts, s.seed, s.relax, s.boss, s.rib,

@@ -155,7 +155,37 @@ def _ring_radius(anchor_r, size, margin):
     return max(anchor_r + margin + size * 0.45, size * 0.6)
 
 
-def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
+def _aim_ring(c, k0, a_rand, sats):
+    """Number of seeds and start angle of the seed ring around the hole at
+    ``c`` so that its ribs (between neighbouring seeds) run through the
+    small holes ``sats`` next to it: (k, a0, the satellites a rib runs
+    through)."""
+    if not sats:
+        return k0, a_rand, []
+    th = [math.atan2(p[1] - c[1], p[0] - c[0]) for p in sats]
+
+    def off(t, k, a0):
+        # angle from t to the nearest rib of a ring of k seeds from a0
+        step = 2 * math.pi / k
+        x = (t - a0 - step * 0.5) % step
+        return min(x, step - x)
+    best = None
+    for k in range(max(3, k0 - 1), min(8, k0 + 1) + 1):
+        for t in th:
+            a0 = t - math.pi / k
+            offs = [off(t2, k, a0) for t2 in th]
+            score = sum(min(o, math.radians(30)) for o in offs) + 0.05 * abs(k - k0)
+            if best is None or score < best[0]:
+                best = (score, k, a0, offs)
+    _score, k, a0, offs = best
+    return k, a0, [p for p, o in zip(sats, offs) if o < math.radians(6)]
+
+
+def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin, satellites=()):
+    """Voronoi cells around the ``anchors`` (centre, radius): each anchor
+    hole sits where ribs meet. ``satellites``: small holes so close to an
+    anchor that they get no seeds of their own; the anchor's ring is turned
+    so that one of its ribs runs straight through each one it can."""
     rng = random.Random(seed)
     spacing = size * math.sqrt(2.0 / SQ3)
     bb = G.bbox(outer_pts)
@@ -169,6 +199,8 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
     fixed = []
     keep_out = []  # (center, radius) free seeds must stay out of
     placed = []
+    plan = []
+    skipped = []
     for c, r in sorted(anchors, key=lambda a: -a[1]):
         rho = _ring_radius(r, size, margin)
         # stay clear of rings already placed around neighbouring holes so the
@@ -176,15 +208,36 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin):
         for pc, pr in placed:
             rho = min(rho, G.dist(c, pc) - pr * 1.1)
         if rho < r + margin * 0.5 or rho < spacing * 0.25:
+            skipped.append(c)     # too close to a bigger one: a rib of it runs through
             continue
         placed.append((c, rho))
+        plan.append((c, r, rho, rng.random() * 2 * math.pi))
+    satellites = list(satellites) + skipped
+    for c, r, rho, a_rand in plan:
         k = int(round(2 * math.pi * rho / spacing))
         k = max(3, min(8, k))
-        a0 = rng.random() * 2 * math.pi
+        # the small holes next to this one (and nearer to it than to any
+        # other ring)
+        sats = [p for p in satellites
+                if G.dist(p, c) < rho + spacing
+                and min(placed, key=lambda a: G.dist(p, a[0]) - a[1])[0] == c]
+        k, a0, aimed = _aim_ring(c, k, a_rand, sats)
+        ring = []
         for m in range(k):
             a = a0 + 2 * math.pi * m / k
-            fixed.append((c[0] + rho * math.cos(a), c[1] + rho * math.sin(a)))
+            ring.append((c[0] + rho * math.cos(a), c[1] + rho * math.sin(a)))
+        fixed.extend(ring)
         keep_out.append((c, rho * 1.08))
+        # a pair of seeds on both sides of each aimed small hole carries the
+        # rib on through it (unless the ring's own seeds already do)
+        w = spacing * 0.5
+        for p in aimed:
+            u = G.norm(G.sub(p, c))
+            nrm = (-u[1], u[0])
+            pair = [G.add(p, G.mul(nrm, w)), G.add(p, G.mul(nrm, -w))]
+            if all(G.dist(q, f) > spacing * 0.4 for q in pair for f in fixed):
+                fixed.extend(pair)
+            keep_out.append((p, w * 1.1))
     free = [p for p in free if all(G.dist(p, c) > r + spacing * 0.3 for c, r in keep_out)]
 
     seeds = fixed + free

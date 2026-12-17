@@ -308,6 +308,40 @@ def test_straight_ribs():
         engine._support_pass = orig
 
 
+def test_bolt_hole_next_to_bearing():
+    """Voronoi: a small hole right next to a big one (no seeds of its own)
+    sits on a rib of the big hole, in the middle of it, not alone in a
+    pocket held by a stub."""
+    from pocketing import patterns as P
+    from sample_plates import circle, rounded_rect
+    outer = rounded_rect(0, 0, 16, 12, 0.4)
+    holes = [circle((8, 6), 1.3), circle((10.8, 6.9), 0.3)] + \
+        [circle(c, 0.25) for c in ((1, 1), (15, 1), (1, 11), (15, 11))]
+    cap = []
+    orig = engine._support_pass
+
+    def spy(ctx, entries, hs):
+        cap.append([e['poly'] for e in entries if e is not None])
+        return orig(ctx, entries, hs)
+    engine._support_pass = spy
+    try:
+        for seed in (1, 2, 3, 4):
+            s = engine.Settings(style='voronoi', size=2.5, rib=0.3, seed=seed)
+            del cap[:]
+            engine.generate(outer, holes, s)
+            k = P._pkey
+            edges = set()
+            for c in cap[-1]:
+                for i in range(len(c)):
+                    edges.add((k(c[i]), k(c[(i + 1) % len(c)])))
+            pos = {k(p): p for c in cap[-1] for p in c}
+            ribs = [(pos[a], pos[b]) for a, b in edges if (b, a) in edges]
+            d = min(G.seg_dist((10.8, 6.9), a, b) for a, b in ribs)
+            assert d < 0.05, (seed, d)
+    finally:
+        engine._support_pass = orig
+
+
 def test_hole_groups_held_all_round():
     """A square hole with its bolt holes is one feature: ribs hold it from
     every side (no side open wider than MAX_SUPPORT_GAP_BIG); the material
@@ -386,6 +420,8 @@ if __name__ == '__main__':
     print('straight ok')
     test_hole_groups_held_all_round()
     print('groups ok')
+    test_bolt_hole_next_to_bearing()
+    print('bolt hole by bearing ok')
     test_spline_outline()
     print('splines ok')
     test_random_sweep()
