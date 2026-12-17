@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC DXF Export: pick many plates and export each one as a DXF of its flat face, holes included, all into one folder, ready for CNC. Made for FTC teams."
 	},
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

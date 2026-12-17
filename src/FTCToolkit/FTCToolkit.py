@@ -37,7 +37,7 @@ from .FTCPartImport import FTCPartImport as PARTIMPORT
 from .FTCBuyList import FTCBuyList as BUYLIST
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = '1.2'
+VERSION = '1.3'
 WORKSPACE_ID = 'FusionSolidEnvironment'
 TAB_ID = 'SolidTab'
 FTC_PANEL_ID = 'FTCToolkitPanel'

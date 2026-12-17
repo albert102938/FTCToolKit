@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC Toolkit: Auto Pocket, DXF Export, Part Import, Buy List and the gear, pulley, belt, sprocket, chain, spacer and standoff generators on one FTC ToolKit panel. Made for FTC teams."
 	},
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

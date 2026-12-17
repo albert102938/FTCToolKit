@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC Buy List: lists every part in the design to buy (name, SKU, quantity, link), grouped by maker (goBILDA, REV, AndyMark, ...), saved as an Excel or CSV file. Made for FTC teams."
 	},
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

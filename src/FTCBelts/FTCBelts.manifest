@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC Belt Generator: closed GT2, GT3 and HTD 5M timing belts around two pulleys at the exact centre distance for the tooth count, optionally with both pulleys. Made for FTC teams."
 	},
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

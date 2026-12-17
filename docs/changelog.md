@@ -2,7 +2,7 @@
 
 [← Back to the overview](../README.md)
 
-## Next version (not released yet)
+## v1.3
 
 * **Auto Pocket on a Mac:** the cut no longer runs with the progress window
   (on a Mac it could stop the cut half way, so nothing was pocketed); Fusion
@@ -30,12 +30,11 @@
   quantity and a link to its page, grouped by maker (goBILDA, REV Robotics,
   AndyMark, Offset Robotics, Plex, McMaster-Carr). Parts are recognised by
   the SKU in their component's name, and only names are read, so it is
-  quick on a big robot; a motor's insides are not counted, and nor is
-  anything hidden. Names and pages
-  are looked up on the makers' sites once (several at a time) and
-  remembered. Part Import now always puts the SKU in the name of the parts
-  it imports. Parts with no SKU can be listed
-  too, as the parts to make. See [Buy List](buy-list.md).
+  quick on a big robot. A motor's insides are not counted, and neither is
+  anything hidden. Names and pages are looked up on the makers' sites once
+  (several at a time) and remembered. Parts with no SKU can be listed too,
+  as the parts to make. Part Import always puts the SKU in the name of the
+  parts it imports. See [Buy List](buy-list.md).
 * New tools appear pinned on the FTC ToolKit panel, also for those who
   unpinned some tools before.
 
