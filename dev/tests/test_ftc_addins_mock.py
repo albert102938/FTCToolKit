@@ -1669,7 +1669,8 @@ class BLComp(object):
         self.bRepBodies = types.SimpleNamespace(count=bodies)
         self.kids = []
         for comp, n in uses:
-            self.kids += [types.SimpleNamespace(component=comp)] * n
+            self.kids += [types.SimpleNamespace(component=comp, name='%s:%d' % (comp.name, k + 1))
+                          for k in range(n)]
 
     @property
     def occurrences(self):
@@ -1711,8 +1712,7 @@ def test_buy_list():
     chan = BLComp('1120-0001-0048')
     motor = BLComp('5203-2402-0019 Yellow Jacket', uses=[(shaft, 1)])
     plate = BLComp('Side plate')
-    hub = BLComp('Hub', attrs={'maker': 'offset', 'sku': 'HEXH-HEX-007-05',
-                               'page': 'https://offsetrobotics.com/p/hub', 'title': 'Hex Hub'})
+    hub = BLComp('HEXH-HEX-007-05 Hex Hub')
     drive = BLComp('Drivetrain', bodies=0, uses=[(chan, 2), (motor, 1), (plate, 2)])
     root = BLComp('Robot', bodies=0, uses=[(drive, 1), (hub, 1), (BLComp('REV-41-1300 Motor'), 1),
                                            (BLComp('Mystery'), 1)])
@@ -1752,7 +1752,7 @@ def test_buy_list():
         path = os.path.join(out, 'Robot 2026 - Buy list.csv')
         assert opened == [path]
         text = open(path, encoding='utf-8-sig').read()
-        assert 'Side plate' in text and 'https://offsetrobotics.com/p/hub' in text
+        assert 'Side plate' in text and 'Mystery' in text and 'Hex Hub' in text
         assert '2101-0008-0006' not in text           # inside the motor
         # online: the parts are looked up (here: a site that never answers)
         inputs.itemById('online').value = True

@@ -378,7 +378,11 @@ def component_name(part, model=None):
     sku = (model.sku if model and model.sku else '') or part.sku
     title = part.title
     if model and len(part.models) > 1:
-        return model.label
+        label = model.label
+        # the SKU in the name: the Buy List knows the part by it
+        if sku and sku.lower() not in label.lower():
+            label = '%s %s' % (sku, label)
+        return label
     if sku and title and sku.lower() not in title.lower():
         return '%s %s' % (sku, title)
     return title or sku or (model.label if model else '')

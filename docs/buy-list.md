@@ -25,12 +25,12 @@ share with the team.
 
 ## How a part is recognised
 
-A part is counted when its maker's **SKU** is in the component's **name**,
-its **part number** or its **description**. The STEP models the makers give
-out are named after the SKU, so a part downloaded from goBILDA, REV or
-AndyMark is recognised as it is. A part brought in with
-[Part Import](part-import.md) is always recognised: Part Import writes the
-maker, SKU, page and name on it.
+A part is counted when its maker's **SKU** is in the **component's name**.
+Only the names are read, which keeps the tool quick on a big robot. The
+STEP models the makers give out are named after the SKU, so a part
+downloaded from goBILDA, REV or AndyMark is recognised as it is, and
+[Part Import](part-import.md) always puts the SKU in the name of the parts
+it imports.
 
 | Maker | SKU looks like |
 |---|---|
@@ -45,13 +45,14 @@ maker, SKU, page and name on it.
   `1120-0001-0048` are 6 U-channels.
 * **A bought part's insides are not counted:** the shaft, gears and screws
   inside a motor's STEP model are part of the motor.
-* **Your own parts** (plates, printed parts, anything without a SKU) are
-  left out, or listed in their own group with **List made parts too**, so
+* **Your own parts** (plates, printed parts: components with no SKU and
+  nothing inside) are left out, or listed in their own group with **List made parts too**, so
   you see what still has to be made.
-* A part with a SKU you renamed is still found, as long as the SKU stays in
-  its name or part number. If a part is missing from the list, put its SKU
-  in its name or in **Part number** (right-click the component →
-  **Properties**).
+* A part you renamed is still found, as long as the SKU stays in its name.
+  If a part is missing from the list, rename its component so the name
+  holds the SKU, for example `1120-0001-0048 U-Channel`.
+* **A sub-assembly** of your own (no SKU in its name) is looked into, and
+  every part in it is counted as many times as the sub-assembly is used.
 
 ## What is in the file
 
@@ -73,8 +74,8 @@ maker, SKU, page and name on it.
 With **Find product pages online** on, every part is looked up on its
 maker's site, for its page and its full name. What was found is remembered
 on your computer, so the next list is made at once, even with no internet.
-Parts from [Part Import](part-import.md) need no lookup at all: their page
-and name are already known.
+Parts downloaded with [Part Import](part-import.md) need no lookup at all:
+their page and name are in your parts library.
 
 When a part can't be found online (or the option is off), its link is a
 search for its SKU on the maker's site, and the name is the component's.

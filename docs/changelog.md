@@ -29,9 +29,11 @@
   to order, as an Excel workbook or a CSV file: each part's SKU, name,
   quantity and a link to its page, grouped by maker (goBILDA, REV Robotics,
   AndyMark, Offset Robotics, Plex, McMaster-Carr). Parts are recognised by
-  the SKU in their name or part number, and by what Part Import recorded on
-  them; a motor's insides are not counted. Names and pages are looked up on
-  the makers' sites once and remembered. Parts with no SKU can be listed
+  the SKU in their component's name, and only names are read, so it is
+  quick on a big robot; a motor's insides are not counted. Names and pages
+  are looked up on the makers' sites once (several at a time) and
+  remembered. Part Import now always puts the SKU in the name of the parts
+  it imports. Parts with no SKU can be listed
   too, as the parts to make. See [Buy List](buy-list.md).
 * New tools appear pinned on the FTC ToolKit panel, also for those who
   unpinned some tools before.

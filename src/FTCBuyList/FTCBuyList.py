@@ -4,8 +4,8 @@ Reads every part in the design and writes the list of what to buy: each
 part's name, SKU, quantity and a link to its page, grouped by maker
 (goBILDA, REV Robotics, AndyMark, Offset Robotics, Plex, McMaster-Carr,
 ...), as an Excel workbook or a CSV file. A part is recognised by its maker's
-SKU in its name or part number (STEP models from the makers are named after
-it) or by what Part Import recorded on it.
+SKU in its component's name (STEP models from the makers are named after it,
+and Part Import puts it there); only names are read, so it is quick.
 """
 
 import os
@@ -22,7 +22,6 @@ from . import buylist as BL
 from . import partfetch as PF
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ATTR_GROUP = 'FTCToolkit'           # the attributes Part Import puts on a part
 FORMATS = [('xlsx', 'Excel workbook (.xlsx)'), ('csv', 'CSV file (.csv)')]
 
 
@@ -103,7 +102,7 @@ class BuyListTool(addin.Tool):
         items = self.items(d)
         if not items:
             return ('No part with a maker\'s SKU was found. Parts are recognised by their SKU in '
-                    'the component\'s name or part number (e.g. 1120-0001-0048, REV-41-1300).')
+                    'the component\'s name (e.g. 1120-0001-0048 U-Channel, REV-41-1300).')
         lines = ['<b>%s</b>' % BL.summary(items)]
         for _k, name, its in BL.grouped(items):
             lines.append('%s: %d part%s, %d piece%s' % (
@@ -181,79 +180,50 @@ class Progress(object):
 
 
 # -- reading the design ----------------------------------------------------------------
-# Each component is read once, however many times it is used: its direct
-# occurrences say which components it holds and how many of each, and the
-# buy list multiplies that up the assembly. A bought part (one with a SKU)
-# is not looked into, so a motor's hundreds of pieces are never read.
-def _comp_key(comp):
-    for prop in ('id', 'entityToken'):
-        try:
-            v = getattr(comp, prop)
-            if v:
-                return v
-        except Exception:
-            pass
-    return comp.name
-
-
-def part_import_attrs(design):
-    """{component key: {maker, sku, page, title}} of the parts Part Import
-    brought in, found with one search of the design per attribute."""
-    out = {}
-    for key in ('maker', 'sku', 'page', 'title'):
-        try:
-            found = design.findAttributes(ATTR_GROUP, key)
-        except Exception:
-            continue
-        for a in found:
-            try:
-                comp = adsk.fusion.Component.cast(a.parent)
-                if comp is not None and a.value:
-                    out.setdefault(_comp_key(comp), {})[key] = a.value
-            except Exception:
-                pass
-    return out
-
-
-def _text(comp, prop):
-    try:
-        return getattr(comp, prop) or ''
-    except Exception:
-        return ''
+# Only names are read. An occurrence's name is its component's name and a
+# number ("1120-0001-0048:3"), and the maker's SKU is in the name of the
+# parts they give out. Each component is opened once, however often it is
+# used, and only if it is a sub-assembly with no SKU, to see what it holds;
+# a bought part (a motor and its hundreds of pieces) is never opened. The
+# quantities are multiplied up the assembly by the buy list.
+def comp_name(occ_name):
+    """The component's name, from an occurrence's name ("Bracket:2")."""
+    return re.sub(r':\d+$', '', occ_name or '')
 
 
 def design_nodes(design):
-    """The design's components as buylist.Node (key -> Node), and the root
-    component's key."""
-    attrs = part_import_attrs(design)
+    """The design's components as buylist.Node (name -> Node), and the root
+    component's name."""
     root = design.rootComponent
-    root_key = _comp_key(root)
-    nodes = {}
-    todo = [(root, root_key)]
+    root_key = '\0root'                 # no component is called that
+    nodes = {root_key: BL.Node(root_key, 'Root')}
+    todo = [(root_key, root)]
     while todo:
-        comp, key = todo.pop()
-        if key in nodes:
-            continue
-        node = nodes[key] = BL.Node(key, _text(comp, 'name'), _text(comp, 'partNumber'),
-                                    _text(comp, 'description'), attrs.get(key, {}))
-        if key != root_key and BL.identify(node)[0]:
-            continue                          # bought: its insides are part of it
-        counts = {}
+        key, comp = todo.pop()
+        counts, first = {}, {}
         try:
             occs = comp.occurrences
             for i in range(occs.count):
-                child = occs.item(i).component
-                ck = _comp_key(child)
+                occ = occs.item(i)
+                ck = comp_name(occ.name)
                 counts[ck] = counts.get(ck, 0) + 1
-                if counts[ck] == 1 and ck not in nodes:
-                    todo.append((child, ck))
+                first.setdefault(ck, occ)
         except Exception:
-            pass
-        node.uses = list(counts.items())
-        try:
-            node.has_bodies = comp.bRepBodies.count > 0
-        except Exception:
-            node.has_bodies = True
+            traceback.print_exc()
+        nodes[key].uses = list(counts.items())
+        for ck, occ in first.items():
+            if ck in nodes:
+                continue
+            nodes[ck] = BL.Node(ck, ck)
+            if BL.find_sku(ck)[0]:
+                continue                        # bought: its insides are part of it
+            try:
+                todo.append((ck, occ.component))
+            except Exception:
+                pass
+    # a part of your own: a component with nothing inside (a plate, a print)
+    for node in nodes.values():
+        node.has_bodies = not node.uses
     return nodes, root_key
 
 
