@@ -5,7 +5,7 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 
 | Folder | What it is |
 |---|---|
-| [`FTCToolkit`](FTCToolkit) | The toolkit: one button that opens a menu of all nine tools |
+| [`FTCToolkit`](FTCToolkit) | The toolkit: the FTC ToolKit panel with all eleven tools |
 | [`AutoPocket`](AutoPocket) | Auto Pocket; the pocketing engine is in `AutoPocket/pocketing` |
 | [`FTCGears`](FTCGears) | Gear generator |
 | [`FTCPulleys`](FTCPulleys) | Timing pulley generator |
@@ -15,6 +15,8 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 | [`FTCSpacers`](FTCSpacers) | Spacer generator |
 | [`FTCStandoffs`](FTCStandoffs) | Standoff generator |
 | [`FTCExportDXF`](FTCExportDXF) | DXF Export: plates to DXF files |
+| [`FTCPartImport`](FTCPartImport) | Part Import: a maker's part from its link or SKU; `partfetch.py` finds and downloads it (no Fusion needed) |
+| [`FTCBuyList`](FTCBuyList) | Buy List: the parts to order, grouped by maker; `buylist.py` counts them and writes the file (no Fusion needed) |
 | [`ftccad`](ftccad) | Geometry and Fusion helpers shared by the generators and DXF Export |
 
 These folders can't be added to Fusion as they are: the build script
