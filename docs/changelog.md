@@ -2,6 +2,15 @@
 
 [← Back to the overview](../README.md)
 
+## Next version (not released yet)
+
+* **Auto Pocket, straight ribs on symmetric parts:** in the Voronoi style
+  (and the others), a rib that bent in the air where only two ribs meet was
+  left bent on a symmetric part whenever fixing it on one side would have
+  broken the symmetry. Each bend is now fixed together with its mirror
+  images. Straightening also runs again after the extra ribs it adds, and
+  small bends (from about 10°) are straightened too.
+
 ## v1.3
 
 * **Auto Pocket on a Mac:** the cut no longer runs with the progress window

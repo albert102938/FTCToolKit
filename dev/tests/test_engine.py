@@ -242,6 +242,8 @@ def _bent_nodes(cells, outer, holes, s):
         if any(G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < s.boss + s.rib for h in holes):
             continue
         q1, q2 = [pos[q] for q in nb]
+        if min(G.dist(p, q1), G.dist(p, q2)) < s.rib * 0.3:
+            continue    # a node split in two, too close together to see
         u1, u2 = G.norm(G.sub(q1, p)), G.norm(G.sub(q2, p))
         if G.dot(u1, u2) > -math.cos(math.radians(10)):
             out.append(tuple(round(x, 2) for x in p))
@@ -290,6 +292,18 @@ def test_straight_ribs():
                     engine.generate(outer, holes, s)
                     bent = [_bent_nodes(c, op, hp, s) for c in cap]
                     assert not any(bent), (name, st, rib, bent)
+        # symmetric parts: each bend is fixed together with its mirror
+        # images (it used to be left whenever one fix broke the symmetry)
+        for name, rib, seed in (('round', 0.5, 1), ('round', 0.3, 1), ('gearbox', 0.3, 1),
+                                ('triangle', 0.5, 1)):
+            outer, holes = dict(PLATES, **SMALL_PLATES)[name]()
+            op, hp = loop_points(outer), [loop_points(h) for h in holes]
+            s = engine.Settings(style='voronoi', rib=rib, seed=seed)
+            del cap[:]
+            res = engine.generate(outer, holes, s)
+            assert res.axes, name
+            bent = [_bent_nodes(c, op, hp, s) for c in cap]
+            assert not any(bent), (name, rib, bent)
     finally:
         engine._support_pass = orig
 

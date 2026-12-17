@@ -1346,7 +1346,8 @@ def straighten(cells, outer, holes, edge, ring, min_ang, min_r, flat, transforms
     return cells, count
 
 
-def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
+def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3, transforms=(), same=None,
+              small=0.0):
     """A truss node inside the plate where only two ribs meet at an angle
     hangs in the air: pushed, it folds. Each such kink gets a third rib,
     into the cell on its open side along the bisector, to the opposite
@@ -1354,7 +1355,13 @@ def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
     rib would leave a pocket too thin (inradius below ``min_r``) or an angle
     below ``min_ang``, the two ribs are removed instead. Holes, outline
     nodes (within ``edge`` of the outline) and straight runs are left alone.
-    ``cells`` are (kind, polygon)."""
+    A small hole (no wider than ``small``) where two ribs meet at an angle
+    bends them all the same: it gets the third rib too (its ribs are never
+    taken away, the hole would lose its hold).
+    On a symmetric part (``transforms``: its mirror maps) a kink is fixed
+    together with its mirror images; ``same(old, new)`` says whether the
+    cells are still symmetric, and where they are not, none of the group is
+    fixed. ``cells`` are (kind, polygon)."""
     cells = [(kd, list(c) if G.signed_area(c) > 0 else list(reversed(c))) for kd, c in cells]
     k = _pkey
 
@@ -1363,12 +1370,22 @@ def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
             return -1.0
         return G.poly_boundary_dist(p, outer)
 
-    def in_hole(p):
-        # a hole, or the node of a group of close holes, between them
-        return any(G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < snap for h in holes)
+    hole_bb = [(h, G.bbox(h)) for h in holes]
 
-    done = set()
-    for _it in range(4 * len(cells) + 10):
+    def in_hole(p):
+        """'big' at a hole (or the node of a group of close holes, between
+        them), 'small' at a small hole only, else None."""
+        found = None
+        for h, bb in hole_bb:
+            if not (bb[0] - snap <= p[0] <= bb[2] + snap and bb[1] - snap <= p[1] <= bb[3] + snap):
+                continue
+            if G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < snap:
+                if max(bb[2] - bb[0], bb[3] - bb[1]) > small or not G.point_in_poly(p, h):
+                    return 'big'
+                found = 'small'
+        return found
+
+    def maps():
         owner = {}
         pos = {}
         for ci, (_kd, c) in enumerate(cells):
@@ -1379,25 +1396,33 @@ def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
         for (a, b) in owner:
             if (b, a) in owner:
                 ribs.setdefault(a, set()).add(b)
-        kink = None
-        for v in sorted(ribs):
-            nb = ribs[v]
-            if len(nb) != 2 or v in done:
-                continue
-            p = pos[v]
-            if out_dist(p) < edge or in_hole(p):
-                continue
-            q1, q2 = sorted(nb)
-            u1 = G.norm(G.sub(pos[q1], p))
-            u2 = G.norm(G.sub(pos[q2], p))
-            if G.dot(u1, u2) < -math.cos(math.radians(15)):
-                continue   # (nearly) straight: a rib passing through
-            kink = (v, q1, q2, u1, u2)
-            break
-        if kink is None:
-            break
-        v, q1, q2, u1, u2 = kink
-        done.add(v)
+        return owner, pos, ribs
+
+    def kink_at(v, pos, ribs):
+        nb = ribs.get(v, ())
+        if len(nb) != 2:
+            return None
+        p = pos[v]
+        if out_dist(p) < edge:
+            return None
+        hole = in_hole(p)
+        if hole == 'big':
+            return None
+        q1, q2 = sorted(nb)
+        u1 = G.norm(G.sub(pos[q1], p))
+        u2 = G.norm(G.sub(pos[q2], p))
+        if G.dot(u1, u2) < -math.cos(math.radians(15)):
+            return None   # (nearly) straight: a rib passing through
+        return (v, q1, q2, u1, u2, hole == 'small')
+
+    def find(pos, p):
+        best = min(pos, key=lambda key: G.dist(pos[key], p), default=None)
+        return best if best is not None and G.dist(pos[best], p) < 1e-4 else None
+
+    def fix_at(kink, owner, pos):
+        """A third rib at the kink, or its two ribs taken away: True if the
+        cells changed."""
+        v, _q1, _q2, u1, u2, at_hole = kink
         p = pos[v]
         # the cell on the open side: its corner at v is reflex
         refl = None
@@ -1468,21 +1493,21 @@ def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
                     oj, oi = o
                     kd2, oc = cells[oj]
                     cells[oj] = (kd2, oc[:oi + 1] + [target] + oc[oi + 1:])
-            continue
+            return True
         # no clean third rib: take the two ribs away, joining the cells
         # on both sides of them
-        if refl is None or len(others) != 1:
-            continue
+        if at_hole or refl is None or len(others) != 1:
+            return False
         ri, rv = refl
         li, lv = others[0]
         L, R = cells[li][1], cells[ri][1]
         if li == ri:
-            continue
+            return False
         # L runs ... a, v, b ...; R runs ... b, v, a ...
         nl, nr = len(L), len(R)
         a, b = L[lv - 1], L[(lv + 1) % nl]
         if k(R[(rv + 1) % nr]) != k(a) or k(R[rv - 1]) != k(b):
-            continue
+            return False
         lw = [L[(lv + 1 + m) % nl] for m in range(nl - 1)]     # b ... a
         rw = [R[(rv + 1 + m) % nr] for m in range(nr - 1)]     # a ... b
         poly = lw + rw[1:-1]
@@ -1491,4 +1516,43 @@ def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
             kd = cells[ri][0]
             cells[ri] = (kd, poly)
             cells.pop(li)
+            return True
+        return False
+
+    done = set()
+    for _it in range(4 * len(cells) + 10):
+        owner, pos, ribs = maps()
+        kink = None
+        for v in sorted(ribs):
+            if v not in done:
+                kink = kink_at(v, pos, ribs)
+                if kink is not None:
+                    break
+        if kink is None:
+            break
+        p0 = pos[kink[0]]
+        group = [p0]
+        for T in transforms:
+            q = T(p0)
+            if all(G.dist(q, g) > 1e-4 for g in group):
+                group.append(q)
+        before = list(cells)
+        for gi, gp in enumerate(group):
+            if gi:
+                owner, pos, ribs = maps()
+                w = find(pos, gp)
+                kk = kink_at(w, pos, ribs) if w is not None else None
+                if kk is None:
+                    continue
+            else:
+                kk = kink
+            done.add(kk[0])
+            fix_at(kk, owner, pos)
+        if len(group) > 1 and same is not None and not same(before, cells):
+            cells[:] = before
+            owner, pos, ribs = maps()
+            for gp in group:
+                w = find(pos, gp)
+                if w is not None:
+                    done.add(w)
     return cells

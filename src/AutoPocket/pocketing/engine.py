@@ -721,7 +721,8 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
             # no node inside the plate where two ribs meet at an angle and
             # nothing else holds them
             cells = P.fix_kinks(cells, outer_pts, [loop_points(h) for h in all_holes],
-                                math.radians(s.rib_angle), (s.rib + mw) * 0.5, s.rib * 1.5)
+                                math.radians(s.rib_angle), (s.rib + mw) * 0.5, s.rib * 1.5,
+                                transforms=ctx.transforms, same=_same_symmetry(ctx.transforms))
         res.cells = len(cells)
 
         # --- pockets per cell ----------------------------------------------
@@ -1106,6 +1107,19 @@ def _poly_key(poly):
     return frozenset(_vkey(p) for p in poly), len(poly)
 
 
+def _same_symmetry(transforms):
+    """same(old, new): the cells a change took away, and the ones it made,
+    each have their mirror twins (so a part symmetric before stays so, and
+    one that is not quite symmetric can still be changed)."""
+    def same(old, new):
+        ko = set(_poly_key(c) for _kd, c in old)
+        kn = set(_poly_key(c) for _kd, c in new)
+        gone = [c for _kd, c in old if _poly_key(c) not in kn]
+        made = [c for _kd, c in new if _poly_key(c) not in ko]
+        return _symmetric(gone, transforms) and _symmetric(made, transforms)
+    return same
+
+
 def _straighten_pass(ctx, entries, holes):
     """Ribs run straight from node to node (see patterns.straighten); the
     cells that change get their pockets again. Returns True if any did."""
@@ -1117,16 +1131,24 @@ def _straighten_pass(ctx, entries, holes):
     edge = s.border + s.rib * 0.5
     min_ang = math.radians(s.rib_angle)
     min_r = (s.rib + mw) * 0.5
-    cells, _n = P.straighten([('c', e['poly']) for e in live], op, hp, edge,
-                             s.boss + s.rib * 0.5, min_ang, min_r, s.rib * 0.25,
-                             ctx.transforms)
-    if not _symmetric([c for _, c in cells], ctx.transforms):
-        cells = [('c', e['poly']) for e in live]
-    # what could not be straightened gets a third rib, or the two go; kept
-    # only where the part stays symmetric
-    kinked = P.fix_kinks(cells, op, hp, min_ang, min_r, s.rib * 1.5, edge)
-    if _symmetric([c for _, c in kinked], ctx.transforms):
-        cells = kinked
+    same = _same_symmetry(ctx.transforms)
+    cells = [('c', e['poly']) for e in live]
+    # straightening and the third ribs (or ribs taken away) of what could
+    # not be straightened can leave new bends next to them: again until
+    # none is left
+    for _round in range(6):
+        before = cells
+        cells, _n = P.straighten(cells, op, hp, edge, s.boss + s.rib * 0.5, min_ang, min_r,
+                                 s.rib * 0.1, ctx.transforms)
+        if not same(before, cells):
+            cells = before
+        # what could not be straightened gets a third rib, or the two go:
+        # each kink together with its mirror images, kept where they stay
+        # symmetric
+        cells = P.fix_kinks(cells, op, hp, min_ang, min_r, s.rib * 1.5, edge,
+                            ctx.transforms, same)
+        if set(_poly_key(c) for _kd, c in cells) == set(_poly_key(c) for _kd, c in before):
+            break
 
     old = {_poly_key(e['poly']): e for e in live}
     out = []
