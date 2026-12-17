@@ -819,18 +819,13 @@ def bores():
 
 
 # -------------------------------------------------- Part Import and Buy List
-def channel_scene():
-    """A goBILDA-style U-channel lying open side up: its web with the 8 mm
-    REX bore and the 16 mm pattern, and its two side walls."""
-    rect = lambda x0, x1, y0, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]  # noqa: E731
-    L, W, H, t = 48.0, 48.0, 24.0, 2.5
-    holes = [TC.shaft('rex8', (x, 0.0)) for x in (-12.0, 12.0)]
-    holes += [h for x in (-12.0, 12.0) for h in TC.mount_holes((x, 0.0))]
-    web = TC.Solid(rect(-L / 2, L / 2, -W / 2, W / 2), holes, 0, t, TC.GREY_TOP, TC.GREY_WALL)
-    walls = [TC.Solid(rect(-L / 2, L / 2, y0, y0 + t), [], t, H, TC.GREY_TOP, TC.GREY_WALL)
-             for y0 in (-W / 2, W / 2 - t)]
-    ang = math.radians(60)
-    return [[TC.rot_solid(walls[1], ang)], [TC.rot_solid(web, ang)], [TC.rot_solid(walls[0], ang)]]
+def gecko_wheel(w, h):
+    """goBILDA's GripForce Gecko wheel (3613-4008-0048), rendered from its
+    own STEP model (dev/tools/step_mesh.py and step_render.py made
+    dev/tools/assets/gecko_wheel.png), fitted in w x h."""
+    im = Image.open(os.path.join(ROOT, 'dev', 'tools', 'assets', 'gecko_wheel.png')).convert('RGBA')
+    k = min(w / im.width, h / im.height)
+    return im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
 
 
 def _window(d, box, title, fb, fill=(236, 239, 243)):
@@ -887,14 +882,14 @@ def part_import_steps():
     def browser(img, d, box):
         x0, y0, x1, y1 = box
         _window(d, (x0, y0, x1, y1 - 30), '', fb, fill=(226, 230, 236))
-        _field(d, x0 + 14, y0 + 8, x1 - x0 - 28, 'gobilda.com/1120-series-u-channel...', fs, 28)
+        _field(d, x0 + 14, y0 + 8, x1 - x0 - 28, 'gobilda.com/gripforce-gecko-wheel-8mm...', fs, 28)
         d.rectangle([x0 + 16, y0 + 10, x1 - 16, y0 + 34], outline=(31, 111, 235), width=3)
-        part = iso(channel_scene(), 200, 170)
-        img.paste(part, (x0 + 14, y0 + 70), part)
+        part = gecko_wheel(190, 190)
+        img.paste(part, (x0 + 22, y0 + 58), part)
         d.text((x0 + 230, y0 + 70), 'goBILDA', fill=GREY_T, font=fs)
-        d.text((x0 + 230, y0 + 94), '1120 Series', fill=DARK, font=fb)
-        d.text((x0 + 230, y0 + 120), 'U-Channel', fill=DARK, font=fb)
-        d.text((x0 + 230, y0 + 152), 'SKU: 1120-0001-0048', fill=GREY_T, font=fs)
+        d.text((x0 + 230, y0 + 94), 'GripForce Gecko', fill=DARK, font=fb)
+        d.text((x0 + 230, y0 + 120), 'Wheel, 48 mm', fill=DARK, font=fb)
+        d.text((x0 + 230, y0 + 152), 'SKU: 3613-4008-0048', fill=GREY_T, font=fs)
         d.rounded_rectangle([x0 + 230, y0 + 186, x0 + 380, y0 + 220], 6, fill=(255, 212, 59))
         d.text((x0 + 250, y0 + 192), 'Add to cart', fill=DARK, font=fs)
         d.text((x0 + 14, y1 - 22), 'Copy the address of the part\'s page (or its SKU)',
@@ -904,11 +899,11 @@ def part_import_steps():
         x0, y0, x1, y1 = box
         _window(d, (x0, y0, x1, y1 - 30), 'Part Import', fb)
         d.text((x0 + 18, y0 + 66), 'Link or SKU', fill=GREY_T, font=fs)
-        _field(d, x0 + 160, y0 + 60, x1 - x0 - 178, 'gobilda.com/1120-ser...', fs)
+        _field(d, x0 + 160, y0 + 60, x1 - x0 - 178, 'gobilda.com/gripforce...', fs)
         d.text((x0 + 18, y0 + 112), 'Save parts in', fill=GREY_T, font=fs)
         _field(d, x0 + 160, y0 + 106, x1 - x0 - 178, 'Documents/FTC Parts', fs)
         d.rounded_rectangle([x0 + 18, y0 + 156, x1 - 18, y0 + 250], 6, fill=(245, 248, 252))
-        for k, t in enumerate(['goBILDA  1120-0001-0048', '1120 Series U-Channel',
+        for k, t in enumerate(['goBILDA  3613-4008-0048', 'GripForce Gecko Wheel (48mm)',
                                'STEP model found']):
             d.text((x0 + 30, y0 + 166 + 26 * k), t, fill=DARK if k else (31, 111, 235),
                    font=fb if k == 0 else fs)
@@ -919,14 +914,14 @@ def part_import_steps():
 
     def result(img, d, box):
         x0, y0, x1, y1 = box
-        part = iso(channel_scene(), 300, 250)
-        img.paste(part, (x0 + 150, y0 + 40), part)
+        part = gecko_wheel(250, 250)
+        img.paste(part, (x0 + 205, y0 + 30), part)
         d.rounded_rectangle([x0, y0 + 10, x0 + 190, y0 + 130], 6, fill=(245, 248, 252),
                             outline=(200, 206, 214), width=2)
         d.text((x0 + 10, y0 + 20), '▾ Robot', fill=DARK, font=fs)
         d.text((x0 + 26, y0 + 48), '▸ Drivetrain:1', fill=DARK, font=fs)
-        d.text((x0 + 26, y0 + 76), '▸ 1120-0001-', fill=(31, 111, 235), font=fs)
-        d.text((x0 + 44, y0 + 98), '0048 U-Chan...', fill=(31, 111, 235), font=fs)
+        d.text((x0 + 26, y0 + 76), '▸ 3613-4008-', fill=(31, 111, 235), font=fs)
+        d.text((x0 + 44, y0 + 98), '0048 Gecko...', fill=(31, 111, 235), font=fs)
         d.text((x0 + 14, y1 - 22), 'In your design, named with its SKU', fill=GREY_T, font=fs)
 
     _steps([('Copy the link', browser), ('Paste it in Part Import', dialog),
