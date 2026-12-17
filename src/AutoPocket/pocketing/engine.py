@@ -343,7 +343,7 @@ def _is_convex(poly):
 
 
 def _merge_polys(a, b):
-    """Union of two polygons that share exactly one edge (None otherwise)."""
+    """Union of two polygons that share one run of edges (None otherwise)."""
     if G.signed_area(a) < 0:
         a = list(reversed(a))
     if G.signed_area(b) < 0:
@@ -352,13 +352,29 @@ def _merge_polys(a, b):
     kb = [_vkey(p) for p in b]
     na, nb = len(a), len(b)
     bidx = {(kb[j], kb[(j + 1) % nb]): j for j in range(nb)}
+
+    def shared(i):
+        return (ka[(i + 1) % na], ka[i % na]) in bidx
     for i in range(na):
-        u, v = ka[i], ka[(i + 1) % na]
-        j = bidx.get((v, u))
-        if j is None:
+        if not shared(i):
             continue
-        aw = [a[(i + 1 + k) % na] for k in range(na)]        # v ... u
-        bw = [b[(j + 1 + k) % nb] for k in range(nb)]        # u ... v
+        # the whole run of shared edges: a runs v_s ... v_e along it, b the
+        # other way
+        st, L = i, 1
+        while L < na and shared(st - 1):
+            st -= 1
+            L += 1
+        while L < na and shared(st + L):
+            L += 1
+        if L >= na:
+            return None
+        st %= na
+        e = (st + L) % na
+        aw = [a[(e + k) % na] for k in range(na - L + 1)]     # v_e ... v_s
+        js = kb.index(ka[st])
+        bw = [b[(js + k) % nb] for k in range(nb - L + 1)]    # v_s ... v_e
+        if _vkey(bw[-1]) != ka[e]:
+            return None
         merged = aw + bw[1:-1]
         keys = [_vkey(p) for p in merged]
         if len(set(keys)) != len(keys):
@@ -649,6 +665,7 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     if s.symmetry:
         axes = SYM.find_axes(outer_pts, [loop_points(h) for h in all_holes])
     res.axes = axes
+    ctx_axes = axes
     on_axis = [b for b in big if axes and all(abs(G.dot(G.sub(b[0], m), n)) < 1e-3 for m, n in axes)]
     if on_axis:
         origin = on_axis[0][0]
@@ -673,6 +690,7 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
         # every hole is a node, unless its material ring runs into another
         tb, ts = _anchors(all_holes, s, 2 * s.boss + s.rib)
     ctx.transforms = SYM.transforms(axes)
+    ctx.axes = ctx_axes
     skip = set()
     done = {}
     for _round in range(4):
@@ -731,8 +749,14 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
         skip.update(tight)
 
     # --- merge cells that would leave solid blocks ------------------------
-    if s.fill:
-        _merge_pass(ctx, entries)
+    # merging takes ribs away, which can leave a rib bending in the air
+    # where only two ribs meet: those are straightened (or held by a third
+    # rib), and what that leaves is merged again
+    for _round in range(3):
+        if s.fill:
+            _merge_pass(ctx, entries)
+        if not _straighten_pass(ctx, entries, all_holes) or not s.fill:
+            break
 
     # --- every hole held by at least two ribs ------------------------------
     _support_pass(ctx, entries, all_holes)
@@ -759,16 +783,18 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
 SUPPORT_SAMPLES = 120
 
 
-def support_arcs(c, rho, polys):
+def support_arcs(c, rho, polys, n=SUPPORT_SAMPLES):
     """Solid arcs on the circle (c, rho): list of (first sample, length).
 
     A sample is solid when it is in no pocket polygon. ``polys`` are
-    (polygon, bbox) pairs."""
-    n = SUPPORT_SAMPLES
+    (polygon, bbox) pairs. ``rho`` is a radius, or a function of the
+    direction (unit vector) for a ring that is not round; ``n`` samples."""
     solid = []
     for k in range(n):
         a = 2.0 * math.pi * k / n
-        p = (c[0] + rho * math.cos(a), c[1] + rho * math.sin(a))
+        u = (math.cos(a), math.sin(a))
+        r = rho(u) if callable(rho) else rho
+        p = (c[0] + r * u[0], c[1] + r * u[1])
         inside = False
         for poly, bb in polys:
             if bb[0] <= p[0] <= bb[2] and bb[1] <= p[1] <= bb[3] and G.point_in_poly(p, poly):
@@ -795,12 +821,14 @@ def support_arcs(c, rho, polys):
 
 
 MAX_SUPPORT_GAP = 160.0  # deg: the ribs holding a hole must not all sit on one side
+# big holes and groups of holes (a square hole with its bolt holes) are held
+# from every side: no side without a rib wider than this
+MAX_SUPPORT_GAP_BIG = 125.0
 
 
-def largest_gap(arcs, min_len):
+def largest_gap(arcs, min_len, n=SUPPORT_SAMPLES):
     """Largest stretch of the ring with no rib: (length in samples, angle of
     its middle). None when no rib holds the hole at all."""
-    n = SUPPORT_SAMPLES
     arcs = sorted(a for a in arcs if a[1] >= min_len)
     if not arcs:
         return None
@@ -814,14 +842,34 @@ def largest_gap(arcs, min_len):
     return best
 
 
-def is_supported(arcs, min_len):
+def is_supported(arcs, min_len, max_gap=MAX_SUPPORT_GAP, n=SUPPORT_SAMPLES):
     """Ribs (or the frame) hold the hole from all round: at least two ribs
-    and no side without one wider than MAX_SUPPORT_GAP, or the hole sits
-    embedded in solid."""
-    g = largest_gap(arcs, min_len)
+    and no side without one wider than ``max_gap`` degrees, or the hole
+    sits embedded in solid."""
+    g = largest_gap(arcs, min_len, n)
     if g is None:
         return False
-    return g[0] <= SUPPORT_SAMPLES * MAX_SUPPORT_GAP / 360.0
+    return g[0] <= n * max_gap / 360.0
+
+
+def ring_sampling(ring, s):
+    """How to sample the ring around a hole or group: (largest radius,
+    number of samples, least samples for a stretch of solid to be a rib).
+    A rib is about four samples wide; half a rib is the least that counts
+    (less is two pockets almost touching, not a rib)."""
+    rho = max(ring((math.cos(a), math.sin(a))) for a in (2.0 * math.pi * k / 24 for k in range(24)))
+    n = max(SUPPORT_SAMPLES, int(math.ceil(2.0 * math.pi * rho / (s.rib * 0.25))))
+    min_len = max(1, int(0.5 * n * s.rib / (2.0 * math.pi * rho)))
+    return rho, n, min_len
+
+
+def support_gap(c, ring, polys, s):
+    """Widest side of a hole or group (centre ``c``, ``ring`` from
+    hole_groups) with no rib, in degrees; None when nothing holds it.
+    ``polys`` are the pocket polygons."""
+    _rho, n, min_len = ring_sampling(ring, s)
+    g = largest_gap(support_arcs(c, ring, [(p, G.bbox(p)) for p in polys], n), min_len, n)
+    return None if g is None else g[0] * 360.0 / n
 
 
 def hole_margin(h, s):
@@ -838,6 +886,71 @@ def hole_ring(h, s):
     c = G.centroid(pts)
     R = max(G.dist(c, p) for p in pts)
     return c, R + hole_margin(h, s) + 0.04
+
+
+def hole_groups(holes, s):
+    """Holes held as one feature: a hole with the smaller holes whose
+    material rings run into its own (a square or bearing hole with its bolt
+    holes). Biggest first; a hole belongs to one group only.
+
+    Each group: (centre, members, ring) where ``ring(u)`` is the distance
+    from the centre, in the direction u, to just outside the material
+    rings of the group, and ``big`` tells if it is held from every side."""
+    info = []
+    for h in holes:
+        pts = loop_points(h)
+        c, R = _hole_circle(h)
+        info.append((h, pts, c, R, hole_margin(h, s), G.bbox(pts)))
+    order = sorted(range(len(holes)), key=lambda i: -info[i][3])
+    taken = set()
+    groups = []
+    for i in order:
+        if i in taken:
+            continue
+        taken.add(i)
+        h, pts, c, R, m, bb = info[i]
+        members = [i]
+        for j in order:
+            if j in taken or info[j][3] > R:
+                continue
+            h2, pts2, c2, R2, m2, bb2 = info[j]
+            gap = m + m2 + s.rib * 0.5
+            if not G.bbox_overlap(bb, bb2, gap):
+                continue
+            d = min(min(G.poly_boundary_dist(p, pts) for p in pts2),
+                    min(G.poly_boundary_dist(p, pts2) for p in pts))
+            if d < gap:
+                members.append(j)
+                taken.add(j)
+        # disks whose union covers the material rings of the group
+        disks = []
+        for j in members:
+            hj, pj, cj, Rj, mj, _bb = info[j]
+            if len(hj) == 1 and hj[0].kind == 'circle':
+                disks.append((cj, Rj + mj))
+                continue
+            n = len(pj)
+            for a in range(n):
+                p0, p1 = pj[a], pj[(a + 1) % n]
+                steps = max(1, int(math.ceil(G.dist(p0, p1) / (mj * 0.5))))
+                for t in range(steps):
+                    disks.append((G.lerp(p0, p1, t / float(steps)), mj))
+
+        def ring(u, c=c, disks=disks, R=R, m=m):
+            best = None
+            for q, r in disks:
+                w = G.sub(q, c)
+                t = G.dot(w, u)
+                perp2 = G.dot(w, w) - t * t
+                if perp2 < r * r:
+                    e = t + math.sqrt(r * r - perp2)
+                    if e > 0 and (best is None or e > best):
+                        best = e
+            return (best if best is not None else R + m) + 0.04
+        circ = len(h) == 1 and h[0].kind == 'circle'
+        big = len(members) > 1 or not circ or R >= 2.0 * s.hub_min_r
+        groups.append((c, [holes[j] for j in members], ring, big))
+    return groups
 
 
 def _ray_exit(c, u, poly, t0):
@@ -859,16 +972,24 @@ def _ray_exit(c, u, poly, t0):
 
 
 def _support_pass(ctx, entries, holes):
-    """Add ribs to holes that hang on a single rib (or float).
+    """Add ribs to holes that hang on a single rib (or float), or that the
+    ribs hold from one side only.
 
-    Around each hole a circle just outside its material ring is sampled;
-    every stretch that is not pocket is a rib (or the edge frame) holding the
-    hole. With fewer than two, a rib is run through the hole into the pocket
-    on the open side, so the hole sits in the middle of a rib."""
+    Around each hole (and each group of holes whose material rings run into
+    each other, such as a square hole with its bolt holes) a ring just
+    outside the material is sampled; every stretch that is not pocket is a
+    rib (or the edge frame) holding it. With fewer than two, or a side with
+    no rib wider than MAX_SUPPORT_GAP (MAX_SUPPORT_GAP_BIG for big holes and
+    groups), a rib is run from its centre into the pocket on the open side,
+    to the next rib or the frame."""
     s = ctx.s
-    for h in holes:
-        c, rho = hole_ring(h, s)
-        min_len = max(1, int(SUPPORT_SAMPLES * (s.rib * 0.3 / rho) / (2 * math.pi)))
+    features = hole_groups(holes, s)
+    # then every hole of a group on its own, as before groups: each still
+    # held by two ribs (or embedded in the material of the group)
+    features += [hole_groups([h], s)[0] for g in list(features) if len(g[1]) > 1 for h in g[1]]
+    for c, _members, ring, big in features:
+        rho, n, min_len = ring_sampling(ring, s)
+        max_gap = MAX_SUPPORT_GAP_BIG if big else MAX_SUPPORT_GAP
         ring_bb = (c[0] - rho, c[1] - rho, c[0] + rho, c[1] + rho)
         for _attempt in range(3):
             owners = []
@@ -879,13 +1000,15 @@ def _support_pass(ctx, entries, holes):
                     bb = G.bbox(fpoly)
                     if G.bbox_overlap(bb, ring_bb, s.rib):
                         owners.append((ei, fpoly, bb))
-            arcs = support_arcs(c, rho, [(p, bb) for _, p, bb in owners])
-            if is_supported(arcs, min_len):
+            arcs = support_arcs(c, ring, [(p, bb) for _, p, bb in owners], n)
+            if is_supported(arcs, min_len, max_gap, n):
                 break
-            g = largest_gap(arcs, min_len)
+            g = largest_gap(arcs, min_len, n)
             if g is not None:
-                # into the middle of the side that has no rib
-                dirs = [g[1]]
+                # into the middle of the side that has no rib; on a mirror
+                # line, along it (its mirror image would otherwise run
+                # beside it, the two making one wedge-shaped rib)
+                dirs = [_on_axis(ctx, c, g[1])]
             else:
                 q = _nearest_on_poly(c, ctx.outer_shape.pts)
                 a0 = math.atan2(q[1] - c[1], q[0] - c[0]) if q else 0.0
@@ -922,10 +1045,11 @@ def _support_pass(ctx, entries, holes):
                 for step in range(-4, 5):
                     phi = phi0 + math.radians(15) * step
                     u = (math.cos(phi), math.sin(phi))
-                    probe = G.add(c, G.mul(u, rho + 0.02))
+                    r0 = ring(u)
+                    probe = G.add(c, G.mul(u, r0 + 0.02))
                     if not any(G.point_in_poly(probe, fp) for _, fp, _ in owners):
                         continue
-                    t = to_solid(u, rho)
+                    t = to_solid(u, r0)
                     if t is None:
                         continue
                     score = t * (1.0 + 0.15 * abs(step))  # prefer straight through
@@ -958,6 +1082,83 @@ def _support_pass(ctx, entries, holes):
                 break
 
 
+def _symmetric(polys, transforms):
+    """Every polygon has a mirror twin (same centroid and area) under each
+    of the part's mirror maps."""
+    if not transforms:
+        return True
+    info = [(G.centroid(p), abs(G.signed_area(p))) for p in polys]
+    grid = {}
+    for c, a in info:
+        grid.setdefault((int(math.floor(c[0] * 100)), int(math.floor(c[1] * 100))), []).append((c, a))
+    for T in transforms:
+        for c, a in info:
+            q = T(c)
+            gx, gy = int(math.floor(q[0] * 100)), int(math.floor(q[1] * 100))
+            if not any(G.dist(c2, q) < 1e-3 and abs(a2 - a) <= 1e-3 * max(a, a2) + 1e-9
+                       for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                       for c2, a2 in grid.get((gx + dx, gy + dy), ())):
+                return False
+    return True
+
+
+def _poly_key(poly):
+    return frozenset(_vkey(p) for p in poly), len(poly)
+
+
+def _straighten_pass(ctx, entries, holes):
+    """Ribs run straight from node to node (see patterns.straighten); the
+    cells that change get their pockets again. Returns True if any did."""
+    s = ctx.s
+    mw = min_width(s)
+    live = [e for e in entries if e is not None]
+    hp = [loop_points(h) for h in holes]
+    op = ctx.outer_shape.pts
+    edge = s.border + s.rib * 0.5
+    min_ang = math.radians(s.rib_angle)
+    min_r = (s.rib + mw) * 0.5
+    cells, _n = P.straighten([('c', e['poly']) for e in live], op, hp, edge,
+                             s.boss + s.rib * 0.5, min_ang, min_r, s.rib * 0.25,
+                             ctx.transforms)
+    if not _symmetric([c for _, c in cells], ctx.transforms):
+        cells = [('c', e['poly']) for e in live]
+    # what could not be straightened gets a third rib, or the two go; kept
+    # only where the part stays symmetric
+    kinked = P.fix_kinks(cells, op, hp, min_ang, min_r, s.rib * 1.5, edge)
+    if _symmetric([c for _, c in kinked], ctx.transforms):
+        cells = kinked
+
+    old = {_poly_key(e['poly']): e for e in live}
+    out = []
+    changed = False
+    for _kd, poly in cells:
+        e = old.get(_poly_key(poly))
+        if e is None:
+            changed = True
+            drop = []
+            pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
+            e = {'poly': poly, 'drop': drop, 'pk': pk, 'area': sum(a for _, _, a in pk)}
+        out.append(e)
+    if changed or len(out) != len(live):
+        entries[:] = out
+        return True
+    return False
+
+
+def _on_axis(ctx, c, phi, within=12.0):
+    """``phi`` turned onto the mirror line through ``c`` when it is that
+    close to it (degrees)."""
+    for m, n in getattr(ctx, 'axes', ()):
+        if abs(G.dot(G.sub(c, m), n)) > 1e-3:
+            continue
+        a = math.atan2(n[0], -n[1])
+        for cand in (a, a + math.pi):
+            d = (phi - cand + math.pi) % (2 * math.pi) - math.pi
+            if abs(d) < math.radians(within):
+                return cand
+    return phi
+
+
 def _touches_plate(ctx, poly):
     inner = ctx.outer_shape
     if any(inner.contains(p) for p in poly):
@@ -984,6 +1185,9 @@ def _merge_pass(ctx, entries):
     every merge is done with its mirror images too, or not at all."""
     s = ctx.s
     min_gain = s.rib * min_width(s) * 0.5
+    if not hasattr(ctx, 'merge_cache'):
+        ctx.merge_cache = {}
+    cache = ctx.merge_cache
     for _pass in range(4):
         nb = _shared_edges(entries)
         maps = _mirror_maps(ctx, entries)
@@ -1008,13 +1212,36 @@ def _merge_pass(ctx, entries):
         merged_any = False
 
         def merged(i, j):
+            # the same pairs come up again in later passes: keep the results
+            ck = frozenset((_poly_key(entries[i]['poly']), _poly_key(entries[j]['poly'])))
+            if ck in cache:
+                ent = cache[ck]
+                return None if ent is None else dict(ent, drop=list(ent['drop']))
             poly = _merge_polys(entries[i]['poly'], entries[j]['poly'])
-            if poly is None:
-                return None
+            ent = None
+            if poly is not None:
+                drop = []
+                pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
+                area = sum(a for _, _, a in pk)
+                ent = {'poly': poly, 'pk': pk, 'area': area, 'drop': drop}
+            cache[ck] = ent
+            return None if ent is None else dict(ent, drop=list(ent['drop']))
+
+        def merged_group(members):
+            poly = entries[members[0]]['poly']
+            rest = list(members[1:])
+            while rest:
+                for m in rest:
+                    p2 = _merge_polys(poly, entries[m]['poly'])
+                    if p2 is not None:
+                        poly = p2
+                        rest.remove(m)
+                        break
+                else:
+                    return None
             drop = []
             pk = _cell_pockets(ctx, poly, _is_convex(poly), drop)
-            area = sum(a for _, _, a in pk)
-            return {'poly': poly, 'pk': pk, 'area': area, 'drop': drop}
+            return {'poly': poly, 'pk': pk, 'area': sum(a for _, _, a in pk), 'drop': drop}
 
         for _ratio, i in weak:
             if i in used or entries[i] is None:
@@ -1045,25 +1272,43 @@ def _merge_pass(ctx, entries):
                 if not ok:
                     continue
                 flat = [k for pr in pairs for k in pr]
-                if len(flat) != len(set(flat)) or any(k in used or entries[k] is None for k in flat):
+                if any(k in used or entries[k] is None for k in flat):
                     continue
                 todo = []
-                for pr in pairs:
-                    a, b = sorted(pr)
-                    if pr == frozenset((i, j)):
-                        todo.append((i, j, ent))
-                        continue
-                    e2 = merged(a, b)
-                    if e2 is None:
-                        ok = False
-                        break
-                    todo.append((a, b, e2))
+                if len(flat) != len(set(flat)):
+                    # a cell on a mirror line: it is merged with its
+                    # neighbours on both sides at once (the ribs between
+                    # them go; a hole left on one rib gets it back from
+                    # the support pass, on the mirror line)
+                    groups = []
+                    for pr in pairs:
+                        hit = [g for g in groups if g & pr]
+                        g = set(pr).union(*hit) if hit else set(pr)
+                        groups = [x for x in groups if x not in hit] + [g]
+                    for g in groups:
+                        e2 = merged_group(sorted(g))
+                        if e2 is None:
+                            ok = False
+                            break
+                        todo.append((sorted(g), e2))
+                else:
+                    for pr in pairs:
+                        a, b = sorted(pr)
+                        if pr == frozenset((i, j)):
+                            todo.append(([i, j], ent))
+                            continue
+                        e2 = merged(a, b)
+                        if e2 is None:
+                            ok = False
+                            break
+                        todo.append(([a, b], e2))
                 if not ok:
                     continue
-                for a, b, e2 in todo:
-                    entries[b] = e2
-                    entries[a] = None
-                    used.update((a, b))
+                for members, e2 in todo:
+                    for a in members:
+                        entries[a] = None
+                    entries[members[-1]] = e2
+                    used.update(members)
                 merged_any = True
                 break
         if not merged_any:
@@ -1111,6 +1356,14 @@ def _cell_pockets(ctx, poly, convex, dropped=None, more=()):
         dropped = []
     half = s.rib * 0.5
     extra = []
+    flat = _drop_flat(poly, tol * 2)
+    if len(flat) != len(poly):
+        # a node (nearly) on the straight line between its neighbours, such
+        # as a rib meeting a straight one from the other side: a corner a
+        # few microns deep makes the rib bands overlap in ways the clipping
+        # cannot resolve, which left the whole cell solid
+        poly = flat
+        convex = _is_convex(poly)
     if convex:
         ins = G.inset_convex(poly, half)
         if len(ins) < 3:
@@ -1158,6 +1411,22 @@ def _cell_pockets(ctx, poly, convex, dropped=None, more=()):
             dropped.append(why)
             continue
         out.append((fl, fpoly, abs(G.signed_area(fpoly))))
+    return out
+
+
+def _drop_flat(poly, eps):
+    """``poly`` without the corners less than ``eps`` off the straight line
+    between their neighbours."""
+    out = list(poly)
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        n = len(out)
+        for i in range(n):
+            if G.seg_dist(out[i], out[i - 1], out[(i + 1) % n]) < eps:
+                out.pop(i)
+                changed = True
+                break
     return out
 
 

@@ -1149,14 +1149,212 @@ def _inr(poly):
     return 2.0 * abs(G.signed_area(poly)) / per if per > 0 else 0.0
 
 
-def fix_kinks(cells, outer, holes, min_ang, min_r, snap):
+def _seg_clearance(a, b, poly):
+    """Distance from the segment ab to the polygon (0 when they cross)."""
+    n = len(poly)
+    best = float('inf')
+    for i in range(n):
+        c, d = poly[i], poly[(i + 1) % n]
+        if _segs_cross(a, b, c, d):
+            return 0.0
+        best = min(best, G.seg_dist(c, a, b))
+    if G.point_in_poly(a, poly) or G.point_in_poly(b, poly):
+        return 0.0
+    return min(best, G.poly_boundary_dist(a, poly), G.poly_boundary_dist(b, poly))
+
+
+def _angle(u, v):
+    return math.acos(max(-1.0, min(1.0, G.dot(u, v))))
+
+
+def straighten(cells, outer, holes, edge, ring, min_ang, min_r, flat, transforms=()):
+    """Every rib runs straight from where it starts to where it ends: a node
+    where three or more ribs meet, the edge frame or a hole. A chain of
+    nodes in between where only two ribs meet at an angle is a rib that
+    bends in the air; it becomes one straight rib between its two ends
+    wherever the cells on both sides stay sound: simple, no thinner than
+    ``min_r`` (inradius), no angle between ribs below ``min_ang``, clear of
+    the holes by ``ring`` and inside the plate.
+
+    ``edge``: nodes this close to the outline (or outside it) are on the
+    frame; ``ring``: nodes this close to a hole are on its ring; ``flat``:
+    chains closer than this to the straight line are left as they are.
+    On a symmetric part (``transforms``: its mirror maps) a chain is
+    straightened together with its mirror images, or none of them is.
+    ``cells`` are (kind, polygon). Returns (cells, chains straightened)."""
+    cells = [(kd, list(c) if G.signed_area(c) > 0 else list(reversed(c))) for kd, c in cells]
+    k = _pkey
+    hole_bb = [(h, G.bbox(h)) for h in holes]
+    outer_bb = G.bbox(outer)
+    fixed = {}
+
+    def on_end(key, p):
+        if key not in fixed:
+            r = not G.point_in_poly(p, outer) or G.poly_boundary_dist(p, outer) < edge
+            if not r:
+                for h, bb in hole_bb:
+                    if (bb[0] - ring <= p[0] <= bb[2] + ring and bb[1] - ring <= p[1] <= bb[3] + ring
+                            and (G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < ring)):
+                        r = True
+                        break
+            fixed[key] = r
+        return fixed[key]
+
+    def inside(p):
+        return (outer_bb[0] <= p[0] <= outer_bb[2] and outer_bb[1] <= p[1] <= outer_bb[3]
+                and G.point_in_poly(p, outer))
+
+    def least_angle(at, u, others):
+        return min([_angle(u, G.norm(G.sub(q, at))) for q in others] or [math.pi])
+
+    bad = set()
+    count = 0
+    for _it in range(2 * len(cells) + 10):
+        owner = {}
+        pos = {}
+        nbrs = {}
+        for ci, (_kd, c) in enumerate(cells):
+            n = len(c)
+            for i in range(n):
+                a, b = k(c[i]), k(c[(i + 1) % n])
+                owner[(a, b)] = ci
+                pos[a] = c[i]
+                nbrs.setdefault(a, set()).add(b)
+                nbrs.setdefault(b, set()).add(a)
+        grid = {}
+        for key, p in pos.items():
+            grid.setdefault((int(math.floor(p[0] * 1e3)), int(math.floor(p[1] * 1e3))), []).append(key)
+
+        def find(p):
+            gx, gy = int(math.floor(p[0] * 1e3)), int(math.floor(p[1] * 1e3))
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for key in grid.get((gx + dx, gy + dy), ()):
+                        if G.dist(pos[key], p) < 1e-4:
+                            return key
+            return None
+
+        def is_end(v):
+            nb = nbrs[v]
+            if len(nb) != 2:
+                return True
+            if any((v, q) not in owner or (q, v) not in owner for q in nb):
+                return True
+            return on_end(v, pos[v])
+
+        def walk(prev, cur):
+            path = []
+            for _n in range(len(nbrs)):
+                if is_end(cur):
+                    return path, cur
+                path.append(cur)
+                nxt = [q for q in nbrs[cur] if q != prev]
+                if len(nxt) != 1:
+                    return None, None
+                prev, cur = cur, nxt[0]
+            return None, None
+
+        def chain_at(v):
+            q1, q2 = sorted(nbrs[v])
+            pa, a = walk(v, q1)
+            pb, b = walk(v, q2)
+            if pa is None or pb is None or a == b:
+                return None
+            return a, list(reversed(pa)) + [v] + pb, b      # a's side to b's
+
+        def try_group(group):
+            """New polygons for the cells beside the chains, or None."""
+            drop = set(m for _a, ch, _b in group for m in ch)
+            touched = set()
+            for a, ch, _b in group:
+                li, ri = owner.get((a, ch[0])), owner.get((ch[0], a))
+                if li is None or ri is None or li == ri:
+                    return None
+                touched.update((li, ri))
+            news = []
+            for ci in sorted(touched):
+                c = cells[ci][1]
+                c2 = [p for p in c if k(p) not in drop]
+                if (len(c2) < 3 or not _simple(c2) or G.signed_area(c2) <= 0
+                        or _inr(c2) < min(min_r, 0.9 * _inr(c))):
+                    return None
+                news.append((ci, c2))
+            for a, ch, b in group:
+                A, Bp = pos[a], pos[b]
+                u = G.norm(G.sub(Bp, A))
+                # no new sharp angle at either end
+                for at, first, uu, end in ((A, ch[0], u, a), (Bp, ch[-1], G.mul(u, -1.0), b)):
+                    others = [pos[q] for q in nbrs[end] if q not in drop]
+                    others += [pos[e2] for a2, _c2, b2 in group for e2, e1 in ((b2, a2), (a2, b2))
+                               if e1 == end and (a2, b2) != (a, b)]
+                    old = least_angle(at, G.norm(G.sub(pos[first], at)),
+                                      [pos[q] for q in nbrs[end] if q != first])
+                    if least_angle(at, uu, others) < min(min_ang, old) - 1e-9:
+                        return None
+                # inside the plate, clear of every hole it does not start at
+                for t in range(1, 10):
+                    q = G.lerp(A, Bp, t / 10.0)
+                    if not inside(q) and G.poly_boundary_dist(q, outer) >= edge:
+                        return None
+                sb = G.bbox([A, Bp])
+                for h, bb in hole_bb:
+                    if not G.bbox_overlap(bb, sb, ring):
+                        continue
+                    if G.poly_boundary_dist(A, h) < ring or G.poly_boundary_dist(Bp, h) < ring:
+                        continue
+                    if _seg_clearance(A, Bp, h) < ring:
+                        return None
+            return news
+
+        done = False
+        for v in sorted(nbrs):
+            if v in bad or is_end(v):
+                continue
+            ch0 = chain_at(v)
+            if ch0 is None:
+                bad.add(v)
+                continue
+            a, chain, b = ch0
+            if max(G.seg_dist(pos[m], pos[a], pos[b]) for m in chain) < flat:
+                bad.update(chain)
+                continue
+            group = [ch0]
+            ok = True
+            for T in transforms:
+                w = find(T(pos[v]))
+                if w is None or w in bad or is_end(w):
+                    ok = False
+                    break
+                g2 = chain_at(w)
+                if g2 is None:
+                    ok = False
+                    break
+                if not any(set(g2[1]) == set(gc[1]) for gc in group):
+                    group.append(g2)
+            news = try_group(group) if ok else None
+            if news is None:
+                for gc in group:
+                    bad.update(gc[1])
+                continue
+            for ci, c2 in news:
+                cells[ci] = (cells[ci][0], c2)
+            count += len(group)
+            done = True
+            break
+        if not done:
+            break
+    return cells, count
+
+
+def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3):
     """A truss node inside the plate where only two ribs meet at an angle
     hangs in the air: pushed, it folds. Each such kink gets a third rib,
     into the cell on its open side along the bisector, to the opposite
     side of that cell (a node there within ``snap`` is used); where that
     rib would leave a pocket too thin (inradius below ``min_r``) or an angle
     below ``min_ang``, the two ribs are removed instead. Holes, outline
-    nodes and straight runs are left alone. ``cells`` are (kind, polygon)."""
+    nodes (within ``edge`` of the outline) and straight runs are left alone.
+    ``cells`` are (kind, polygon)."""
     cells = [(kd, list(c) if G.signed_area(c) > 0 else list(reversed(c))) for kd, c in cells]
     k = _pkey
 
@@ -1187,7 +1385,7 @@ def fix_kinks(cells, outer, holes, min_ang, min_r, snap):
             if len(nb) != 2 or v in done:
                 continue
             p = pos[v]
-            if out_dist(p) < 1e-3 or in_hole(p):
+            if out_dist(p) < edge or in_hole(p):
                 continue
             q1, q2 = sorted(nb)
             u1 = G.norm(G.sub(pos[q1], p))

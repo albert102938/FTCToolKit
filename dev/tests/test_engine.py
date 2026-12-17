@@ -217,6 +217,112 @@ def test_truss_kinks():
     assert len(out) == 1 and abs(G.signed_area(out[0][1]) - 12.8) < 1e-9, out
 
 
+def _bent_nodes(cells, outer, holes, s):
+    """Nodes inside the plate (off the frame and the hole rings) where only
+    two ribs meet, at an angle: ribs that bend in the air."""
+    from pocketing import patterns as P
+    k = P._pkey
+    owner, pos, nbrs = set(), {}, {}
+    for c in cells:
+        if G.signed_area(c) < 0:
+            c = list(reversed(c))
+        for i in range(len(c)):
+            a, b = k(c[i]), k(c[(i + 1) % len(c)])
+            owner.add((a, b))
+            pos[a] = c[i]
+            nbrs.setdefault(a, set()).add(b)
+            nbrs.setdefault(b, set()).add(a)
+    out = []
+    for v, nb in nbrs.items():
+        p = pos[v]
+        if len(nb) != 2 or any((v, q) not in owner or (q, v) not in owner for q in nb):
+            continue
+        if not G.point_in_poly(p, outer) or G.poly_boundary_dist(p, outer) < s.border + s.rib:
+            continue
+        if any(G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < s.boss + s.rib for h in holes):
+            continue
+        q1, q2 = [pos[q] for q in nb]
+        u1, u2 = G.norm(G.sub(q1, p)), G.norm(G.sub(q2, p))
+        if G.dot(u1, u2) > -math.cos(math.radians(10)):
+            out.append(tuple(round(x, 2) for x in p))
+    return out
+
+
+def test_straight_ribs():
+    """Every rib runs straight from where it starts to where it ends (a node
+    of three or more ribs, the frame or a hole): merging cells must not
+    leave a rib that bends in the air, in any style."""
+    from pocketing import patterns as P
+    # a rib from the bottom edge to the top one, bent twice on the way
+    outer = [(0, 0), (10, 0), (10, 4), (0, 4)]
+    left = [(0, 0), (4, 0), (3, 1.5), (5, 2.5), (4, 4), (0, 4)]
+    right = [(4, 0), (10, 0), (10, 4), (4, 4), (5, 2.5), (3, 1.5)]
+    out, n = P.straighten([('p', left), ('p', right)], outer, [], 0.1, 0.3,
+                          math.radians(35), 0.3, 0.05)
+    assert n == 1 and sorted(len(c) for _, c in out) == [4, 4], out
+    assert abs(G.signed_area(out[0][1]) - 16) < 1e-9 or abs(G.signed_area(out[1][1]) - 16) < 1e-9
+    # not where the straight rib would run through a hole: left as it was
+    hole = G.circle_poly((4, 2), 0.3, 0.001)
+    out, n = P.straighten([('p', left), ('p', right)], outer, [hole], 0.1, 0.3,
+                          math.radians(35), 0.3, 0.05)
+    assert n == 0
+    # cells that share a run of edges merge into one
+    a = [(0, 0), (2, 0), (2, 1), (2, 2), (0, 2)]
+    b = [(2, 0), (4, 0), (4, 2), (2, 2), (2, 1)]
+    m = engine._merge_polys(a, b)
+    assert m is not None and len(m) == 4 and abs(G.signed_area(m) - 8) < 1e-9, m
+
+    cap = []
+    orig = engine._support_pass
+
+    def spy(ctx, entries, holes):
+        cap.append([e['poly'] for e in entries if e is not None])
+        return orig(ctx, entries, holes)
+    engine._support_pass = spy
+    try:
+        for name in ('ftc', 'side', 'rail', 'ftc_round'):
+            outer, holes = PLATES[name]()
+            op, hp = loop_points(outer), [loop_points(h) for h in holes]
+            for st in STYLES:
+                for rib in (0.3, 0.45):
+                    s = engine.Settings(style=st, size=2.5, rib=rib, border=0.4, boss=0.3)
+                    del cap[:]
+                    engine.generate(outer, holes, s)
+                    bent = [_bent_nodes(c, op, hp, s) for c in cap]
+                    assert not any(bent), (name, st, rib, bent)
+    finally:
+        engine._support_pass = orig
+
+
+def test_hole_groups_held_all_round():
+    """A square hole with its bolt holes is one feature: ribs hold it from
+    every side (no side open wider than MAX_SUPPORT_GAP_BIG); the material
+    rings of its bolt holes do not count as ribs. A ring plate like a
+    robot's drivetrain plate, with such squares near the edge."""
+    from sample_plates import circle, polygon
+
+    def square_group(cx, cy, along_y):
+        hs = [polygon([(cx - .6, cy - .6), (cx + .6, cy - .6), (cx + .6, cy + .6), (cx - .6, cy + .6)])]
+        d = (0, 1.1) if along_y else (1.1, 0)
+        return hs + [circle((cx + d[0], cy + d[1]), 0.21), circle((cx - d[0], cy - d[1]), 0.21)]
+    outer = circle((0, 0), 12.5)
+    holes = [circle((0, 0), 5.75)]
+    holes += square_group(0, 9.89, False) + square_group(0, -9.89, False)
+    holes += square_group(9.89, 0, True) + square_group(-9.89, 0, True)
+    holes += [circle((x, y), 0.25) for x, y in ((0, 6.4), (0, -6.4), (6.4, 0), (-6.4, 0))]
+    holes += [circle((-4.77, 6.81), 0.71), circle((-4.77, -6.81), 0.71)]
+    for st in STYLES:
+        for rib in (0.3, 0.45):
+            s = engine.Settings(style=st, size=2.5, rib=rib, border=0.4, boss=0.3)
+            res = engine.generate(outer, holes, s)
+            assert res.pockets, st
+            groups = [g for g in engine.hole_groups(holes, s) if len(g[1]) > 1]
+            assert len(groups) >= 4, len(groups)
+            for c, _members, ring, _big in groups:
+                gap = engine.support_gap(c, ring, res.polys, s)
+                assert gap is not None and gap <= engine.MAX_SUPPORT_GAP_BIG + 3, (st, rib, c, gap)
+
+
 def test_spline_outline():
     """A part whose outline and holes are free-form curves (splines, as from
     a DXF, stroked into many tiny segments) is turned back into lines and
@@ -262,6 +368,10 @@ if __name__ == '__main__':
     print('mirror ok')
     test_truss_kinks()
     print('kinks ok')
+    test_straight_ribs()
+    print('straight ok')
+    test_hole_groups_held_all_round()
+    print('groups ok')
     test_spline_outline()
     print('splines ok')
     test_random_sweep()

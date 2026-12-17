@@ -121,8 +121,14 @@ the same ring of material as holes.
 * **Nothing falls out:** a hole that would end up floating inside a pocket
   gets extra ribs. Every hole is held by at least two ribs (or a rib and the
   frame), and from more than one side.
-* **No loose joints:** where only two ribs would meet inside the plate, a
-  third rib is added, or the two are removed.
+* **Big holes and groups of holes are held from every side:** a bearing
+  hole, a square or slotted hole, or a hole with bolt holes right next to
+  it (its group) gets a rib on every side, to the next rib or the frame.
+  The material around the bolt holes doesn't count as a rib.
+* **Straight ribs:** every rib runs straight until it meets another rib, a
+  hole or the frame; ribs never bend on their own in the middle of the
+  plate. Where a straight rib can't fit, a third rib holds the bend, or the
+  two ribs are removed.
 * **No thin slivers:** pockets too small to machine are left solid, and
   corners the tool can't reach are rounded the way the tool would cut them.
 * **Small parts work too:** if the chosen *Pocket size* fits no pockets on a

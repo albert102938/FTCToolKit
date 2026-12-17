@@ -7,6 +7,14 @@
 * **Auto Pocket** works on plates whose outline has edges shorter than a
   micron where two arcs meet, which some CAD and DXF files have. Such a
   plate used to get no pockets at all.
+* **Auto Pocket**, in every pattern:
+  * Ribs are straight: a rib no longer bends in the middle of the plate
+    where no other rib meets it.
+  * Square and big holes, and holes grouped with the bolt holes next to
+    them, are held by ribs from every side, not from one side only.
+  * Fewer solid blocks: a narrow cell on a plate's mirror line is joined to
+    the pockets on both sides, and cells with a corner that is nearly flat
+    are pocketed instead of left solid.
 
 ## v1.1
 
