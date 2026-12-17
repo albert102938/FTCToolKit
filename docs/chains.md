@@ -9,7 +9,7 @@ plastic** (3309 series), **#25** (ServoCity) and **#35**.
 
 ![A chain drive](img/hero_chains.png)
 
-**Where to find it:** **FTC Toolkit → Chains**. It works like
+**Where to find it:** **FTC ToolKit ▾ → Chain Generator**. It works like
 [Belts](belts.md).
 
 ## Step by step

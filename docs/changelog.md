@@ -4,14 +4,14 @@
 
 ## v1.1.1
 
-* A new **FTC Toolkit menu**: big cards with the tools' pictures, grouped
-  into Plates, Power transmission and Structure, a preview of what the tool
-  makes when you hover it, and a search box.
-* The toolkit has its own **FTC** panel on the Solid tab. Pin the tools you
-  use most (the pin on a card) to give them their own button there; every
-  tool is in the **FTC ▾** drop-down, where Fusion lets you give it a
-  keyboard shortcut. See
+* The toolkit has its own **FTC ToolKit** panel on the Solid tab, in place
+  of the toolbox button and its menu. The most used tools (Auto Pocket, DXF
+  Export, Gear, Belt and Spacer Generator) are buttons on it, and every tool
+  is in its drop-down, where Fusion lets you pin it to the panel or give it
+  a keyboard shortcut. See
   [pins and keyboard shortcuts](install.md#pin-your-favourite-tools-add-keyboard-shortcuts).
+* The tools' names no longer start with "FTC" (they are on the FTC ToolKit
+  panel already): **Gear Generator**, **DXF Export** and so on.
 * **Auto Pocket** works on plates whose outline has edges shorter than a
   micron where two arcs meet, which some CAD and DXF files have. Such a
   plate used to get no pockets at all.

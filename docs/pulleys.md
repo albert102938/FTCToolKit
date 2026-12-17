@@ -8,7 +8,7 @@ hole.
 
 ![A flanged timing pulley](img/hero_pulleys.png)
 
-**Where to find it:** **FTC Toolkit → Pulleys**. If you need two pulleys
+**Where to find it:** **FTC ToolKit ▾ → Pulley Generator**. If you need two pulleys
 *and* the belt, use [Belts](belts.md) instead: it makes all three, at the
 right distance.
 

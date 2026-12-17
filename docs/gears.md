@@ -8,7 +8,7 @@ centre distance and turned so the teeth mesh.
 
 ![A gear pair](img/hero_gears.png)
 
-**Where to find it:** **FTC Toolkit → Gears**.
+**Where to find it:** **FTC ToolKit ▾ → Gear Generator**.
 
 ## Step by step
 

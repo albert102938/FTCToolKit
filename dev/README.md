@@ -34,10 +34,6 @@ Requirements for the tests and tools:
 pip install matplotlib pillow pytest
 ```
 
-The toolkit menu picture in the guide (`docs/img/toolkit_menu.png`) is a
-screenshot of the real menu page, taken by `dev/tools/shot_menu.js`; it
-needs Node.js with Playwright (`npm install playwright`).
-
 Commands are run from the repository's top folder. After a change, redraw
 what it affects, then build:
 

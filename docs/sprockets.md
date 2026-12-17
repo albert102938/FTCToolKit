@@ -10,7 +10,7 @@ of links, and sketch the chain path.
 
 ![A sprocket with goBILDA mounting holes](img/hero_sprockets.png)
 
-**Where to find it:** **FTC Toolkit → Sprockets**. If you need two sprockets
+**Where to find it:** **FTC ToolKit ▾ → Sprocket Generator**. If you need two sprockets
 *and* the chain itself, use [Chains](chains.md).
 
 ## Step by step

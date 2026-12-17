@@ -8,7 +8,7 @@ plate's outline with every hole and pocket in it.
 
 ![Plates ready to be exported](img/hero_exportdxf.png)
 
-**Where to find it:** **FTC Toolkit → DXF Export**.
+**Where to find it:** **FTC ToolKit ▾ → DXF Export**.
 
 ## Step by step
 

@@ -8,7 +8,7 @@ distance** for a belt you can buy. It can make both pulleys too.
 
 ![A belt drive](img/hero_belts.png)
 
-**Where to find it:** **FTC Toolkit → Belts**.
+**Where to find it:** **FTC ToolKit ▾ → Belt Generator**.
 
 ## Step by step
 

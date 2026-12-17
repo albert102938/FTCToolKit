@@ -10,7 +10,7 @@ already there.
 
 ![A plate before and after Auto Pocket](img/ap_before_after.png)
 
-**Where to find it:** **FTC Toolkit → Auto Pocket**. (As a separate add-in:
+**Where to find it:** **FTC ToolKit ▾ → Auto Pocket**. (As a separate add-in:
 **Solid → Modify → Auto Pocket**.)
 
 ## Step by step

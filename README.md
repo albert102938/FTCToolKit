@@ -38,14 +38,13 @@ More detail, updating to a new version and removing it:
 
 ## Using it
 
-![Click FTC Toolkit, pick a tool, set it up and press Create](docs/img/toolkit_menu.png)
+![The FTC ToolKit panel, its list of tools, and a tool's window](docs/img/toolkit_menu.png)
 
-1. In the **Design** workspace, on the **Solid** tab, click **FTC Toolkit**
-   (the toolbox) in the **FTC** panel at the right end of the toolbar.
-2. The menu opens, with a card for every tool. Hold the mouse over a card to
-   see a picture of what it makes, and click the tool you need (or type its
-   name in the search box and press Enter). Click the pin on a card to give
-   that tool its own button in the FTC panel; see
+1. In the **Design** workspace, on the **Solid** tab, find the **FTC
+   ToolKit** panel at the right end of the toolbar.
+2. Click a tool's button, or **FTC ToolKit ▾** for the list of every tool.
+   Hold the mouse over a tool to see a picture of what it makes. To give a
+   tool its own button or a keyboard shortcut, see
    [pins and keyboard shortcuts](docs/install.md#pin-your-favourite-tools-add-keyboard-shortcuts).
 3. The tool's own window opens. Change the values: with **Live preview** on,
    the part appears in the design as you type, and the box at the bottom shows
@@ -79,7 +78,7 @@ See [troubleshooting](docs/troubleshooting.md). The most common fixes:
 
 * *"Failed to add script"*: you selected the folder around `FTCToolkit`, or
   the ZIP itself. Select the `FTCToolkit` folder that holds `FTCToolkit.py`.
-* **No toolbox button:** make sure you are in the **Design** workspace with the
+* **No FTC ToolKit panel:** make sure you are in the **Design** workspace with the
   **Solid** tab open, and that the add-in shows as running in **Shift + S**.
 * **Old icons:** restart Fusion.
 

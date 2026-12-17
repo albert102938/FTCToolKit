@@ -9,7 +9,7 @@ gap, in the right place.
 
 ![A spacer between two plates, on a shaft](img/hero_spacers.png)
 
-**Where to find it:** **FTC Toolkit → Spacer Generator**.
+**Where to find it:** **FTC ToolKit ▾ → Spacer Generator**.
 
 ## Step by step
 

@@ -1,18 +1,15 @@
 """Load the FTC Toolkit add-in against a fake Fusion user interface.
 
 Checks the wiring that tests of the separate tools can't: the toolkit
-registers a command for every tool under the toolkit's ids and puts them on
-its own FTC panel (the menu button and pinned tools as buttons, the rest in
-the panel's list); the menu of cards (menu.html) lists every tool and its
-pictures; pinning from the menu puts a tool on the panel and is remembered;
-clicking a tool closes the menu and starts it; the plain list works too;
-stopping removes everything.
+registers a command for every tool under the toolkit's ids, with names
+without "FTC ", and puts them all on its own FTC ToolKit panel (the most
+used ones pinned as buttons, every tool in the panel's drop-down); pins made
+with Fusion's own menu are remembered; stopping removes everything.
 """
 
 import importlib
 import json
 import os
-import re
 import sys
 import tempfile
 import types
@@ -199,49 +196,6 @@ adsk = _module('adsk', core=core, fusion=fusion)
 sys.modules.update({'adsk': adsk, 'adsk.core': core, 'adsk.fusion': fusion})
 
 
-# ------------------------------------------------------------- the menu
-class BoolInput(object):
-    def __init__(self, id_, label, res):
-        self.id, self.label, self.resourceFolder = id_, label, res
-        self.tooltip = self.tooltipDescription = self.toolClipFilename = ''
-
-
-class Inputs(object):
-    def __init__(self, browser=True):
-        self.items = []
-        self.browser = browser
-
-    def addBoolValueInput(self, id_, label, is_check, res, value):
-        assert not is_check, 'menu rows are buttons, not check boxes'
-        assert res == '' or os.path.isfile(os.path.join(res, '32x32.png')), res
-        b = BoolInput(id_, label, res)
-        self.items.append(b)
-        return b
-
-    def addBrowserCommandInput(self, id_, name, url, hmin, hmax):
-        if not self.browser:
-            raise RuntimeError('no browser input in this Fusion')
-        assert os.path.isfile(url), url
-        b = types.SimpleNamespace(id=id_, htmlFileURL=url)
-        self.items.append(b)
-        return b
-
-
-def _menu(ui, kit, browser=True):
-    cmd = types.SimpleNamespace(commandInputs=Inputs(browser), inputChanged=Event(),
-                                incomingFromHTML=Event(), isOKButtonVisible=True,
-                                cancelButtonText='', setDialogInitialSize=lambda w, h: True)
-    ui.activeCommand = kit.MENU_ID
-    ui.defs[kit.MENU_ID].commandCreated.fire(types.SimpleNamespace(command=cmd))
-    return cmd
-
-
-def _html(cmd, action, data=''):
-    args = types.SimpleNamespace(action=action, data=data, returnData='')
-    cmd.incomingFromHTML.fire(args)
-    return args.returnData
-
-
 def _ftc(ui):
     return ui.panels['FTCToolkitPanel']
 
@@ -255,101 +209,55 @@ def test_toolkit():
     kit.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), 'toolkit_settings.json')
     ui = APP.userInterface
     kit.run(None)
-    ids = sorted(ui.defs)
-    assert kit.MENU_ID in ids
-    tools = [i for i in ids if i != kit.MENU_ID]
-    assert len(tools) == 9 and all(i.startswith('FTCToolkit_') for i in tools), ids
-    keys = [k for k, _l, _t, _f in kit.TOOLS]
-
-    # the FTC panel: the menu button and every tool; the menu and the pinned
-    # tool (Auto Pocket at first) as buttons, the rest in the panel's list
-    assert not ui.panels['SolidCreatePanel'].ctrls
-    ftc = _ftc(ui)
-    assert ftc.name == 'FTC'
-    assert [c.id for c in ftc.ctrls] == [kit.MENU_ID] + [kit._cmd_id(k) for k in keys]
-    assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit.MENU_ID, kit._cmd_id('autopocket')]
-    assert os.path.isfile(ui.defs[kit.MENU_ID].toolClipFilename)
+    tools = sorted(ui.defs)
+    assert len(tools) == 9 and all(i.startswith('FTCToolkit_') for i in tools), tools
+    keys = [k for k, _f in kit.TOOLS]
+    names = [ui.defs[kit._cmd_id(k)].name for k in keys]
+    assert names == ['Auto Pocket', 'DXF Export', 'Gear Generator', 'Pulley Generator',
+                     'Belt Generator', 'Sprocket Generator', 'Chain Generator',
+                     'Spacer Generator', 'Standoff Generator'], names
     for i in tools:
         assert os.path.isfile(os.path.join(ui.defs[i].resourceFolder, '32x32.png')), i
         assert os.path.isfile(ui.defs[i].toolClipFilename), i
 
-    # the menu of cards: every tool, with its pictures there
-    cmd = _menu(ui, kit)
-    br = [i for i in cmd.commandInputs.items if getattr(i, 'htmlFileURL', None)]
-    assert len(br) == 1 and not cmd.isOKButtonVisible
-    html = open(br[0].htmlFileURL).read()
-    cards = re.findall(r"\['(\w+)', '([^']+)', '[^']+', '(\w+)'\]", html)
-    assert sorted(k for k, _l, _f in cards) == sorted(keys), cards
-    for k, _l, folder in cards:
-        assert folder == dict((t[0], t[3]) for t in kit.TOOLS)[k], k
-        for f in ('64x64@2x.png', 'toolclip.png'):
-            assert os.path.isfile(os.path.join(kit_dir, folder, 'resources', f)), (folder, f)
-    assert os.path.isfile(os.path.join(kit_dir, 'resources', '32x32@2x.png'))
-    assert json.loads(_html(cmd, 'state'))['pinned'] == ['autopocket']
+    # the FTC ToolKit panel: every tool, the most used ones pinned as buttons
+    assert not ui.panels['SolidCreatePanel'].ctrls
+    assert not ui.panels['SolidModifyPanel'].ctrls
+    ftc = _ftc(ui)
+    assert ftc.name == 'FTC ToolKit'
+    assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys]
+    assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in kit.DEFAULT_PINNED]
+    assert [c.id for c in ftc.ctrls if c.isPromotedByDefault] == \
+        [kit._cmd_id(k) for k in kit.DEFAULT_PINNED]
 
-    # pin Gears from the menu: a button of its own, and remembered
-    st = json.loads(_html(cmd, 'pin', json.dumps({'key': 'gears', 'on': True})))
-    assert st['pinned'] == ['autopocket', 'gears'], st
-    assert ftc.controls.itemById(kit._cmd_id('gears')).isPromoted
-    assert json.load(open(kit.SETTINGS_FILE))['pinned'] == ['autopocket', 'gears']
-    st = json.loads(_html(cmd, 'pin', json.dumps({'key': 'autopocket', 'on': False})))
-    assert st['pinned'] == ['gears'] and not ftc.controls.itemById(kit._cmd_id('autopocket')).isPromoted
-
-    # pick each tool on the cards: the menu closes, the tool starts
-    for key in keys:
-        ui.activeCommand = kit.MENU_ID
-        before = ui.terminated
-        _html(cmd, 'pick', key)
-        assert ui.executed == [] or ui.executed[-1] != kit._cmd_id(key)
-        APP.pump()
-        assert ui.terminated == before + 1
-        assert ui.executed[-1] == kit._cmd_id(key)
-    assert len(set(ui.executed)) == 9
-    _html(cmd, 'pick', 'nonsense')
-    assert not APP.queue
-
-    # "Show as a list": the menu opens again as the plain list
-    lst = [i for i in cmd.commandInputs.items if i.id == 'list']
-    assert len(lst) == 1
-    ui.activeCommand = kit.MENU_ID
-    cmd.inputChanged.fire(types.SimpleNamespace(input=lst[0]))
-    APP.pump()
-    assert ui.executed[-1] == kit.MENU_ID
-    for browser in (True, False):      # the list, chosen or where cards can't be shown
-        cmd = _menu(ui, kit, browser)
-        rows = [r for r in cmd.commandInputs.items if r.id.startswith('pick_')]
-        assert [r.label for r in rows] == ['Auto Pocket', 'Gear Generator', 'Pulley Generator',
-                                           'Belt Generator', 'Sprocket Generator', 'Chain Generator',
-                                           'Spacer Generator', 'Standoff Generator', 'DXF Export']
-        assert all(os.path.isfile(r.toolClipFilename) for r in rows)
-        assert not [i for i in cmd.commandInputs.items if getattr(i, 'htmlFileURL', None)]
-    for r, key in zip(rows, keys):
-        ui.activeCommand = kit.MENU_ID
-        cmd.inputChanged.fire(types.SimpleNamespace(input=r))
-        APP.pump()
-        assert ui.executed[-1] == kit._cmd_id(key)
-    # and back to the cards
-    back = [i for i in cmd.commandInputs.items if i.id == 'cards'][0]
-    cmd.inputChanged.fire(types.SimpleNamespace(input=back))
-    APP.pump()
-    assert json.load(open(kit.SETTINGS_FILE))['menu'] == 'cards'
-
-    # a tool pinned with Fusion's own menu is remembered as well
+    # pins changed with Fusion's own menu are remembered
+    ftc.controls.itemById(kit._cmd_id('belts')).isPromoted = False
     ftc.controls.itemById(kit._cmd_id('chains')).isPromoted = True
     kit.stop(None)
     assert ui.defs == {}, sorted(ui.defs)
     assert 'FTCToolkitPanel' not in ui.panels
     assert not [c for p in ui.panels.values() for c in p.ctrls]
-    assert kit.PICK_EVENT not in APP.events
-    assert json.load(open(kit.SETTINGS_FILE))['pinned'] == ['gears', 'chains']
+    want = ['autopocket', 'exportdxf', 'gears', 'chains', 'spacers']
+    assert json.load(open(kit.SETTINGS_FILE))['pins'] == want
 
     # started again: the same tools pinned
     kit.run(None)
     ftc = _ftc(ui)
-    assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit.MENU_ID, kit._cmd_id('gears'),
-                                                         kit._cmd_id('chains')]
+    assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in want]
     kit.stop(None)
     assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
+
+    # a Fusion that can't add a panel: every tool in the Create drop-down
+    tab = ui.workspaces.itemById('x').toolbarTabs.itemById('SolidTab')
+    add = tab.toolbarPanels.add
+    tab.toolbarPanels.add = lambda *a: (_ for _ in ()).throw(RuntimeError('no'))
+    kit.run(None)
+    create = ui.panels['SolidCreatePanel']
+    assert [c.id for c in create.ctrls] == [kit._cmd_id(k) for k in keys]
+    assert not [c for c in create.ctrls if c.isPromoted]
+    kit.stop(None)
+    assert ui.defs == {} and not create.ctrls
+    tab.toolbarPanels.add = add
 
 
 if __name__ == '__main__':

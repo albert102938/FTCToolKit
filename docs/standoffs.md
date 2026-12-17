@@ -9,7 +9,7 @@ model, you can buy.
 
 ![goBILDA REX standoffs standing on a plate's holes](img/hero_standoffs.png)
 
-**Where to find it:** **FTC Toolkit → Standoff Generator**.
+**Where to find it:** **FTC ToolKit ▾ → Standoff Generator**.
 
 ## Step by step
 
