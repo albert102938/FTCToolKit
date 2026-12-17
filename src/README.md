@@ -22,3 +22,5 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 These folders can't be added to Fusion as they are: the build script
 ([`dev/tools/build.py`](../dev/tools/build.py)) puts each add-in together
 with what it needs. See the [development guide](../dev/README.md).
+
+<!-- folder description: Source of the add-ins: one folder per tool, shared code in ftccad; set 2026-12-17 20:19:59 -->
