@@ -92,5 +92,5 @@ See [troubleshooting](docs/troubleshooting.md). The most common fixes:
   `FTCGears.zip`, ... in the [downloads](downloads) folder) if you want just
   one. Install either the toolkit or
   the single add-ins, not both, or you get two buttons for the same tool.
-* Current version: **v1.1**. What changed: [what's new](docs/changelog.md).
+* Current version: **v1.2**. What changed: [what's new](docs/changelog.md).
 * For developers: [dev/README.md](dev/README.md).

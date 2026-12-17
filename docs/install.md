@@ -32,9 +32,8 @@
    **Run on Startup** so it loads every time Fusion starts.
 
 A new **FTC ToolKit** panel now appears in the **Design** workspace, on
-the **Solid** tab, at the right end of the toolbar. **Auto Pocket**, **DXF
-Export**, **Gear Generator**, **Belt Generator** and **Spacer Generator** are
-buttons on it; click **FTC ToolKit ▾** under them for the list of every tool.
+the **Solid** tab, at the right end of the toolbar, with a button for every
+tool; click **FTC ToolKit ▾** under them for the list of every tool.
 If you don't see the panel, the toolbar may be too narrow: widen the Fusion
 window or look for the **»** at the end of the toolbar.
 
@@ -45,9 +44,9 @@ window or look for the **»** at the end of the toolbar.
 Both are done with Fusion's own menu, in the **FTC ToolKit ▾** list: hold
 the mouse over a tool and click the **⋮** at the right of its row.
 
-* **Pin to Toolbar** gives the tool its own button on the panel; on a
-  pinned tool the same menu takes it off again. Only the tools you use most
-  need a button; every tool stays in the list. Your pins are kept when
+* **Unpin from Toolbar** takes a tool's button off the panel (if the panel
+  is too wide for your screen, keep only the tools you use most);
+  **Pin to Toolbar** puts it back. Every tool stays in the list. Your pins are kept when
   Fusion restarts.
 * **Change Keyboard Shortcut**, then press the keys you want, to open the
   tool from the keyboard.

@@ -1,7 +1,7 @@
 """FTC Toolkit (Fusion 360 add-in): every FTC tool on one toolbar panel.
 
 The toolkit adds an **FTC ToolKit** panel to the Solid tab. Every tool is in
-the panel's drop-down; the most used ones are pinned to the panel as buttons:
+the panel's drop-down and, at first, pinned to the panel as a button:
 
     Auto Pocket, DXF Export, and the Gear, Pulley, Belt, Sprocket, Chain,
     Spacer and Standoff generators.
@@ -35,14 +35,13 @@ from .FTCStandoffs import FTCStandoffs as STANDOFFS
 from .FTCExportDXF import FTCExportDXF as EXPORT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = '1.1'
+VERSION = '1.2'
 WORKSPACE_ID = 'FusionSolidEnvironment'
 TAB_ID = 'SolidTab'
 FTC_PANEL_ID = 'FTCToolkitPanel'
 FTC_PANEL_NAME = 'FTC ToolKit'
 PANEL_ID = 'SolidCreatePanel'          # where the tools go if no panel of their own can be made
 SETTINGS_FILE = os.path.join(HERE, 'toolkit_settings.json')
-DEFAULT_PINNED = ['autopocket', 'exportdxf', 'gears', 'belts', 'spacers']
 PREFIX = 'FTCToolkit_'
 
 # (key, folder with its icons), in the panel's order
@@ -58,6 +57,7 @@ TOOLS = [
     ('standoffs', 'FTCStandoffs'),
 ]
 KEYS = [k for k, _f in TOOLS]
+DEFAULT_PINNED = list(KEYS)     # all of them fit on the panel
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
                'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS,
                'exportdxf': EXPORT}

@@ -232,12 +232,11 @@ def test_toolkit():
 
     # pins changed with Fusion's own menu are remembered
     ftc.controls.itemById(kit._cmd_id('belts')).isPromoted = False
-    ftc.controls.itemById(kit._cmd_id('chains')).isPromoted = True
     kit.stop(None)
     assert ui.defs == {}, sorted(ui.defs)
     assert 'FTCToolkitPanel' not in ui.panels
     assert not [c for p in ui.panels.values() for c in p.ctrls]
-    want = ['autopocket', 'exportdxf', 'gears', 'chains', 'spacers']
+    want = [k for k in keys if k != 'belts']
     assert json.load(open(kit.SETTINGS_FILE))['pins'] == want
 
     # started again: the same tools pinned

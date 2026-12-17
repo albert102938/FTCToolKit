@@ -252,24 +252,25 @@ def install():
 
 def menu():
     """FTC ToolKit panel and its list of tools -> the tool's dialog."""
-    W, H = 1500, 720
+    W, H = 1580, 750
     img = Image.new('RGB', (W, H), 'white')
     d = ImageDraw.Draw(img)
     fb, fr, fs = font(22, True), font(20), font(17)
     GREY, LINE, BLUE = (90, 96, 110), (190, 196, 205), (31, 111, 235)
     # the panel at the end of the Solid toolbar
-    px, py, pw = 20, 30, 600
+    px, py, pw = 20, 30, 920
     d.rounded_rectangle([px, py, px + pw, py + 150], 10, fill=(240, 242, 245), outline=LINE, width=2)
     d.text((px + 16, py + 10), 'SOLID   …   CONSTRUCT ▾   INSPECT ▾   INSERT ▾', fill=(150, 156, 168),
            font=fs)
     d.line([(px + 8, py + 40), (px + pw - 8, py + 40)], fill=(205, 210, 218), width=2)
-    pins = ['AutoPocket', 'FTCExportDXF', 'FTCGears', 'FTCBelts', 'FTCSpacers']
+    pins = ['AutoPocket', 'FTCExportDXF', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets',
+            'FTCChains', 'FTCSpacers', 'FTCStandoffs']
     for k, nm in enumerate(pins):
         im = icon(nm, 64)
         img.paste(im, (px + 150 + k * 82, py + 50), im)
     lab = 'FTC TOOLKIT ▾'
     w = d.textlength(lab, font=fb)
-    cx = px + 150 + 2 * 82 + 32
+    cx = px + 150 + 4 * 82 + 32
     d.rounded_rectangle([cx - w / 2 - 10, py + 116, cx + w / 2 + 10, py + 144], 4, fill=(221, 236, 255))
     d.text((cx - w / 2, py + 118), lab, fill=BLUE, font=fb)
     d.line([(px + 135, py + 46), (px + 135, py + 144)], fill=(205, 210, 218), width=2)
@@ -293,11 +294,9 @@ def menu():
         im = icon(nm, 64).resize((36, 36), Image.LANCZOS)
         img.paste(im, (lx + 14, y + 6), im)
         d.text((lx + 62, y + 13), lab, fill=DARK, font=fr)
-        if nm in pins:
-            d.text((lx + lw - 70, y + 15), 'pinned', fill=(150, 156, 168), font=font(14))
     # Fusion's own menu on the hovered row
     mx, my = lx + lw + 6, ly + 6 + hot * rh
-    items = ['Pin to Toolbar', 'Pin to Shortcuts', 'Change Keyboard Shortcut']
+    items = ['Unpin from Toolbar', 'Pin to Shortcuts', 'Change Keyboard Shortcut']
     d.rectangle([mx, my, mx + 310, my + 14 + 40 * len(items)], fill='white', outline=(160, 168, 180),
                 width=2)
     for k, t in enumerate(items):
@@ -305,10 +304,10 @@ def menu():
     ty = ly + 12 + rh * len(rows) + 20
     d.text((px, ty), '1. Click a tool on the FTC ToolKit panel, or FTC TOOLKIT ▾ for all of them.',
            fill=DARK, font=fr)
-    d.text((px, ty + 28), '   ⋮ next to a tool: pin it to the panel or give it a keyboard shortcut.',
+    d.text((px, ty + 28), '   ⋮ next to a tool: unpin it from the panel or give it a keyboard shortcut.',
            fill=GREY, font=fs)
     # the tool's dialog
-    x0, y0 = 1010, 120
+    x0, y0 = 1090, 180
     d.polygon([(x0 - 45, y0 + 215), (x0 - 10, y0 + 235), (x0 - 45, y0 + 255)], fill=BLUE)
     d.rounded_rectangle([x0, y0, x0 + 470, y0 + 470], 10, fill='white', outline=(160, 168, 180), width=2)
     d.rectangle([x0 + 2, y0 + 2, x0 + 468, y0 + 50], fill=(236, 239, 243))

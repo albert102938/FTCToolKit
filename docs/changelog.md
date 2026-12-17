@@ -2,13 +2,12 @@
 
 [← Back to the overview](../README.md)
 
-## v1.1.1
+## v1.2
 
 * The toolkit has its own **FTC ToolKit** panel on the Solid tab, in place
-  of the toolbox button and its menu. The most used tools (Auto Pocket, DXF
-  Export, Gear, Belt and Spacer Generator) are buttons on it, and every tool
-  is in its drop-down, where Fusion lets you pin it to the panel or give it
-  a keyboard shortcut. See
+  of the toolbox button and its menu. Every tool is a button on it, and in
+  its drop-down, where Fusion lets you unpin a tool from the panel or give
+  it a keyboard shortcut. See
   [pins and keyboard shortcuts](install.md#pin-your-favourite-tools-add-keyboard-shortcuts).
 * The tools' names no longer start with "FTC" (they are on the FTC ToolKit
   panel already): **Gear Generator**, **DXF Export** and so on.
