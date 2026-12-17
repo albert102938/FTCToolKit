@@ -13,4 +13,4 @@ Every ZIP has the MIT licence (`LICENSE`) in it.
 Install either the toolkit or the single add-ins, not both. How to install:
 [installation guide](../docs/install.md).
 
-<!-- folder description: Ready-to-install ZIPs: the FTC Toolkit with every tool; set 2026-12-17 20:32:11 -->
+<!-- folder description: Ready-to-install ZIPs: the FTC Toolkit with every tool; set 2026-12-17 21:30:34 -->
