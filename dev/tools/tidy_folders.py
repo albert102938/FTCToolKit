@@ -6,8 +6,8 @@ whose shown message isn't its description (deepest folders first, then
 their parents): it updates a hidden line at the end of the folder's
 README.md and commits it with the folder's description as the message.
 The README.md files of folders inside the add-ins are not put in the ZIPs.
-Each ZIP in downloads/ gets its own description the same way (it is made
-again, which changes it, and committed alone).
+Each ZIP in downloads/ gets its own description the same way: its ZIP
+comment (description and date) is written again and it is committed alone.
 
     python3 dev/tools/tidy_folders.py           # commit what needs it
     python3 dev/tools/tidy_folders.py --check   # only list what needs it
@@ -128,23 +128,24 @@ def _stamp_file(name, desc):
 
 def tidy_zips(check=False):
     """Give each ZIP whose shown message isn't its description a commit of
-    its own: the ZIPs are made again, and each is committed alone (the ones
-    that need no commit are put back as they were)."""
+    its own, with a new ZIP comment."""
     need = [z for z, desc in sorted(ZIPS.items()) if shown(z) != desc]
     if check or not need:
         for z in need:
             print('%-40s %s' % (z, shown(z)))
         return need
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import build as BUILD
-    BUILD.pack(BUILD.build())
+    import zipfile
+    for z in need:
+        # the ZIP's comment: its description and when it was set (the
+        # add-in in it is not touched)
+        with zipfile.ZipFile(os.path.join(ROOT, z), 'a') as f:
+            f.comment = ('%s. Set %s.' % (ZIPS[z], time.strftime(
+                '%Y-%m-%d %H:%M:%S', time.gmtime()))).encode('utf-8')
     for z in sorted(ZIPS):
         if z in need:
             git('add', z)
             git('commit', '-q', '-m', ZIPS[z], '--', z)
             print('%-40s %s' % (z, ZIPS[z]))
-        else:
-            git('checkout', '--', z)
     return need
 
 
