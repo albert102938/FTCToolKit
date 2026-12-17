@@ -1,17 +1,21 @@
 """FTC Part Import (Fusion 360 add-in).
 
-Paste the link of a part's page on goBILDA, REV Robotics or AndyMark (or
-type its SKU) and the part's STEP model is found on the page, downloaded,
-unzipped and imported into the open design, as a component of its own.
+Paste the link of a part's page on goBILDA, REV Robotics, AndyMark or
+Offset Robotics (or type its SKU) and the part's STEP model is found on the
+page, downloaded, unzipped and imported into the open design, as a component
+of its own. Offset Robotics gives its CAD files only to signed-in users: the
+file opens in the user's browser, and is imported once it is in Downloads.
 
 Every part downloaded is kept in a parts library (Documents/FTC Parts), so
-the next time it imports at once, without the internet. A STEP or ZIP file
-downloaded by hand (from any site) can be imported the same way.
+the next time it imports at once, without the internet. The path of a STEP
+or ZIP file on this computer can be pasted too.
 """
 
 import json
 import os
 import re
+import threading
+import time
 import traceback
 import webbrowser
 
@@ -23,57 +27,46 @@ from . import partfetch as PF
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-MAKERS = [('auto', 'From the link or SKU'), ('gobilda', 'goBILDA'), ('rev', 'REV Robotics'),
-          ('andymark', 'AndyMark')]
 MAX_MODELS = 120          # rows in the model list
+WAIT_BROWSER = 600        # s: how long a browser download is waited for
 
 
 class ImportTool(addin.Tool):
     CMD_ID = 'FTCPartImportCmd'
     NAME = 'FTC Part Import'
-    TIP = ('Paste the link of a goBILDA, REV or AndyMark part (or type its SKU): its STEP model is '
-           'downloaded, unzipped and imported into this design.')
+    TIP = ('Paste the link of a goBILDA, REV, AndyMark or Offset Robotics part (or type its SKU): '
+           'its STEP model is downloaded, unzipped and imported into this design.')
     OK_TEXT = 'Import'
-    DEFAULTS = {'maker': 'auto', 'library': ''}
+    DEFAULTS = {'library': ''}
 
     def __init__(self, here):
         addin.Tool.__init__(self, here)
         self.part = None          # what the link or SKU names (partfetch.Part)
         self.error = ''           # why it could not be looked up
-        self.looked_up = None     # (text, maker) of self.part / self.error
-        self.local = ''           # a file picked with "Import a file..."
+        self.looked_up = None     # the text self.part / self.error is for
+        self.waiting = 0          # the browser download being waited for (a number)
 
     # -- the dialog ----------------------------------------------------------------
     def build_inputs(self, inputs, d):
-        self.part, self.error, self.looked_up, self.local = None, '', None, ''
+        self.part, self.error, self.looked_up = None, '', None
         src = inputs.addStringValueInput('source', 'Link or SKU', '')
         src.tooltip = ('Paste the address of the part\'s page, e.g.\n'
                        'https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/\n'
-                       'or type its SKU: 1120-0001-0048, REV-41-1300, am-4630.')
-        self.choice(inputs, 'maker', 'Maker', MAKERS, d['maker'],
-                    'Whose part the SKU is. A link says it itself; goBILDA, REV and AndyMark '
-                    'SKUs are recognised too.')
-        b = inputs.addBoolValueInput('find', 'Find the part', False, '', False)
-        b.tooltip = 'Look the part up (also done by itself when a link or a whole SKU is pasted).'
+                       'or type its SKU: 1120-0001-0048, REV-41-1300, am-4630, HEXH-HEX-007-05.')
         dd = inputs.addDropDownCommandInput('model', 'Model',
                                             adsk.core.DropDownStyles.TextListDropDownStyle)
         dd.tooltip = 'The page offers several models (sizes, or the parts of a kit): pick one.'
         dd.isVisible = False
-        b = inputs.addBoolValueInput('page', 'Open the part\'s page', False, '', False)
-        b.isVisible = False
-        b = inputs.addBoolValueInput('file', 'Import a file...', False, '', False)
-        b.tooltip = ('A STEP file or a ZIP you downloaded yourself (from any site): it is '
-                     'unzipped and imported.')
-        lib = inputs.addStringValueInput('library', 'Parts library', d['library'] or
+        lib = inputs.addStringValueInput('library', 'Save parts in', d['library'] or
                                          PF.default_library())
         lib.tooltip = ('Where downloaded parts are kept, one folder per maker and SKU. A part '
                        'already there imports without the internet.')
 
     def read(self, inputs):
-        d = {'source': inputs.itemById('source').value.strip(),
-             'maker': self.key_of(inputs.itemById('maker'), MAKERS),
-             'library': inputs.itemById('library').value.strip(),
-             'model': 0, 'local': self.local, 'part': self.part,
+        src = inputs.itemById('source').value.strip().strip('"')
+        local = src if src and os.path.isfile(src) else ''
+        d = {'source': src, 'library': inputs.itemById('library').value.strip(),
+             'model': 0, 'local': local, 'part': self.part,
              'preview': False}            # nothing to preview: OK imports
         dd = inputs.itemById('model')
         for i in range(dd.listItems.count):
@@ -87,37 +80,21 @@ class ImportTool(addin.Tool):
         addin.Tool.save(self, d)
 
     def on_input(self, inputs, changed_id):
-        if changed_id in ('find', 'page', 'file'):
-            inputs.itemById(changed_id).value = False
-        if changed_id == 'file':
-            path = self._pick_file()
-            if path:
-                self.local = path
-                self.part, self.error, self.looked_up = None, '', None
-                inputs.itemById('source').value = ''
-                self._fill_models(inputs)
-            return
-        if changed_id == 'page':
-            if self.part and self.part.page:
-                webbrowser.open(self.part.page)
+        if changed_id != 'source':
             return
         text = inputs.itemById('source').value.strip()
-        maker = self.key_of(inputs.itemById('maker'), MAKERS)
-        if changed_id == 'source' and text:
-            self.local = ''
-        auto = changed_id in ('source', 'maker') and complete(text)
-        if (changed_id == 'find' or auto) and text and self.looked_up != (text, maker):
-            self.lookup(text, maker, inputs.itemById('library').value.strip())
+        if text and complete(text) and self.looked_up != text and not os.path.isfile(text):
+            self.lookup(text, inputs.itemById('library').value.strip())
             self._fill_models(inputs)
-        elif changed_id == 'source' and self.looked_up and self.looked_up[0] != text:
+        elif self.looked_up and self.looked_up != text:
             self.part, self.error, self.looked_up = None, '', None
             self._fill_models(inputs)
 
-    def lookup(self, text, maker, library=''):
-        self.looked_up = (text, maker)
+    def lookup(self, text, library=''):
+        self.looked_up = text
         self.part, self.error = None, ''
         try:
-            self.part = PF.lookup(text, maker, library or None)
+            self.part = PF.lookup(text, 'auto', library or None)
         except PF.FetchError as e:
             self.error = str(e)
         except Exception as e:
@@ -130,35 +107,23 @@ class ImportTool(addin.Tool):
         for i, m in enumerate(models[:MAX_MODELS]):
             dd.listItems.add(m.label, i == self.part.chosen, '')
         dd.isVisible = len(models) > 1
-        inputs.itemById('page').isVisible = bool(self.part and self.part.page)
-
-    def _pick_file(self):
-        dlg = self.ui.createFileDialog()
-        dlg.title = 'A STEP model, or a ZIP with one'
-        dlg.filter = 'STEP or ZIP (*.step;*.stp;*.zip);;All files (*.*)'
-        dlg.isMultiSelectEnabled = False
-        if dlg.showOpen() == adsk.core.DialogResults.DialogOK:
-            return dlg.filename
-        return ''
 
     def validate(self, d):
         if d['local']:
             return ''
         if not d['source']:
             return 'Paste the link of a part\'s page, or type its SKU.'
-        if self.error and self.looked_up and self.looked_up[0] == d['source']:
+        if self.error and self.looked_up == d['source']:
             return self.error
-        if not self.part or not self.looked_up or self.looked_up[0] != d['source']:
-            return 'Click "Find the part".'
-        return ''
+        return ''                         # not looked up yet (a SKU of another shape): on Import
 
     def info(self, d):
         if d['local']:
             return 'Imports <b>%s</b>.' % os.path.basename(d['local'])
         p = self.part
-        if not p or not self.looked_up or self.looked_up[0] != d['source']:
-            return ('goBILDA, REV Robotics and AndyMark pages and SKUs work; other sites if the '
-                    'page links its STEP file.')
+        if not p or self.looked_up != d['source']:
+            return ('goBILDA, REV Robotics, AndyMark and Offset Robotics pages and SKUs work; '
+                    'other sites if the page links its STEP file.')
         lines = ['<b>%s</b>' % (p.title or p.sku or 'Part'),
                  '%s%s' % (p.vendor.name, (' &middot; SKU ' + p.sku) if p.sku else '')]
         if p.cached:
@@ -168,7 +133,11 @@ class ImportTool(addin.Tool):
             m = p.models[min(d['model'], n - 1)]
             if n > 1:
                 lines.append('%d models on the page; importing: %s' % (n, m.label))
-            lines.append('Downloaded when you press Import, then kept in the library.')
+            if p.vendor.key == 'offset':
+                lines.append('Offset Robotics gives its CAD only to signed-in users: the file '
+                             'opens in your browser (sign in there), then it is imported.')
+            else:
+                lines.append('Downloaded when you press Import, then kept in the library.')
         return '<br>'.join(lines)
 
     # -- import ----------------------------------------------------------------------
@@ -178,13 +147,62 @@ class ImportTool(addin.Tool):
             step = PF.unpack_local(d['local'], library)
             name = os.path.splitext(os.path.basename(d['local']))[0]
         else:
-            part = d['part'] or PF.lookup(d['source'], d['maker'], library)
-            step = PF.get(part, d['model'] if part.models else None, library)
-            m = part.models[d['model']] if part.models and d['model'] < len(part.models) else None
+            part = d['part'] if self.looked_up == d['source'] and d['part'] else \
+                PF.lookup(d['source'], 'auto', library)
+            idx = min(d['model'], len(part.models) - 1) if part.models else None
+            m = part.models[idx] if idx is not None else None
             name = component_name(part, m)
+            try:
+                step = PF.get(part, idx, library)
+            except PF.NeedsBrowser as e:
+                self.from_browser(part, m, e, library, name)
+                return
         # Fusion can't import from inside a command's events: the import is
         # done just after the command has ended (see ImportNow)
         self.app.fireCustomEvent(self.event_id, json.dumps({'step': step, 'name': name}))
+
+    # -- sites that want a sign-in: the user's browser downloads the file -------------
+    def from_browser(self, part, m, need, library, name):
+        """Open the file in the user's browser (signed in there) and import
+        it once it is in the Downloads folder; a copy already there is used
+        at once."""
+        self.waiting += 1
+        ticket = self.waiting
+        have = PF.find_download(need.name)
+        if have:
+            self._take(ticket, part, m, have, library, name)
+            return
+        webbrowser.open(need.url)
+        since = time.time() - 2
+        tool = self
+
+        def wait():
+            end = time.time() + WAIT_BROWSER
+            last = None
+            while time.time() < end and tool.waiting == ticket:
+                p = PF.find_download(need.name, since)
+                try:
+                    size = os.path.getsize(p) if p else None
+                except OSError:                   # renamed by the browser meanwhile
+                    size = None
+                if size is not None:
+                    if size == last:              # done writing
+                        tool._take(ticket, part, m, p, library, name)
+                        return
+                    last = size
+                time.sleep(1.0)
+        threading.Thread(target=wait, daemon=True).start()
+        self.ui.messageBox('%s\n\nSign in there if it asks. The part is imported as soon as '
+                           '"%s" is in your Downloads folder.' % (need, need.name), self.NAME)
+
+    def _take(self, ticket, part, m, path, library, name):
+        if self.waiting != ticket:
+            return
+        try:
+            job = {'step': PF.store(part, m, path, library), 'name': name}
+        except Exception as e:
+            job = {'error': '%s could not use %s:\n%s' % (self.NAME, path, e)}
+        self.app.fireCustomEvent(self.event_id, json.dumps(job))
 
     # -- the import itself, after the command ------------------------------------------
     @property
@@ -220,6 +238,9 @@ class ImportTool(addin.Tool):
     def import_now(self, info):
         try:
             job = json.loads(info)
+            if job.get('error'):
+                self.ui.messageBox(job['error'], self.NAME)
+                return
             design = adsk.fusion.Design.cast(self.app.activeProduct)
             if design is None:
                 self.ui.messageBox('Open a design first: the part goes into the active one.',
@@ -248,7 +269,8 @@ def complete(text):
     t = text.strip()
     if PF.looks_like_url(t):
         return '.' in t.split('/')[0] or t.lower().startswith('http')
-    return bool(re.match(r'^(\d{4}-\d{4}-\d{4}|rev-\d{2}-\d{4}|am-\d{4,5}[a-z]?)$', t, re.I))
+    return bool(re.match(r'^(\d{4}-\d{4}-\d{4}|rev-\d{2}-\d{4}|am-\d{4,5}[a-z]?)$', t, re.I)) \
+        or bool(PF.OFFSET_SKU.match(t))
 
 
 def component_name(part, model=None):

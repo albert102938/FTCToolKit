@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1435,6 +1436,10 @@ def test_part_import():
     d, inputs = dialog(tool, {'library': lib})
     assert 'Paste the link' in tool.validate(d)
     assert not inputs.itemById('model').isVisible
+    # just the link (or SKU) and where parts are kept (and a model list, when
+    # a page has several)
+    for gone in ('maker', 'find', 'file', 'page'):
+        assert inputs.itemById(gone) is None, gone
 
     # a whole SKU or a link is looked up as it is typed; a part of one is not
     calls = []
@@ -1458,7 +1463,7 @@ def test_part_import():
         src = inputs.itemById('source')
         src.value = '1120-0001'
         tool.on_input(inputs, 'source')
-        assert not calls and 'Find the part' in tool.validate(tool._refresh(inputs))
+        assert not calls and tool.validate(tool._refresh(inputs)) == ''   # looked up on Import
         src.value = 'REV-99-0000'
         tool.on_input(inputs, 'source')
         d = tool._refresh(inputs)
@@ -1473,7 +1478,7 @@ def test_part_import():
         assert d['model'] == 1 and '2 models on the page' in tool.info(d)
         # the same text again: not looked up twice
         n = len(calls)
-        tool.on_input(inputs, 'find')
+        tool.on_input(inputs, 'source')
         assert len(calls) == n
 
         # Import: the chosen model, into the active component, named after it
@@ -1509,11 +1514,63 @@ def test_part_import():
         tool.save(d)
         saved = json.load(open(tool.settings_file))
         assert saved['library'] == lib and 'part' not in saved and 'source' not in saved
+
+        # a site that wants a sign-in (Offset Robotics): the user's browser
+        # downloads the file; it is imported once it is in Downloads
+        p = fake_lookup('x')
+        p.vendor = PF.BY_KEY['offset']
+        url = 'https://offsetrobotics.com/media/a/Box Tube.stp'
+
+        def needs(part, index=None, library=None, opener=None, log=None):
+            raise PF.NeedsBrowser(url, 'Offset Robotics')
+        PF.get = needs
+        opened, boxes, stored = [], [], []
+        real_web, real_find, real_store = mod.webbrowser.open, PF.find_download, PF.store
+        mod.webbrowser.open = opened.append
+        tool.ui = types.SimpleNamespace(messageBox=lambda *a: boxes.append(a))
+        PF.store = lambda part, m, path, library=None: stored.append(path) or '/lib/Box Tube.stp'
+        try:
+            there = []
+            PF.find_download = lambda name, since=0, folder=None: there[0] if there else ''
+            d = dict(d, part=p)
+            tool.looked_up = d['source']
+            del fired[:]
+            tool.make(design, d)
+            assert opened == [url] and 'signed-in' in boxes[-1][0] and not fired
+            got_file = os.path.join(lib, 'Box Tube.stp')
+            open(got_file, 'w').write('ISO-10303-21;')
+            there.append(got_file)
+            for _ in range(50):
+                if fired:
+                    break
+                time.sleep(0.1)
+            assert stored == [got_file], stored
+            assert json.loads(fired[0][1])['step'] == '/lib/Box Tube.stp'
+            # already in Downloads: no browser, at once
+            del fired[:], opened[:]
+            tool.make(design, d)
+            assert not opened and json.loads(fired[0][1])['step'] == '/lib/Box Tube.stp'
+            # a file that is no model: said once the command is over
+            PF.store = lambda *a, **k: (_ for _ in ()).throw(PF.FetchError('not a STEP model'))
+            del fired[:]
+            tool.make(design, d)
+            tool.import_now(fired[0][1])
+            assert 'not a STEP model' in boxes[-1][0]
+        finally:
+            mod.webbrowser.open, PF.find_download, PF.store = real_web, real_find, real_store
+        # the path of a file on this computer works too
+        z = os.path.join(lib, 'mine.step')
+        open(z, 'w').write('ISO-10303-21;')
+        src.value = z
+        tool.on_input(inputs, 'source')
+        d = tool._refresh(inputs)
+        assert d['local'] == z and tool.validate(d) == '' and 'mine.step' in tool.info(d)
     finally:
         PF.lookup, PF.get = real
     assert mod.complete('https://www.gobilda.com/x/') and mod.complete('am-4630')
     assert mod.complete('REV-41-1300') and not mod.complete('REV-41-13')
     assert not mod.complete('1120-0001') and mod.complete('1120-0001-0048')
+    assert mod.complete('HEXH-HEX-007-05') and not mod.complete('HEXH-HEX')
 
 
 def test_build_gives_each_generator_ftccad():

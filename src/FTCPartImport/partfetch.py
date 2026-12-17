@@ -1,7 +1,7 @@
 """Find, download and unpack a vendor part's STEP model (no Fusion here).
 
-Given a product page link (goBILDA, REV, AndyMark, ...) or a vendor and a
-SKU, this finds the link to the part's STEP model on the product page,
+Given a product page link (goBILDA, REV, AndyMark, Offset Robotics, ...) or
+a SKU, this finds the link to the part's STEP model on the product page,
 downloads it (a .step/.stp file, or a .zip with one inside) into a local
 parts library, and returns the path of the STEP file. A part downloaded once
 is taken from the library the next time, so it imports offline, at once.
@@ -38,6 +38,18 @@ class FetchError(Exception):
     """Something the user should read: what went wrong and what to do."""
 
 
+class NeedsBrowser(FetchError):
+    """The site gives its CAD files only to signed-in users (Offset
+    Robotics): the file has to be downloaded by the user's own browser,
+    where they are signed in. url is the file, name the name it gets."""
+
+    def __init__(self, url, vendor_name=''):
+        self.url = url
+        self.name = os.path.basename(unquote(urlparse(url).path))
+        FetchError.__init__(self, '%s gives its CAD files only to signed-in users: %s opens in '
+                            'your browser.' % (vendor_name or urlparse(url).netloc, self.name))
+
+
 # -- vendors ---------------------------------------------------------------------
 class Vendor(object):
     """A parts maker: its sites, its search page, and where its STEP files
@@ -63,6 +75,10 @@ VENDORS = [
             'https://www.revrobotics.com/content/cad/{SKU}.zip')),
     Vendor('andymark', 'AndyMark', ('andymark.com',),
            'https://www.andymark.com/search?q={q}'),
+    # Offset's pages are an app: the product (and its Downloads tab) is JSON
+    # in the page; its search answers JSON too
+    Vendor('offset', 'Offset Robotics', ('offsetrobotics.com',),
+           'https://offsetrobotics.com/api/store/products/search?q={q}&limit=20'),
 ]
 BY_KEY = dict((v.key, v) for v in VENDORS)
 
@@ -160,6 +176,53 @@ def cad_links(page, base_url):
     return [(u, t) for u, (s, t) in sorted(found.items(), key=lambda kv: -kv[1][0])]
 
 
+_APP_JSON = re.compile(r'<script[^>]*\bdata-page=["\']app["\'][^>]*>(.*?)</script>', re.S | re.I)
+
+
+def app_product(page):
+    """The product of a page built as an app (Offset Robotics: Laravel +
+    Inertia), from the JSON the page carries: {'name', 'sections': [(title,
+    html)], 'skus': [...], 'sku'}; None for an ordinary page."""
+    m = _APP_JSON.search(page)
+    if not m:
+        return None
+    try:
+        props = json.loads(_html.unescape(m.group(1)) if '&quot;' in m.group(1)[:200]
+                           else m.group(1)).get('props') or {}
+    except Exception:
+        return None
+    prod = props.get('product')
+    if not isinstance(prod, dict):
+        return None
+    variants = [v for v in props.get('variants') or [] if isinstance(v, dict)]
+    skus = [v.get('sku') for v in variants if v.get('sku')]
+    default = [v.get('sku') for v in variants
+               if v.get('id') == props.get('defaultVariantId') and v.get('sku')]
+    secs = [(x.get('title') or '', x.get('content') or '')
+            for x in prod.get('description_sections') or [] if isinstance(x, dict)]
+    if prod.get('description') and not secs:
+        secs = [('Description', prod['description'])]
+    # the Downloads tab first: its STEP files are the part's
+    secs.sort(key=lambda t: 0 if 'download' in t[0].lower() else 1)
+    return {'name': prod.get('name') or '', 'sections': secs, 'skus': skus,
+            'sku': (default or skus or [''])[0]}
+
+
+def expand_page(page):
+    """An app page (see app_product) as ordinary HTML, put before the page:
+    the product's name as <h1>, its SKU, and the HTML of its tabs, where the
+    STEP links are. Any other page as it is."""
+    prod = app_product(page)
+    if not prod:
+        return page
+    head = ['<h1>%s</h1>' % _html.escape(prod['name'])]
+    if prod['sku']:
+        head.append('<meta itemprop="sku" content="%s">' % _html.escape(prod['sku']))
+    for title, body in prod['sections']:
+        head.append('<section><h2>%s</h2>%s</section>' % (_html.escape(title), body))
+    return '\n'.join(head) + '\n' + page
+
+
 def for_sku(links, sku):
     """The links whose file is named after the part, if any (a page also
     links the STEP files of related parts); else all of them."""
@@ -200,6 +263,14 @@ def page_sku(page):
 def product_links(page, base_url, vendor, sku):
     """Product pages a search results page links to: the ones that mention
     the SKU first, then the search's own hits in order."""
+    if page.lstrip().startswith('{'):          # a JSON search (Offset Robotics)
+        try:
+            hits = json.loads(page).get('data', {}).get('products') or []
+        except Exception:
+            hits = []
+        hits = [h for h in hits if isinstance(h, dict) and h.get('url')]
+        hits.sort(key=lambda h: 0 if norm_sku(h.get('sku') or '').lower() == sku.lower() else 1)
+        return [urljoin(base_url, h['url']) for h in hits]
     out = {}
     host = urlparse(base_url).netloc
     for n, (attrs, inner) in enumerate(_ANCHOR.findall(page)):
@@ -364,6 +435,7 @@ def pick_step(files, sku=''):
 
 
 # -- the whole thing ---------------------------------------------------------------
+OFFSET_SKU = re.compile(r'^[a-z]{4}-[a-z0-9]{3}-[a-z0-9]{2,3}-[a-z0-9]{2}$', re.I)  # HEXH-HEX-007-05
 SKU_RE = re.compile(r'(rev-\d{2}-\d{4}(?:-[a-z0-9]+)?|am-\d{3,5}[a-z]?(?:_[a-z0-9]+)?|'
                     r'\d{4}-\d{4}-\d{4})', re.I)
 
@@ -374,6 +446,8 @@ def norm_sku(sku):
         return s.upper()
     if s.lower().startswith('am-'):
         return s.lower()
+    if OFFSET_SKU.match(s):
+        return s.upper()
     return s
 
 
@@ -461,7 +535,8 @@ def _label(url, text):
     name = os.path.basename(unquote(urlparse(url).path))
     t = re.sub(r'\.(step|stp|zip)$', '', text.strip(), flags=re.I)
     t = re.sub(r'\s*\b(step|stp)(\s+(file|model|files))?\s*$', '', t, flags=re.I)
-    if not t or t.lower() in ('download', 'cad', '3d model'):
+    if not t or t.lower() in ('download', 'cad', '3d model') or \
+            re.match(r'^[\W_]*(cad|step|stp|download|3d|model|file|[\W_])*$', t, re.I):
         t = name
     return re.sub(r'\.(step|stp|zip)$', '', t, flags=re.I).strip() or name
 
@@ -484,8 +559,8 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
         want = part.sku = norm_sku(text)
         part.vendor = BY_KEY.get(vendor_key) or guess_vendor(part.sku)
         if part.vendor is None:
-            raise FetchError('Choose the maker of part "%s" (or paste the link of its page).'
-                             % part.sku)
+            raise FetchError('"%s" is not a goBILDA, REV, AndyMark or Offset Robotics SKU: paste '
+                         'the link of the part\'s page instead.' % part.sku)
         if _from_library(part, library):
             return part
         # most parts: straight from where the maker keeps its STEP files
@@ -501,7 +576,8 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
         url = part.vendor.search.format(q=quote(part.sku))
         page = get_text(url, opener)
         cands = product_links(page, url, part.vendor, part.sku)
-        if page_sku(page).lower() == part.sku.lower() and cad_links(page, url):
+        if not page.lstrip().startswith('{') and page_sku(page).lower() == part.sku.lower() \
+                and cad_links(page, url):
             cands = [url] + cands       # the search went straight to the product
         for cand in cands[:4]:
             say('Reading %s' % cand)
@@ -510,14 +586,14 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
             except FetchError:
                 continue
             if part.sku.lower() in pg.lower():
-                part.page, page = cand, pg
+                part.page, page = cand, expand_page(pg)
                 break
         else:
             raise FetchError('%s has no part "%s". Check the SKU, or paste the link of the '
                              'part\'s page.' % (part.vendor.name, part.sku))
     if page is None:
         say('Reading %s' % part.page)
-        page = get_text(part.page, opener)
+        page = expand_page(get_text(part.page, opener))
     part.title = page_title(page)
     page_own = norm_sku(page_sku(page))
     want = want or _variant_sku(page, part.page)
@@ -527,7 +603,7 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
     part.models = [Model(u, _label(u, t), sku_in(_label(u, t)) or sku_in(u)) for u, t in links]
     if not part.models:
         raise FetchError('No STEP model was found on the page of %s. Download it from the page '
-                         'yourself and use "Import a file" instead.' % (part.title or part.page))
+                         'yourself and paste the path of the file instead.' % (part.title or part.page))
     for m in part.models:
         if not m.sku and len(part.models) == 1:
             m.sku = want or page_own or _sku_from_url(part.page)
@@ -537,7 +613,23 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
         if key and key == re.sub(r'[^a-z0-9]', '', m.sku.lower()):
             part.chosen = i
             break
+    else:
+        part.chosen = _by_size(part.models, part.sku)
     return part
+
+
+def _by_size(models, sku):
+    """The model whose name holds the size in the SKU (Offset's
+    BTSK-STR-330-PO is the "330mm" box tube), or the first."""
+    if len(models) < 2 or not OFFSET_SKU.match(sku or ''):
+        return 0
+    for num in re.findall(r'\d{3,}', sku):
+        n = str(int(num))
+        hits = [i for i, m in enumerate(models)
+                if re.search(r'(?<!\d)%s(?!\d)' % n, m.label)]
+        if len(hits) == 1:
+            return hits[0]
+    return 0
 
 
 def _from_library(part, library):
@@ -559,35 +651,96 @@ def get(part, index=None, library=None, opener=None, log=None):
     if part.cached and part.step:
         return part.step
     m = part.models[part.chosen if index is None else index]
-    sku = m.sku or part.sku or safe_name(m.label)
-    hit = library_entry(library, part.vendor, sku)
+    hit = library_entry(library, part.vendor, model_sku(part, m))
     if hit:
         return hit[1]
-    folder = os.path.join(library, safe_name(part.vendor.name), safe_name(sku))
     say('Downloading %s' % m.url)
     tmp = download(m.url, None, opener)
     try:
-        if os.path.isdir(folder):
-            shutil.rmtree(folder, ignore_errors=True)
-        files = unpack(tmp, folder)
-        if files == [tmp]:          # a STEP file itself: keep it in the library
-            name = safe_name(os.path.basename(unquote(urlparse(m.url).path)) or 'part.step')
-            if not name.lower().endswith(STEP_EXT):
-                name += '.step'
-            os.makedirs(folder, exist_ok=True)
-            shutil.copyfile(tmp, os.path.join(folder, name))
-            files = [os.path.join(folder, name)]
+        if _is_web_page(tmp):         # sent to a sign-in page
+            raise NeedsBrowser(m.url, part.vendor.name)
+        return store(part, m, tmp, library)
     finally:
         try:
             os.remove(tmp)
         except Exception:
             pass
+
+
+def _is_web_page(path):
+    with open(path, 'rb') as f:
+        head = f.read(512).lower()
+    return b'<html' in head or b'<!doctype' in head
+
+
+def model_sku(part, m):
+    """The library folder name of one of the part's models."""
+    sku = m.sku or part.sku or safe_name(m.label)
+    if not m.sku and len(part.models) > 1 and sku != safe_name(m.label):
+        sku = '%s %s' % (sku, safe_name(m.label))    # each model of a kit in its own folder
+    return sku
+
+
+def store(part, m, path, library=None):
+    """Put a downloaded file (STEP or ZIP) of model m into the library,
+    unpacked; the STEP file to import."""
+    library = library or default_library()
+    sku = model_sku(part, m)
+    folder = os.path.join(library, safe_name(part.vendor.name), safe_name(sku))
+    if os.path.isdir(folder):
+        shutil.rmtree(folder, ignore_errors=True)
+    files = unpack(path, folder)
+    if files == [path]:             # a STEP file itself: keep it in the library
+        name = safe_name(os.path.basename(unquote(urlparse(m.url).path)) or 'part.step')
+        if not name.lower().endswith(STEP_EXT):
+            name += '.step'
+        os.makedirs(folder, exist_ok=True)
+        shutil.copyfile(path, os.path.join(folder, name))
+        files = [os.path.join(folder, name)]
     step = pick_step(files, sku)
     with open(os.path.join(folder, 'part.json'), 'w') as f:
         json.dump({'vendor': part.vendor.name, 'sku': sku, 'title': part.title,
                    'label': m.label, 'page': part.page, 'cad_url': m.url,
                    'step': os.path.relpath(step, folder)}, f, indent=1)
     return step
+
+
+# -- files the user's browser downloads (sites that want a sign-in) ---------------
+def downloads_folder():
+    return os.path.join(os.path.expanduser('~'), 'Downloads')
+
+
+def _key(name):
+    return re.sub(r'[^a-z0-9]', '', name.lower())
+
+
+def find_download(name, since=0.0, folder=None):
+    """The newest finished file in the Downloads folder named like name
+    (browsers add " (1)" to a name already there), changed after since; or
+    ''."""
+    folder = folder or downloads_folder()
+    stem, ext = os.path.splitext(name)
+    want, ext = _key(stem), ext.lower()
+    best, when = '', since
+    try:
+        names = os.listdir(folder)
+    except Exception:
+        return ''
+    for f in names:
+        st, e = os.path.splitext(f)
+        if e.lower() != ext:
+            continue                # .crdownload, .part, .download: not finished
+        st = re.sub(r'\s*[\(\[]\d+[\)\]]$|-\d+$', '', st) if _key(st) != want else st
+        if _key(st) != want:
+            continue
+        p = os.path.join(folder, f)
+        try:
+            t = os.path.getmtime(p)
+            if os.path.getsize(p) > 0 and t >= when:
+                best, when = p, t
+        except Exception:
+            pass
+    return best
 
 
 def fetch(text, vendor_key='auto', library=None, opener=None, log=None):
@@ -605,6 +758,8 @@ def guess_vendor(sku):
         return BY_KEY['andymark']
     if re.match(r'^\d{4}-\d{4}-\d{4}$', s):
         return BY_KEY['gobilda']
+    if OFFSET_SKU.match(s):
+        return BY_KEY['offset']
     return None
 
 

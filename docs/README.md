@@ -10,7 +10,7 @@
 * [Spacers](spacers.md): a spacer between two faces, on a shaft
 * [Standoffs](standoffs.md): goBILDA standoffs on the holes you pick
 * [DXF Export](export-dxf.md): plates to DXF files for CNC
-* [Part Import](part-import.md): goBILDA, REV and AndyMark parts from a link or SKU
+* [Part Import](part-import.md): goBILDA, REV, AndyMark and Offset Robotics parts from a link or SKU
 * [Shafts, mounting holes and hubs](shafts-and-mounting.md)
 * [Troubleshooting](troubleshooting.md)
 * [What's new](changelog.md): the changes in each version

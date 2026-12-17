@@ -10,14 +10,17 @@
   could press it is ignored. Where the add-in's folder can't be written,
   the log and the last plate go to a folder of the user's own, and the
   error message says where.
-* New tool, **Part Import**: paste the link of a goBILDA, REV Robotics or
-  AndyMark part's page (or type its SKU) and its STEP model is downloaded,
-  unzipped and imported into your design. Pages with several models (all
-  the sizes of a gear) let you pick one. Every part is kept in a parts
-  library on your computer, so it imports at once and offline the next
-  time. Other sites work when the page links its STEP file, and a STEP or
-  ZIP you downloaded yourself can be imported too. See
-  [Part Import](part-import.md).
+* New tool, **Part Import**: paste the link of a goBILDA, REV Robotics,
+  AndyMark or Offset Robotics part's page (or type its SKU) and its STEP
+  model is downloaded, unzipped and imported into your design. The window
+  has just the link (or SKU) and the folder parts are saved in. Pages with
+  several models (all the sizes of a gear, the parts of a kit) let you pick
+  one. Offset Robotics gives its CAD only to signed-in users, so its file
+  opens in your browser and is imported as soon as it is in Downloads.
+  Every part is kept in a parts library on your computer, so it imports at
+  once and offline the next time. Other sites work when the page links its
+  STEP file, and the path of a STEP or ZIP on your computer can be pasted
+  too. See [Part Import](part-import.md).
 
 ## v1.2
 

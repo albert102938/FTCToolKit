@@ -10,10 +10,12 @@ internet).
 """
 
 import io
+import json
 import os
 import shutil
 import sys
 import tempfile
+import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,6 +90,37 @@ AM_SEARCH = '''<html><body>
 AM_EMPTY_SEARCH = '''<html><body><a href="/products/andymark-gift-card">Gift card</a>
 <a href="/products/robits-core-kit">Robits</a></body></html>'''
 
+# Offset Robotics: an app; the product and its tabs are JSON in the page (with
+# its slashes escaped, as the site sends it); its files want a sign-in
+OFF = 'https://offsetrobotics.com'
+OFF_MEDIA = '/media/Imported Products/Box Tubes/Box Tube Slide Kit/description/'
+
+
+def offset_page(name, variants, sections):
+    data = {'component': 'store/product', 'url': '/product/x', 'props': {
+        'storeNav': [{'url': '/product/other-thing', 'sku': 'OTHR-THG-000-01'}],
+        'product': {'id': 1, 'name': name, 'description_sections': [
+            {'id': i, 'title': t, 'content': c} for i, (t, c) in enumerate(sections)]},
+        'variants': [{'id': 40 + i, 'sku': v} for i, v in enumerate(variants)],
+        'defaultVariantId': 40}}
+    return ('<html><head><title>Offset Robotics</title></head><body>'
+            '<script data-page="app" type="application/json">%s</script></body></html>'
+            % json.dumps(data).replace('/', '\\/'))
+
+
+OFF_KIT = offset_page('Box Tube Slide Kit', ['BTSK-STR-300-PO', 'BTSK-STR-330-PO'], [
+    ('Description', '<p>Two stages. <a href="https://offsetrobotics.com/product/nanolift">NanoLift'
+                    '</a></p>'),
+    ('Downloads', '<p><strong>STEP File (300mm):</strong></p><p><a href="%sBox Tube 2 Stage '
+                  '300mm.stp">Box Tube 2 Stage 300mm.stp</a></p><p><a href="%s330mm-Pocketed-'
+                  'Box-Tube.stp">330mm-Pocketed-Box-Tube.stp</a></p><p><a href="https://cad.'
+                  'onshape.com/documents/1/w/2/e/3">Kit in Onshape</a></p><p><a href="%sGuide.pdf">'
+                  'Guide.pdf</a></p>' % (OFF_MEDIA, OFF_MEDIA, OFF_MEDIA))])
+OFF_SCREW = offset_page('Low-Profile 10mm M4 Screw', ['TSAR-SCW-010-M4'], [
+    ('Description', '<p>Head 6mm. <a href="/media/Fasteners/Low-Profile-screw-10mm.stp">'
+                    '<strong>CAD (.STP)</strong></a></p>')])
+OFF_LOGIN = '<!DOCTYPE html><html><body>Log in</body></html>'
+
 
 def network(extra=None):
     """url -> bytes (None: 404), and the list of urls asked for."""
@@ -108,6 +141,15 @@ def network(extra=None):
         'https://www.andymark.com/search?q=am-4630': AM_SEARCH,
         'https://www.andymark.com/search?q=am-99999': AM_EMPTY_SEARCH,
         'https://www.gobilda.com/search.php?search_query=9999-9999-9999': '<html></html>',
+        OFF + '/product/box-tube-slide-kit-string': OFF_KIT,
+        OFF + '/product/low-profile-screw': OFF_SCREW,
+        OFF + '/api/store/products/search?q=BTSK-STR-330-PO&limit=20': json.dumps({'data': {
+            'products': [{'sku': 'BTSK-STR-300-PO', 'url': '/product/box-tube-slide-kit-string'}],
+            'query': 'BTSK-STR-330-PO'}}),
+        OFF + '/api/store/products/search?q=XXXX-YYY-000-00&limit=20':
+            '{"data":{"products":[],"query":"XXXX-YYY-000-00"}}',
+        OFF + OFF_MEDIA + 'Box Tube 2 Stage 300mm.stp': OFF_LOGIN,
+        OFF + OFF_MEDIA + '330mm-Pocketed-Box-Tube.stp': OFF_LOGIN,
     }
     site.update(extra or {})
 
@@ -140,7 +182,8 @@ def test_links_and_skus():
     assert PF.guess_vendor('am-4630').key == 'andymark'
     assert PF.guess_vendor('12345') is None
     assert PF.norm_sku(' rev-41-1300 ') == 'REV-41-1300' and PF.norm_sku('AM-4630') == 'am-4630'
-    assert PF.vendor_of('https://www.offsetrobotics.com/p/x').name == 'offsetrobotics.com'
+    assert PF.vendor_of('https://www.offsetrobotics.com/p/x').name == 'Offset Robotics'
+    assert PF.vendor_of('https://www.example-parts.com/p/x').name == 'example-parts.com'
     links = PF.product_links(AM_SEARCH, 'https://www.andymark.com/search?q=am-4630',
                              PF.BY_KEY['andymark'], 'am-4630')
     assert links[:2] == ['https://www.andymark.com/products/1-x-1-in-clamp-slider-block',
@@ -205,7 +248,7 @@ def test_skus():
             PF.lookup('12345', library=lib, opener=network()[0])
             raise AssertionError
         except PF.FetchError as e:
-            assert 'Choose the maker' in str(e)
+            assert 'is not a goBILDA, REV, AndyMark or Offset Robotics SKU' in str(e)
     finally:
         shutil.rmtree(lib)
 
@@ -229,6 +272,58 @@ def test_page_with_many_models():
         assert os.path.basename(os.path.dirname(step)) == 'am-3484'
     finally:
         shutil.rmtree(lib)
+
+
+def test_offset_robotics():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    dl = tempfile.mkdtemp(prefix='downloads_')
+    try:
+        kit = OFF + '/product/box-tube-slide-kit-string'
+        p = PF.lookup(kit, library=lib, opener=network()[0])
+        assert p.vendor.key == 'offset' and p.title == 'Box Tube Slide Kit'
+        # the STEP files of the Downloads tab, by their names; no Onshape, no PDF
+        assert [m.label for m in p.models] == ['Box Tube 2 Stage 300mm', '330mm-Pocketed-Box-Tube']
+        assert p.models[0].url == OFF + OFF_MEDIA + 'Box Tube 2 Stage 300mm.stp'
+        assert p.sku == 'BTSK-STR-300-PO' and p.chosen == 0
+        # by SKU: the site's search, then the model of that size
+        assert PF.guess_vendor('btsk-str-330-po').key == 'offset'
+        p = PF.lookup('btsk-str-330-po', library=lib, opener=network()[0])
+        assert p.sku == 'BTSK-STR-330-PO' and p.page == kit and p.chosen == 1
+        try:
+            PF.lookup('XXXX-YYY-000-00', library=lib, opener=network()[0])
+            raise AssertionError
+        except PF.FetchError as e:
+            assert 'has no part' in str(e)
+        # a link that just says CAD (.STP): named after the file
+        s = PF.lookup(OFF + '/product/low-profile-screw', library=lib, opener=network()[0])
+        assert [m.label for m in s.models] == ['Low-Profile-screw-10mm']
+        assert s.models[0].sku == 'TSAR-SCW-010-M4'
+        # the file wants a sign-in: the browser has to fetch it
+        try:
+            PF.get(p, library=lib, opener=network()[0])
+            raise AssertionError
+        except PF.NeedsBrowser as e:
+            assert e.url == OFF + OFF_MEDIA + '330mm-Pocketed-Box-Tube.stp'
+            assert e.name == '330mm-Pocketed-Box-Tube.stp' and 'signed-in' in str(e)
+        # ... and it is found in Downloads: unfinished and older ones are not
+        name = '330mm-Pocketed-Box-Tube.stp'
+        assert PF.find_download(name, 0, dl) == ''
+        for f, data in (('330mm-Pocketed-Box-Tube.stp.crdownload', STEP),
+                        ('Box Tube 2 Stage 300mm.stp', STEP)):
+            open(os.path.join(dl, f), 'wb').write(data)
+        assert PF.find_download(name, 0, dl) == ''
+        got = os.path.join(dl, '330mm-Pocketed-Box-Tube (1).stp')
+        open(got, 'wb').write(STEP + b'330')
+        assert PF.find_download(name, 0, dl) == got
+        assert PF.find_download(name, time.time() + 60, dl) == ''
+        step = PF.store(p, p.models[1], got, lib)
+        assert open(step, 'rb').read().endswith(b'330')
+        assert os.path.basename(os.path.dirname(step)) == 'BTSK-STR-330-PO 330mm-Pocketed-Box-Tube'
+        # kept in the library: the next time, at once
+        assert PF.get(p, 1, library=lib, opener=lambda u: None) == step
+    finally:
+        shutil.rmtree(lib)
+        shutil.rmtree(dl)
 
 
 def test_downloads():
@@ -288,6 +383,13 @@ def live():
                  'REV-41-1300', 'am-4630'):
         p = PF.fetch(text, library=lib)
         print('  live', text, '->', os.path.relpath(p.step, lib), os.path.getsize(p.step))
+    # Offset Robotics: found, but its files want a sign-in (the browser's job)
+    p = PF.lookup('HEXH-HEX-007-05', library=lib)
+    try:
+        PF.get(p, library=lib)
+        raise AssertionError('Offset gave its file without a sign-in')
+    except PF.NeedsBrowser as e:
+        print('  live HEXH-HEX-007-05 ->', p.title, '| browser:', e.name)
     shutil.rmtree(lib)
 
 
