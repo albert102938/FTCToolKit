@@ -12,6 +12,8 @@ downloading, unzipping and **Insert → Insert Mesh / Upload** by hand.
 
 **Where to find it:** **FTC ToolKit ▾ → Part Import**.
 
+![Copy the link, paste it in Part Import, the part is in your design](img/partimport_steps.png)
+
 ## Step by step
 
 1. On the maker's website, open the part's page and copy its address from
@@ -26,8 +28,9 @@ downloading, unzipping and **Insert → Insert Mesh / Upload** by hand.
    kit), pick the one you want in **Model**. A link to one of the page's
    options (AndyMark's `?variant=` links) picks that one for you.
 4. Press **Import**. The part appears at the origin of the active
-   component, named after the part. Move it into place with **Move/Copy**
-   or a **Joint**.
+   component, named after the part with its SKU, for example
+   `1120-0001-0048 1120 Series U-Channel`, so the [Buy List](buy-list.md)
+   counts it. Move it into place with **Move/Copy** or a **Joint**.
 
 You can type the **SKU** instead of the link: `1120-0001-0048` (goBILDA),
 `REV-41-1300` (REV Robotics), `am-4630` (AndyMark), `HEXH-HEX-007-05`

@@ -8,7 +8,7 @@ part's SKU, name, quantity and a link to its page, **grouped by maker**
 It is saved as an Excel workbook or a CSV file, ready to order from or to
 share with the team.
 
-![A buy list in Excel](img/buylist_sheet.png)
+![Your robot, the Buy List window, the list to order](img/buylist_steps.png)
 
 **Where to find it:** **FTC ToolKit ▾ → Buy List**.
 
@@ -58,6 +58,8 @@ it imports.
   every part in it is counted as many times as the sub-assembly is used.
 
 ## What is in the file
+
+![A buy list in Excel](img/buylist_sheet.png)
 
 * **Excel (.xlsx):** a sheet **All parts** with every maker one under the
   other, and one sheet per maker with its total. The links can be clicked.

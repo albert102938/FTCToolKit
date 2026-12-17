@@ -158,8 +158,7 @@ def heroes():
         if groups:
             im = iso(groups, 720, 420)
         else:
-            sym = TC.buylist_symbol if key == 'buylist' else TC.import_symbol
-            im = sym(720, 420, size=330)
+            im = new_tool_picture(key)
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.paste(im, (0, 0), im)
         if key != 'autopocket':        # its guide uses the before / after picture
@@ -818,10 +817,222 @@ def bores():
     save(fig, 'bores.png', 80)
 
 
+# -------------------------------------------------- Part Import and Buy List
+def new_tool_picture(key, w=720, h=420):
+    """Part Import: a goBILDA channel coming down into the design. Buy
+    List: the channel with the clipboard of parts to order."""
+    im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    part = iso(channel_scene(), 430, 360)
+    if key == 'partimport':
+        im.paste(part, (250, 50), part)
+        sym = TC.import_symbol(220, 220, size=220)
+        im.paste(sym, (40, 40), sym)
+    else:
+        im.paste(part, (60, 50), part)
+        sym = TC.buylist_symbol(250, 250, size=250)
+        im.paste(sym, (440, 110), sym)
+    return im
+
+
+def channel_scene():
+    """A goBILDA-style U-channel lying open side up: its web with the 8 mm
+    REX bore and the 16 mm pattern, and its two side walls."""
+    rect = lambda x0, x1, y0, y1: [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]  # noqa: E731
+    L, W, H, t = 48.0, 48.0, 24.0, 2.5
+    holes = [TC.shaft('rex8', (x, 0.0)) for x in (-12.0, 12.0)]
+    holes += [h for x in (-12.0, 12.0) for h in TC.mount_holes((x, 0.0))]
+    web = TC.Solid(rect(-L / 2, L / 2, -W / 2, W / 2), holes, 0, t, TC.GREY_TOP, TC.GREY_WALL)
+    walls = [TC.Solid(rect(-L / 2, L / 2, y0, y0 + t), [], t, H, TC.GREY_TOP, TC.GREY_WALL)
+             for y0 in (-W / 2, W / 2 - t)]
+    ang = math.radians(60)
+    return [[TC.rot_solid(walls[1], ang)], [TC.rot_solid(web, ang)], [TC.rot_solid(walls[0], ang)]]
+
+
+def _window(d, box, title, fb, fill=(236, 239, 243)):
+    x0, y0, x1, y1 = box
+    d.rounded_rectangle(box, 10, fill='white', outline=(160, 168, 180), width=2)
+    d.rectangle([x0 + 2, y0 + 2, x1 - 2, y0 + 44], fill=fill)
+    d.text((x0 + 14, y0 + 11), title, fill=DARK, font=fb)
+
+
+def _field(d, x, y, w, text, f, h=30):
+    d.rounded_rectangle([x, y, x + w, y + h], 4, fill='white', outline=(190, 196, 205), width=2)
+    d.text((x + 8, y + (h - 20) // 2), text, fill=DARK, font=f)
+
+
+def _button(d, x, y, text, f, primary=True):
+    w = d.textlength(text, font=f) + 36
+    if primary:
+        d.rounded_rectangle([x, y, x + w, y + 34], 6, fill=(31, 111, 235))
+        d.text((x + 18, y + 6), text, fill='white', font=f)
+    else:
+        d.rounded_rectangle([x, y, x + w, y + 34], 6, outline=(160, 168, 180), width=2)
+        d.text((x + 18, y + 6), text, fill=DARK, font=f)
+    return w
+
+
+def _steps(panels, name, H=520):
+    """Numbered panels side by side with blue arrows between them; each
+    panel is (title, draw(img, d, box))."""
+    pw, gap = 470, 60
+    W = len(panels) * pw + (len(panels) - 1) * gap + 40
+    img = Image.new('RGB', (W, H), 'white')
+    d = ImageDraw.Draw(img)
+    fn, ft = font(26, True), font(23, True)
+    for k, (title, draw) in enumerate(panels):
+        x0 = 20 + k * (pw + gap)
+        d.ellipse([x0, 14, x0 + 44, 58], fill=(31, 111, 235))
+        w = d.textlength(str(k + 1), font=fn)
+        d.text((x0 + 22 - w / 2, 17), str(k + 1), fill='white', font=fn)
+        d.text((x0 + 58, 21), title, fill=DARK, font=ft)
+        draw(img, d, (x0, 76, x0 + pw, H - 14))
+        if k < len(panels) - 1:
+            ax = x0 + pw + 12
+            d.polygon([(ax, H / 2 - 22), (ax + 36, H / 2 + 8), (ax, H / 2 + 38)],
+                      fill=(31, 111, 235))
+    img.save(os.path.join(OUT, name))
+    print('wrote docs/img/%s' % name)
+
+
+def part_import_steps():
+    """Copy the link -> paste it in Part Import -> the part in the design."""
+    fb, fr, fs = font(20, True), font(18), font(16)
+    GREY_T = (110, 116, 128)
+
+    def browser(img, d, box):
+        x0, y0, x1, y1 = box
+        _window(d, (x0, y0, x1, y1 - 30), '', fb, fill=(226, 230, 236))
+        _field(d, x0 + 14, y0 + 8, x1 - x0 - 28, 'gobilda.com/1120-series-u-channel...', fs, 28)
+        d.rectangle([x0 + 16, y0 + 10, x1 - 16, y0 + 34], outline=(31, 111, 235), width=3)
+        part = iso(channel_scene(), 200, 170)
+        img.paste(part, (x0 + 14, y0 + 70), part)
+        d.text((x0 + 230, y0 + 70), 'goBILDA', fill=GREY_T, font=fs)
+        d.text((x0 + 230, y0 + 94), '1120 Series', fill=DARK, font=fb)
+        d.text((x0 + 230, y0 + 120), 'U-Channel', fill=DARK, font=fb)
+        d.text((x0 + 230, y0 + 152), 'SKU: 1120-0001-0048', fill=GREY_T, font=fs)
+        d.rounded_rectangle([x0 + 230, y0 + 186, x0 + 380, y0 + 220], 6, fill=(255, 212, 59))
+        d.text((x0 + 250, y0 + 192), 'Add to cart', fill=DARK, font=fs)
+        d.text((x0 + 14, y1 - 22), 'Copy the address of the part\'s page (or its SKU)',
+               fill=GREY_T, font=fs)
+
+    def dialog(img, d, box):
+        x0, y0, x1, y1 = box
+        _window(d, (x0, y0, x1, y1 - 30), 'Part Import', fb)
+        d.text((x0 + 18, y0 + 66), 'Link or SKU', fill=GREY_T, font=fs)
+        _field(d, x0 + 160, y0 + 60, x1 - x0 - 178, 'gobilda.com/1120-ser...', fs)
+        d.text((x0 + 18, y0 + 112), 'Save parts in', fill=GREY_T, font=fs)
+        _field(d, x0 + 160, y0 + 106, x1 - x0 - 178, 'Documents/FTC Parts', fs)
+        d.rounded_rectangle([x0 + 18, y0 + 156, x1 - 18, y0 + 250], 6, fill=(245, 248, 252))
+        for k, t in enumerate(['goBILDA  1120-0001-0048', '1120 Series U-Channel',
+                               'STEP model found']):
+            d.text((x0 + 30, y0 + 166 + 26 * k), t, fill=DARK if k else (31, 111, 235),
+                   font=fb if k == 0 else fs)
+        bx = x1 - 250
+        bx += _button(d, bx, y1 - 82, 'Import', fr) + 10
+        _button(d, bx, y1 - 82, 'Cancel', fr, False)
+        d.text((x0 + 14, y1 - 22), 'Paste it, press Import', fill=GREY_T, font=fs)
+
+    def result(img, d, box):
+        x0, y0, x1, y1 = box
+        part = iso(channel_scene(), 300, 250)
+        img.paste(part, (x0 + 150, y0 + 40), part)
+        d.rounded_rectangle([x0, y0 + 10, x0 + 190, y0 + 130], 6, fill=(245, 248, 252),
+                            outline=(200, 206, 214), width=2)
+        d.text((x0 + 10, y0 + 20), '▾ Robot', fill=DARK, font=fs)
+        d.text((x0 + 26, y0 + 48), '▸ Drivetrain:1', fill=DARK, font=fs)
+        d.text((x0 + 26, y0 + 76), '▸ 1120-0001-', fill=(31, 111, 235), font=fs)
+        d.text((x0 + 44, y0 + 98), '0048 U-Chan...', fill=(31, 111, 235), font=fs)
+        d.text((x0 + 14, y1 - 22), 'In your design, named with its SKU', fill=GREY_T, font=fs)
+
+    _steps([('Copy the link', browser), ('Paste it in Part Import', dialog),
+            ('The part is in your design', result)], 'partimport_steps.png', H=420)
+
+
+def buy_list_steps():
+    """The robot's parts -> Buy List -> the list in Excel."""
+    fb, fr, fs = font(20, True), font(18), font(16)
+    GREY_T = (110, 116, 128)
+
+    def tree(img, d, box):
+        x0, y0, x1, y1 = box
+        _window(d, (x0, y0, x1, y1 - 30), 'Browser', fb)
+        rows = [(0, '▾ Robot', DARK, True), (1, '▾ Drivetrain:1', DARK, True),
+                (2, '▸ 5203-2402-0019 Motor:1', DARK, True),
+                (2, '▸ 5203-2402-0019 Motor:2', DARK, True),
+                (2, '  1120-0001-0048:1 ... :6', DARK, True),
+                (2, '  Side plate:1', DARK, True),
+                (1, '▸ REV-31-1595 Control Hub:1', DARK, True),
+                (1, '▸ Spare intake:1', (170, 176, 188), False),
+                (1, '  91290A115_Screw:1 ... :16', DARK, True)]
+        for k, (lvl, t, c, on) in enumerate(rows):
+            y = y0 + 58 + k * 32
+            bx = x0 + 16 + lvl * 22
+            d.ellipse([bx, y + 3, bx + 14, y + 17], fill=(255, 200, 40) if on else None,
+                      outline=(150, 150, 150), width=2)
+            d.text((bx + 22, y), t, fill=c, font=fs)
+        d.text((x0 + 14, y1 - 22), 'SKUs in the names; hidden parts are left out',
+               fill=GREY_T, font=fs)
+
+    def dialog(img, d, box):
+        x0, y0, x1, y1 = box
+        _window(d, (x0, y0, x1, y1 - 30), 'Buy List', fb)
+        for k, (a, b) in enumerate([('Folder', 'Desktop'), ('File name', 'Robot - Buy list'),
+                                    ('Format', 'Excel workbook (.xlsx)')]):
+            d.text((x0 + 18, y0 + 64 + 44 * k), a, fill=GREY_T, font=fs)
+            _field(d, x0 + 140, y0 + 58 + 44 * k, x1 - x0 - 158, b, fs)
+        for k, (t, on) in enumerate([('Find product pages online', True),
+                                     ('List made parts too', False)]):
+            y = y0 + 196 + 30 * k
+            d.rectangle([x0 + 20, y, x0 + 38, y + 18], outline=GREY_T, width=2,
+                        fill=(31, 111, 235) if on else 'white')
+            d.text((x0 + 48, y - 1), t, fill=DARK, font=fs)
+        d.rounded_rectangle([x0 + 18, y0 + 260, x1 - 18, y0 + 352], 6, fill=(245, 248, 252))
+        for k, t in enumerate(['4 parts to buy (25 pieces)', 'goBILDA: 2 parts, 8 pieces',
+                               'REV Robotics: 1 part, 1 piece']):
+            d.text((x0 + 30, y0 + 268 + 26 * k), t, fill=DARK, font=fb if k == 0 else fs)
+        bx = x1 - 280
+        bx += _button(d, bx, y1 - 80, 'Save list', fr) + 10
+        _button(d, bx, y1 - 80, 'Cancel', fr, False)
+        d.text((x0 + 14, y1 - 22), 'Press Save list', fill=GREY_T, font=fs)
+
+    def sheet(img, d, box):
+        """The same robot's list, as Excel shows it."""
+        x0, y0, x1, y1 = box
+        _window(d, (x0, y0, x1, y1 - 30), 'Robot - Buy list.xlsx', fb, fill=(33, 115, 70))
+        d.text((x0 + 14, y0 + 11), 'Robot - Buy list.xlsx', fill='white', font=fb)
+        HEAD, LINK = (47, 117, 181), (5, 99, 193)
+        cols = [x0 + 16, x0 + 160, x0 + 330, x0 + 384]
+        y = y0 + 58
+        groups = [('goBILDA', [('5203-2402-0019', 'Yellow Jacket Motor', 2),
+                               ('1120-0001-0048', 'U-Channel, 48 mm', 6)]),
+                  ('REV Robotics', [('REV-31-1595', 'Control Hub', 1)]),
+                  ('McMaster-Carr', [('91290A115', 'Socket Head Screw', 16)])]
+        for maker, rows in groups:
+            d.text((cols[0], y), maker, fill=(31, 78, 121), font=fb)
+            y += 28
+            d.rectangle([x0 + 12, y, x1 - 12, y + 24], fill=HEAD)
+            for c, t in zip(cols, ('SKU', 'Name', 'Qty', 'Link')):
+                d.text((c, y + 2), t, fill='white', font=fs)
+            y += 28
+            for sku, name, q in rows:
+                d.text((cols[0], y), sku, fill=DARK, font=fs)
+                d.text((cols[1], y), name, fill=DARK, font=fs)
+                d.text((cols[2] + 8, y), str(q), fill=DARK, font=fs)
+                d.text((cols[3], y), 'link', fill=LINK, font=fs)
+                d.line([(cols[3], y + 19), (cols[3] + 30, y + 19)], fill=LINK, width=1)
+                y += 25
+            y += 8
+        d.text((x0 + 14, y1 - 22), 'Grouped by maker, with links', fill=GREY_T, font=fs)
+
+    _steps([('Your robot', tree), ('Buy List', dialog), ('The list to order', sheet)],
+           'buylist_steps.png', H=520)
+
+
 JOBS = {'heroes': heroes, 'install': install, 'menu': menu, 'ap_steps': ap_steps,
         'ap_settings': ap_settings, 'ap_patterns': ap_patterns, 'gears': gears,
         'pulleys': pulleys, 'belts': belts, 'sprockets': sprockets, 'chains': chains,
-        'chain_3d': chain_3d, 'bores': bores}
+        'chain_3d': chain_3d, 'bores': bores, 'part_import_steps': part_import_steps,
+        'buy_list_steps': buy_list_steps}
 
 
 def main(names=None):

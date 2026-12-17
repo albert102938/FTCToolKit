@@ -87,6 +87,29 @@ is in.
 That is a lot of geometry. Turn off *Model the belt teeth* while designing
 belts, and hide the chain or belt component while you work on other parts.
 
+### Part Import: the part isn't found or isn't imported
+
+* **"has no part ..."**: check the SKU, or paste the link of the part's page.
+* **"No STEP model was found"**: the page has no STEP file (or only an
+  Onshape link). Download the model yourself and paste the file's path into
+  **Link or SKU**.
+* **Offset Robotics** asks you to sign in once: type your Offset e-mail and
+  password in Part Import. **Studica** pages open in your browser: click the
+  STEP download there and the file is imported from your Downloads folder.
+
+More in the [Part Import guide](part-import.md#when-it-doesnt-work).
+
+### Buy List: a part is missing, or counted wrong
+
+* A part is found by the **SKU in its component's name**. Rename the
+  component so its name holds the SKU (e.g. `1120-0001-0048 U-Channel`).
+* **Hidden** parts (light bulb off) are left out, with everything in them.
+  Show them, or hide spares on purpose.
+* The parts inside a bought part (a motor's shaft and gears) are not
+  counted: they come with it.
+* **"Could not save"**: the file is open in Excel. Close it and press
+  **Save list** again.
+
 ### The part is at the wrong place
 
 Every generated part is a new component at the origin (the second gear,
