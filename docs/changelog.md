@@ -17,8 +17,10 @@
   it resells), and Studica pages, through your browser. The window
   has just the link (or SKU) and the folder parts are saved in. Pages with
   several models (all the sizes of a gear, the parts of a kit) let you pick
-  one. Offset Robotics gives its CAD only to signed-in users, so its file
-  opens in your browser and is imported as soon as it is in Downloads.
+  one. Offset Robotics gives its CAD only to signed-in users: type your
+  Offset e-mail and password once and the add-in stays signed in (the
+  password is never saved), or let your browser get the file. Plex pages
+  with no STEP link are looked up on the maker's site by the SKU they show.
   Every part is kept in a parts library on your computer, so it imports at
   once and offline the next time. Other sites work when the page links its
   STEP file, and the path of a STEP or ZIP on your computer can be pasted

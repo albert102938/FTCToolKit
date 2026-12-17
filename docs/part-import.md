@@ -43,7 +43,7 @@ the link of the part's page instead.
 | **REV Robotics** | any product page | yes, e.g. `REV-41-1300` |
 | **AndyMark** | any product page, `?variant=` links too | yes, e.g. `am-4630` |
 | **Offset Robotics** | any product page (the STEP files of its **Downloads** tab) | yes, e.g. `HEXH-HEX-007-05` |
-| **Plex Robotics** | any product page: its own parts (files on Google Drive) and the goBILDA, REV, Swyft, ... parts it sells | yes, its own, e.g. `PLX-07-0002-0300` |
+| **Plex Robotics** | any product page: its own parts (files on Google Drive) and the goBILDA, REV, Offset, Swyft, ... parts it sells. A page with no STEP link but a maker's SKU (goBILDA, REV, AndyMark, Offset) is looked up on the maker's site | yes, its own, e.g. `PLX-07-0002-0300` |
 | **Studica** | any product page, through your browser (see below) | no, paste the link |
 | **Other sites** | if the page links its STEP file (or a ZIP with one) | no, paste the link |
 
@@ -53,37 +53,50 @@ one for this part. A ZIP is unzipped, ZIPs inside it too, and the STEP
 file named after the part (else the biggest one, the whole assembly) is
 imported.
 
-## Offset Robotics: sign in once in your browser
+## Offset Robotics: sign in once, in Part Import
 
 Offset Robotics gives its CAD files only to people signed in to an
-offsetrobotics.com account (a free one). The tool can't sign in for you, so
-for Offset parts it works with your browser:
+offsetrobotics.com account (a free one). When you paste an Offset part (or
+a Plex page that links Offset's file), two more boxes appear: **Offset
+e-mail** and **Offset password**.
 
-1. Paste the link (or SKU) and press **Import**, as for any part.
-2. The STEP file opens in your browser. If you're not signed in, sign in
-   there; the download starts after it. A message in Fusion says which file
-   it waits for.
-3. As soon as the file is in your **Downloads** folder, the tool moves it
-   into the parts library and imports it. It waits up to 10 minutes.
+1. Type your Offset account's e-mail and password, then press **Import**.
+   The add-in signs in with the site's own sign-in form, downloads the file
+   into your parts library and imports it. No browser, no Save window.
+2. From then on the add-in **stays signed in** (like a browser's "Remember
+   me"): the boxes no longer show, and Offset parts import at once.
 
-If the file is already in Downloads (you downloaded it before), it's used at
-once, without the browser. If the browser shows the file as text instead of
-downloading it, press **Ctrl+S** (**Cmd+S** on a Mac) to save it to
-Downloads. The parts are under Offset's CAD licence (CC BY-NC-SA 4.0): free
-for FTC teams and schools.
+The password is used once, to sign in, and is never saved: the add-in
+keeps only the site's sign-in cookie, in your own user folder (not in the
+parts library you may share). If the sign-in runs out, the boxes show
+again.
+
+* **Signed up with Google or Microsoft?** Your account has no password:
+  set one on offsetrobotics.com with **Forgot password**, or leave the
+  password empty (see below).
+* **Leave the password empty** and the file opens in your browser instead:
+  sign in there if it asks; as soon as the file is in your **Downloads**
+  folder it is moved into the parts library and imported. If your browser
+  asks where to save each file, choose Downloads (or turn that question
+  off in the browser's settings).
+
+The parts are under Offset's CAD licence (CC BY-NC-SA 4.0): free for FTC
+teams and schools.
 
 ## Studica and Google Drive folders: you click the file
 
-Studica's site lets only web browsers in (it shows a "checking your
-browser" page to programs), and some Plex parts (Swyft kits) keep their
-CAD in a Google Drive folder. For those:
+Studica's sites (studica.co, studica.com, studica.ca) let only web
+browsers in: they show programs a "checking your browser" page, so no
+add-in can read them or download from them. Some Plex parts (Swyft kits)
+keep their CAD in a Google Drive folder. For those:
 
 1. Paste the link and press **Import**.
 2. The page (or the Drive folder) opens in your browser. Click its STEP
    (CAD) download there.
 3. The first STEP or ZIP file that lands in your **Downloads** folder after
-   that is moved into the parts library and imported. The tool waits up to
-   10 minutes.
+   that is moved into the parts library (it doesn't stay in Downloads) and
+   imported. The tool waits up to 10 minutes. If your browser asks where to
+   save, choose Downloads.
 
 ## The parts library
 
@@ -109,6 +122,7 @@ press **Import**. A ZIP is unzipped and the STEP model in it is imported.
 |---|---|
 | **Link or SKU** | The address of the part's page, its SKU, or the path of a STEP or ZIP file on your computer. A link or a whole SKU is looked up as soon as you paste it. |
 | **Model** | Shown only when the page has several models: the one to import. |
+| **Offset e-mail**, **Offset password** | Shown only for Offset Robotics parts while the add-in isn't signed in to Offset: sign in once (the password is never saved). |
 | **Save parts in** | The folder downloaded parts are kept in (the parts library). The tool remembers it. |
 
 ## When it doesn't work
@@ -122,7 +136,7 @@ press **Import**. A ZIP is unzipped and the STEP model in it is imported.
   blocks the site. Parts already in the library still import.
 * **The link gave a web page, not a STEP model**: the site wants you to
   sign in first. Download the file in your browser and paste its path.
-* **Offset Robotics, Studica or a Drive folder: nothing is imported**: the file didn't reach your
+* **Through the browser, nothing is imported**: the file didn't reach your
   Downloads folder within 10 minutes (or your browser saves downloads
   elsewhere). Paste the path of the downloaded file into **Link or SKU** and
   press **Import**.

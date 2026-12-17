@@ -143,6 +143,15 @@ PLEX_SWYFT = """<html><body><h1>Swyft Sense</h1>
 </body></html>"""
 PLEX_SEARCH = """<html><body><a href="/collections/all">All</a>
 <a href="/products/plex-telescopic-slide-rails?_pos=1&_sid=95ba36fc7&_ss=r">Slide</a></body></html>"""
+PLEX_BEAM = """<html><body><h1>1145 Series Threaded Square Beam</h1>
+<p>Made by goBILDA. <a href="https://cad.onshape.com/documents/1">Onshape</a></p></body></html>"""
+PLEX_BEAM_JSON = json.dumps({'product': {'variants': [
+    {'id': 1, 'title': '2 Hole/16mm Length', 'sku': '1145-0002-0016'},
+    {'id': 2, 'title': '3 Hole/24mm Length', 'sku': '1145-0003-0024'}]}})
+PLEX_PINION = """<html><body><h1>40:1 Hex Gearbox &amp; Pinion</h1>
+<script>var meta = {"product":{"variants":[{"id":7,"sku":"REV-41-1300"}]}};</script></body></html>"""
+PLEX_CABLE = """<html><body><h1>900mm PWM Cable</h1>
+<script>var meta = {"product":{"variants":[{"id":8,"sku":"PLX-01-0020-0900"}]}};</script></body></html>"""
 CHALLENGE = ('<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>'
              '<script>window._cf_chl_opt = {cType: "managed"};</script>challenge</body></html>')
 
@@ -184,6 +193,10 @@ def network(extra=None):
         'https://www.gobilda.com/content/step_files/3635-0014-0072.zip':
             zipped({'3635-0014-0072.STEP': STEP + b'wheel'}),
         'https://www.studica.co/servo-motor-bracket': CHALLENGE,
+        PLEX + '/products/1145-series-threaded-square-beam': PLEX_BEAM,
+        PLEX + '/products/1145-series-threaded-square-beam.json': PLEX_BEAM_JSON,
+        PLEX + '/products/hex-pinion': PLEX_PINION,
+        PLEX + '/products/pwm-cable': PLEX_CABLE,
     }
     site.update(extra or {})
 
@@ -254,6 +267,20 @@ def test_links():
         shutil.rmtree(lib)
 
 
+def test_sku_search_prefers_the_parts_own_page():
+    # the search lists a related part first; its page mentions am-4630 too
+    related = """<html><body><h1>Climber in a Box Bearings</h1><p>Use with am-4630.</p>
+<script>var meta = {"product":{"variants":[{"id":5,"sku":"am-4662"}]}};</script>
+<a href='%sam-4662 Bearing.STEP'>am-4662 Bearing.STEP</a></body></html>""" % AM
+    search = """<html><body>
+<a href="/products/climber-in-a-box-bearing-kits?_pos=1&_sid=ee&_ss=r">Bearings am-4630</a>
+<a href="/products/1-x-1-in-clamp-slider-block?_pos=2&_sid=ee&_ss=r">Clamp am-4630</a></body></html>"""
+    opener, _ = network({'https://www.andymark.com/search?q=am-4630': search,
+                         'https://www.andymark.com/products/climber-in-a-box-bearing-kits': related})
+    p = PF.lookup('am-4630', library=tempfile.mkdtemp(), opener=opener)
+    assert p.page.endswith('/1-x-1-in-clamp-slider-block') and p.models[p.chosen].sku == 'am-4630'
+
+
 def test_skus():
     lib = tempfile.mkdtemp(prefix='parts_')
     try:
@@ -308,6 +335,88 @@ def test_page_with_many_models():
         shutil.rmtree(lib)
 
 
+class FakeOffset(object):
+    """offsetrobotics.com's sign-in, as Account.http sees it."""
+    PASSWORD = 'right horse battery'
+
+    def __init__(self):
+        self.acc, self.posts = None, []
+
+    def __call__(self, url, data=None, headers=None):
+        import http.cookiejar as cj
+        jar = self.acc.jar
+
+        def cookie(name, value, days):
+            jar.set_cookie(cj.Cookie(0, name, value, None, False, 'offsetrobotics.com', True, False,
+                                     '/', True, True, int(time.time() + days * 86400), False,
+                                     None, None, {}))
+        if url.endswith('/login') and data is None:
+            cookie('XSRF-TOKEN', 'abc%3D', 1)
+            cookie('offset-robotics-session', 'guest', 1)
+            return url, b'<meta name="csrf-token" content="tok123"><script data-page="app">' \
+                b'{"props":{"securityCheck":false}}</script>'
+        if url.endswith('/login'):
+            self.posts.append((data.decode(), headers))
+            if 'password=right+horse+battery' in data.decode():
+                cookie('remember_web_59ba36', 'me', 400)
+                return OFF + '/', b'<html>home</html>'
+            return url, b'<html>login again</html>'
+        if '/media/' in url:
+            signed = any(c.name.startswith('remember_web') for c in jar)
+            return url, (STEP + b'offset') if signed else OFF_LOGIN.encode()
+        raise AssertionError(url)
+
+
+def test_offset_sign_in():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    home = tempfile.mkdtemp(prefix='home_')
+    try:
+        p = PF.lookup(OFF + '/product/box-tube-slide-kit-string', library=lib, opener=network()[0])
+        fake = FakeOffset()
+        acc = fake.acc = PF.Account('offset', folder=home, http=fake)
+        assert not acc.signed_in()
+        # a wrong password: said, and nothing kept
+        try:
+            PF.get(p, library=lib, account=acc, sign_in=('me@team.org', 'wrong'))
+            raise AssertionError
+        except PF.FetchError as e:
+            assert 'check the e-mail and password' in str(e) and not isinstance(e, PF.NeedsBrowser)
+        assert not acc.signed_in() and not os.path.exists(acc.path)
+        # signed in with the site's own form (its token, "remember me"), then downloaded
+        step = PF.get(p, library=lib, account=acc, sign_in=('me@team.org', FakeOffset.PASSWORD))
+        form, heads = fake.posts[-1]
+        assert '_token=tok123' in form and 'remember=on' in form and 'email=me%40team.org' in form
+        assert heads['X-XSRF-TOKEN'] == 'abc=' and heads['Origin'] == OFF
+        assert open(step, 'rb').read().endswith(b'offset')
+        assert os.path.relpath(step, lib).startswith(os.path.join('Offset Robotics', 'BTSK-STR-300-PO'))
+        # kept as cookies, never the password; the next time, no sign-in at all
+        kept = open(acc.path).read()
+        assert 'remember_web' in kept and FakeOffset.PASSWORD not in kept and 'right' not in kept
+        again = PF.Account('offset', folder=home, http=fake)
+        fake.acc = again
+        assert again.signed_in()
+        n = len(fake.posts)
+        step2 = PF.get(p, 1, library=lib, account=again)
+        assert open(step2, 'rb').read().endswith(b'offset') and len(fake.posts) == n
+        # the sign-in ran out: forgotten, asked for again
+        again.jar.clear()
+        again.jar.set_cookie(next(c for c in PF.Account('offset', folder=home).jar
+                                  if c.name.startswith('remember_web')))
+        fake2 = FakeOffset()
+        fake2.acc = again
+        again.http = lambda url, data=None, headers=None: (url, OFF_LOGIN.encode())
+        shutil.rmtree(os.path.join(lib, 'Offset Robotics'))
+        try:
+            PF.get(p, 1, library=lib, account=again)
+            raise AssertionError
+        except PF.NeedsSignIn:
+            pass
+        assert not again.signed_in() and not os.path.exists(again.path)
+    finally:
+        shutil.rmtree(lib)
+        shutil.rmtree(home)
+
+
 def test_offset_robotics():
     lib = tempfile.mkdtemp(prefix='parts_')
     dl = tempfile.mkdtemp(prefix='downloads_')
@@ -332,11 +441,12 @@ def test_offset_robotics():
         s = PF.lookup(OFF + '/product/low-profile-screw', library=lib, opener=network()[0])
         assert [m.label for m in s.models] == ['Low-Profile-screw-10mm']
         assert s.models[0].sku == 'TSAR-SCW-010-M4'
-        # the file wants a sign-in: the browser has to fetch it
+        # the file wants a sign-in, and the add-in has none: sign in, or the browser
+        acc = PF.Account('offset', folder=dl, http=FakeOffset())
         try:
-            PF.get(p, library=lib, opener=network()[0])
+            PF.get(p, library=lib, opener=network()[0], account=acc)
             raise AssertionError
-        except PF.NeedsBrowser as e:
+        except PF.NeedsSignIn as e:
             assert e.url == OFF + OFF_MEDIA + '330mm-Pocketed-Box-Tube.stp'
             assert e.name == '330mm-Pocketed-Box-Tube.stp' and 'signed-in' in str(e)
         # ... and it is found in Downloads: unfinished and older ones are not
@@ -394,6 +504,20 @@ def test_plex_and_studica():
             raise AssertionError
         except PF.NeedsBrowser as e:
             assert e.name == '' and 'Google Drive' in str(e) and 'folders/' in e.url
+        # no STEP link, but the maker's SKUs: goBILDA's sizes as models, REV's part found at REV
+        b = PF.lookup(PLEX + '/products/1145-series-threaded-square-beam', library=lib, opener=net)
+        assert [m.label for m in b.models] == ['1145-0002-0016 2 Hole/16mm Length',
+                                               '1145-0003-0024 3 Hole/24mm Length']
+        assert b.models[1].url == 'https://www.gobilda.com/content/step_files/1145-0003-0024.zip'
+        r = PF.lookup(PLEX + '/products/hex-pinion', library=lib, opener=net)
+        assert r.vendor.key == 'rev' and r.sku == 'REV-41-1300'
+        assert [m.url for m in r.models] == ['https://www.revrobotics.com/content/cad/REV-41-1300.STEP']
+        assert r.title == '40:1 Hex Gearbox & Pinion' 
+        try:
+            PF.lookup(PLEX + '/products/pwm-cable', library=lib, opener=net)
+            raise AssertionError
+        except PF.FetchError as e:
+            assert 'No STEP model was found' in str(e)
         # Studica: only browsers get in; the page opens there, any STEP that arrives
         s = PF.lookup('https://www.studica.co/servo-motor-bracket', library=lib, opener=net)
         assert s.browser and s.vendor.key == 'studica' and s.title == 'Servo Motor Bracket'

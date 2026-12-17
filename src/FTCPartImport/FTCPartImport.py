@@ -39,7 +39,7 @@ class ImportTool(addin.Tool):
     TIP = ('Paste the link of a goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part (or '
            'type its SKU): its STEP model is downloaded, unzipped and imported into this design.')
     OK_TEXT = 'Import'
-    DEFAULTS = {'library': ''}
+    DEFAULTS = {'library': '', 'offset_email': ''}
 
     def __init__(self, here):
         addin.Tool.__init__(self, here)
@@ -60,6 +60,18 @@ class ImportTool(addin.Tool):
                                             adsk.core.DropDownStyles.TextListDropDownStyle)
         dd.tooltip = 'The page offers several models (sizes, or the parts of a kit): pick one.'
         dd.isVisible = False
+        e = inputs.addStringValueInput('email', 'Offset e-mail', d.get('offset_email', ''))
+        e.tooltip = ('Offset Robotics gives its CAD only to signed-in users: your Offset account\'s '
+                     'e-mail. Needed once; the add-in then stays signed in.')
+        e.isVisible = False
+        pw = inputs.addStringValueInput('password', 'Offset password', '')
+        try:
+            pw.isPassword = True
+        except Exception:
+            pass
+        pw.tooltip = ('Used once, to sign in; never saved. Leave it empty to get the file with '
+                      'your browser instead.')
+        pw.isVisible = False
         lib = inputs.addStringValueInput('library', 'Save parts in', d['library'] or
                                          PF.default_library())
         lib.tooltip = ('Where downloaded parts are kept, one folder per maker and SKU. A part '
@@ -69,6 +81,8 @@ class ImportTool(addin.Tool):
         src = inputs.itemById('source').value.strip().strip('"')
         local = src if src and os.path.isfile(src) else ''
         d = {'source': src, 'library': inputs.itemById('library').value.strip(),
+             'offset_email': inputs.itemById('email').value.strip(),
+             'password': inputs.itemById('password').value,
              'model': 0, 'local': local, 'part': self.part,
              'preview': False}            # nothing to preview: OK imports
         dd = inputs.itemById('model')
@@ -78,11 +92,20 @@ class ImportTool(addin.Tool):
         return d
 
     def save(self, d):
+        d = dict(d)
+        d.pop('password', None)           # never kept
         if d.get('library') == PF.default_library():
-            d = dict(d, library='')       # follow the default if it moves
+            d['library'] = ''             # follow the default if it moves
         addin.Tool.save(self, d)
 
     def on_input(self, inputs, changed_id):
+        if changed_id == 'model':
+            dd = inputs.itemById('model')
+            sel = [i for i in range(dd.listItems.count) if dd.listItems.item(i).isSelected]
+            ask = self.needs_sign_in(sel[0] if sel else None)
+            inputs.itemById('email').isVisible = ask
+            inputs.itemById('password').isVisible = ask
+            return
         if changed_id != 'source':
             return
         text = inputs.itemById('source').value.strip()
@@ -110,6 +133,17 @@ class ImportTool(addin.Tool):
         for i, m in enumerate(models[:MAX_MODELS]):
             dd.listItems.add(m.label, i == self.part.chosen, '')
         dd.isVisible = len(models) > 1
+        ask = self.needs_sign_in()
+        inputs.itemById('email').isVisible = ask
+        inputs.itemById('password').isVisible = ask
+
+    def needs_sign_in(self, model=None):
+        """The part's file wants an Offset sign-in the add-in doesn't have."""
+        p = self.part
+        if not p or not p.models or p.cached:
+            return False
+        m = p.models[min(p.chosen if model is None else model, len(p.models) - 1)]
+        return bool(PF.needs_account(m.url)) and not PF.Account('offset').signed_in()
 
     def validate(self, d):
         if d['local']:
@@ -139,9 +173,15 @@ class ImportTool(addin.Tool):
             if p.browser or PF.browser_only(m.url):
                 lines.append('Only a browser can get this file: Import opens the page in yours; '
                              'click its STEP (CAD) download there, then it is imported.')
-            elif PF.vendor_of(m.url).key == 'offset':
-                lines.append('Offset Robotics gives its CAD only to signed-in users: the file '
-                             'opens in your browser (sign in there), then it is imported.')
+            elif PF.needs_account(m.url):
+                if self.needs_sign_in(d['model']):
+                    lines.append('Offset Robotics gives its CAD only to signed-in users: type your '
+                                 'Offset e-mail and password once (the add-in stays signed in; '
+                                 'the password is not saved). Or leave the password empty: the '
+                                 'file then opens in your browser.')
+                else:
+                    lines.append('Signed in to Offset Robotics: downloaded when you press '
+                                 'Import, then kept in the library.')
             else:
                 lines.append('Downloaded when you press Import, then kept in the library.')
         return '<br>'.join(lines)
@@ -158,10 +198,14 @@ class ImportTool(addin.Tool):
             idx = min(d['model'], len(part.models) - 1) if part.models else None
             m = part.models[idx] if idx is not None else None
             name = component_name(part, m)
+            sign_in = (d.get('offset_email', ''), d.get('password', ''))
             try:
-                step = PF.get(part, idx, library)
+                step = PF.get(part, idx, library, sign_in=sign_in if sign_in[1] else None)
             except PF.NeedsBrowser as e:
                 self.from_browser(part, m, e, library, name)
+                return
+            except PF.FetchError as e:         # e.g. the sign-in was refused
+                self.ui.messageBox(str(e), self.NAME)
                 return
         # Fusion can't import from inside a command's events: the import is
         # done just after the command has ended (see ImportNow)
@@ -198,12 +242,17 @@ class ImportTool(addin.Tool):
                     last = size
                 time.sleep(1.0)
         threading.Thread(target=wait, daemon=True).start()
-        if need.name:
+        if isinstance(need, PF.NeedsSignIn):
+            then = ('Sign in there if it asks. The part is imported as soon as "%s" is in your '
+                    'Downloads folder, and moved into your parts library.\n\nTo skip the browser '
+                    'next time, type your Offset e-mail and password in Part Import once.'
+                    % need.name)
+        elif need.name:
             then = ('Sign in there if it asks. The part is imported as soon as "%s" is in your '
                     'Downloads folder.' % need.name)
         else:
             then = ('The part is imported as soon as the STEP (or ZIP) file is in your Downloads '
-                    'folder.')
+                    'folder, and moved into your parts library.')
         self.ui.messageBox('%s\n\n%s' % (need, then), self.NAME)
 
     def _take(self, ticket, part, m, path, library, name):
@@ -211,6 +260,10 @@ class ImportTool(addin.Tool):
             return
         try:
             job = {'step': PF.store(part, m, path, library), 'name': name}
+            try:
+                os.remove(path)               # moved into the library, not left in Downloads
+            except Exception:
+                pass
         except Exception as e:
             job = {'error': '%s could not use %s:\n%s' % (self.NAME, path, e)}
         self.app.fireCustomEvent(self.event_id, json.dumps(job))

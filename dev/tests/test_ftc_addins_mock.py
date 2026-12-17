@@ -1483,7 +1483,7 @@ def test_part_import():
 
         # Import: the chosen model, into the active component, named after it
         got = []
-        PF.get = lambda part, index=None, library=None, opener=None, log=None: \
+        PF.get = lambda part, index=None, library=None, opener=None, log=None, **k: \
             got.append((part.sku, index, library)) or '/lib/am-5139.STEP'
         occ = types.SimpleNamespace(component=types.SimpleNamespace(name='am-5139 43T 20DP'))
 
@@ -1521,7 +1521,7 @@ def test_part_import():
         p.vendor = PF.BY_KEY['offset']
         url = 'https://offsetrobotics.com/media/a/Box Tube.stp'
 
-        def needs(part, index=None, library=None, opener=None, log=None):
+        def needs(part, index=None, library=None, opener=None, log=None, **k):
             raise PF.NeedsBrowser(url, 'Offset Robotics')
         PF.get = needs
         opened, boxes, stored = [], [], []
@@ -1545,11 +1545,15 @@ def test_part_import():
                     break
                 time.sleep(0.1)
             assert stored == [got_file], stored
+            # moved into the library: not left in Downloads
+            assert not os.path.exists(got_file)
+            open(got_file, 'w').write('ISO-10303-21;')
             assert json.loads(fired[0][1])['step'] == '/lib/Box Tube.stp'
             # already in Downloads: no browser, at once
             del fired[:], opened[:]
             tool.make(design, d)
             assert not opened and json.loads(fired[0][1])['step'] == '/lib/Box Tube.stp'
+            open(got_file, 'w').write('ISO-10303-21;')
             # a page only a browser can open (Studica): the page opens; any STEP that
             # arrives after it is the part, not one already in Downloads
             PF.get = lambda *a, **k: (_ for _ in ()).throw(
@@ -1576,6 +1580,44 @@ def test_part_import():
             assert 'not a STEP model' in boxes[-1][0]
         finally:
             mod.webbrowser.open, PF.find_download, PF.store = real_web, real_find, real_store
+        # Offset: the e-mail and password boxes show while the add-in isn't signed in;
+        # the password goes to the sign-in, and is never saved
+        offset = PF.Part()
+        offset.vendor, offset.title, offset.sku = PF.BY_KEY['offset'], 'HexaHub', 'HEXH-HEX-007-05'
+        offset.models = [PF.Model('https://offsetrobotics.com/media/a/Hub.stp', 'Hub', 'HEXH')]
+        signed = [False]
+        real_acc = PF.Account
+        PF.Account = lambda *a, **k: types.SimpleNamespace(signed_in=lambda: signed[0])
+        try:
+            tool.part, tool.looked_up = offset, inputs.itemById('source').value
+            tool._fill_models(inputs)
+            assert inputs.itemById('email').isVisible and inputs.itemById('password').isVisible
+            assert inputs.itemById('password').isPassword
+            inputs.itemById('email').value = 'me@team.org'
+            inputs.itemById('password').value = 'secret pw'
+            d = tool._refresh(inputs)
+            assert 'Offset e-mail and password' in tool.info(d)
+            seen = []
+            PF.get = lambda part, index=None, library=None, opener=None, log=None, **k: \
+                seen.append(k.get('sign_in')) or '/lib/Hub.stp'
+            del fired[:]
+            tool.make(design, dict(d, part=offset))
+            assert seen == [('me@team.org', 'secret pw')] and fired
+            # a refused sign-in is said; nothing imported
+            PF.get = lambda *a, **k: (_ for _ in ()).throw(PF.FetchError('check the e-mail'))
+            del fired[:]
+            tool.make(design, dict(d, part=offset))
+            assert 'check the e-mail' in boxes[-1][0] and not fired
+            tool.save(d)
+            saved = json.load(open(tool.settings_file))
+            assert saved['offset_email'] == 'me@team.org' and 'password' not in saved
+            assert 'secret' not in open(tool.settings_file).read()
+            # signed in: no boxes
+            signed[0] = True
+            tool._fill_models(inputs)
+            assert not inputs.itemById('email').isVisible and 'Signed in' in tool.info(d)
+        finally:
+            PF.Account = real_acc
         # the path of a file on this computer works too
         z = os.path.join(lib, 'mine.step')
         open(z, 'w').write('ISO-10303-21;')

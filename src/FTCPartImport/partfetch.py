@@ -21,12 +21,14 @@ import tempfile
 import zipfile
 
 try:                                   # Python 3
-    from urllib.parse import urljoin, urlparse, quote, unquote
-    from urllib.request import Request, urlopen
+    from http.cookiejar import MozillaCookieJar
+    from urllib.parse import urljoin, urlparse, quote, unquote, urlencode
+    from urllib.request import Request, urlopen, build_opener, HTTPCookieProcessor
 except ImportError:                    # pragma: no cover
+    from cookielib import MozillaCookieJar  # noqa
     from urlparse import urljoin, urlparse  # noqa
-    from urllib import quote, unquote  # noqa
-    from urllib2 import Request, urlopen  # noqa
+    from urllib import quote, unquote, urlencode  # noqa
+    from urllib2 import Request, urlopen, build_opener, HTTPCookieProcessor  # noqa
 
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
       'Chrome/124.0 Safari/537.36')
@@ -56,6 +58,12 @@ class NeedsBrowser(FetchError):
             msg = ('%s gives its CAD files only to signed-in users: %s opens in your browser.'
                    % (who, self.name))
         FetchError.__init__(self, msg)
+
+
+class NeedsSignIn(NeedsBrowser):
+    """The file wants a signed-in user and the add-in isn't signed in to
+    the site (or its sign-in has run out): sign in in the window, or let the
+    browser get the file."""
 
 
 class Blocked(FetchError):
@@ -428,6 +436,146 @@ def get_text(url, opener=None):
             pass
 
 
+# -- signing in to a site (Offset Robotics) -----------------------------------------
+def user_data_dir():
+    """This user's own folder for the add-in (not the parts library, which a
+    team may share)."""
+    if sys.platform.startswith('win'):
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+    elif sys.platform == 'darwin':
+        base = os.path.join(os.path.expanduser('~'), 'Library', 'Application Support')
+    else:
+        base = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+    return os.path.join(base, 'FTC Toolkit')
+
+
+OFFSET = 'https://offsetrobotics.com'
+
+
+class Account(object):
+    """A signed-in session on a site, kept on this computer as the site's
+    cookies (as a browser keeps them). The password is used once, to sign
+    in, and never stored."""
+
+    def __init__(self, key='offset', folder=None, http=None):
+        self.key = key
+        self.path = os.path.join(folder or user_data_dir(), '%s_sign_in.txt' % key)
+        self.jar = MozillaCookieJar(self.path)
+        try:
+            if os.path.isfile(self.path):
+                self.jar.load(ignore_discard=True)
+        except Exception:
+            self.jar.clear()
+        self.http = http or self._http       # (url, data, headers) -> (final url, bytes)
+
+    def _http(self, url, data=None, headers=None):
+        h = {'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,*/*'}
+        h.update(headers or {})
+        url = quote(url, safe=":/?&=%#@+,;~!$'()*[]")
+        r = build_opener(HTTPCookieProcessor(self.jar)).open(Request(url, data=data, headers=h),
+                                                             timeout=TIMEOUT * 4)
+        return r.geturl(), r.read()
+
+    def signed_in(self):
+        import time
+        now = time.time()
+        # a guest has a session cookie too: only "remember me" says signed in
+        return any(c.name.startswith('remember_web') and (c.expires is None or c.expires > now)
+                   for c in self.jar)
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.jar.save(ignore_discard=True)
+        try:
+            os.chmod(self.path, 0o600)
+        except Exception:
+            pass
+
+    def forget(self):
+        self.jar.clear()
+        try:
+            os.remove(self.path)
+        except Exception:
+            pass
+
+    def sign_in(self, email, password):
+        """Sign in with the site's own form, as a browser does; raises
+        FetchError with what to do if the site says no."""
+        login = OFFSET + '/login'
+        self.jar.clear()
+        try:
+            _u, page = self.http(login)
+        except Exception as e:
+            raise FetchError('Could not reach offsetrobotics.com: %s' % e)
+        page = page.decode('utf-8', 'replace')
+        prod = re.search(r'name="csrf-token"\s+content="([^"]+)"', page)
+        if re.search(r'"securityCheck"\s*:\s*true', page):
+            raise FetchError('Offset Robotics wants a security check before it signs you in: '
+                             'leave the password empty, the file then opens in your browser.')
+        xsrf = [c.value for c in self.jar if c.name == 'XSRF-TOKEN']
+        data = urlencode({'_token': prod.group(1) if prod else '', 'email': email,
+                          'password': password, 'remember': 'on'}).encode('utf-8')
+        heads = {'Content-Type': 'application/x-www-form-urlencoded', 'Referer': login,
+                 'Origin': OFFSET}
+        if xsrf:
+            heads['X-XSRF-TOKEN'] = unquote(xsrf[0])
+        try:
+            final, _body = self.http(login, data, heads)
+        except Exception as e:
+            code = getattr(e, 'code', None)
+            if code in (419, 422, 429):
+                raise FetchError('Offset Robotics did not sign you in (%s): check the e-mail and '
+                                 'password, or try again in a minute.' % code)
+            raise FetchError('Could not sign in to offsetrobotics.com: %s' % e)
+        path = urlparse(final).path.rstrip('/')
+        if path.endswith('/login'):
+            raise FetchError('Offset Robotics did not sign you in: check the e-mail and password. '
+                             '(Signed up with Google or Microsoft? Set a password on the site '
+                             'first, with "Forgot password".)')
+        if 'two-factor' in path or 'passkey' in path or 'verify' in path:
+            raise FetchError('Your Offset account asks for a second step to sign in: leave the '
+                             'password empty, the file then opens in your browser.')
+        if not self.signed_in():
+            raise FetchError('Offset Robotics did not sign you in.')
+        self.save()
+
+    def download(self, url, path):
+        try:
+            _u, data = self.http(url)
+        except Exception as e:
+            reason = str(getattr(e, 'reason', e))
+            if isinstance(getattr(e, 'reason', None), ssl.SSLError) or \
+                    'CERTIFICATE' in reason.upper():
+                return self._curl(url, path)
+            raise FetchError('Could not download %s: %s' % (url, reason))
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def _curl(self, url, path):                # no certificates in this Python
+        exe = _curl()
+        if not exe:
+            raise FetchError('No way to download over HTTPS on this computer.')
+        self.save()
+        flags = 0x08000000 if sys.platform.startswith('win') else 0
+        r = subprocess.run([exe, '-sSL', '--fail', '-A', UA, '-b', self.path, '-c', self.path,
+                            '--max-time', str(TIMEOUT * 4), '-o', path,
+                            quote(url, safe=":/?&=%#@+,;~!$'()*[]")],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+        if r.returncode != 0:
+            raise FetchError('Download failed (%s): %s' % (url, r.stderr.decode('utf-8', 'replace')))
+        try:
+            self.jar.load(ignore_discard=True)
+        except Exception:
+            pass
+        return path
+
+
+def needs_account(url):
+    """The site that gives this file only to signed-in users, or ''."""
+    return 'offset' if vendor_of(url).key == 'offset' and '/media/' in urlparse(url).path else ''
+
+
 # -- the parts library ------------------------------------------------------------
 def default_library():
     home = os.path.expanduser('~')
@@ -605,7 +753,7 @@ def _label(url, text):
     return re.sub(r'\.(step|stp|zip)$', '', t, flags=re.I).strip() or name
 
 
-def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
+def lookup(text, vendor_key='auto', library=None, opener=None, log=None, want_maker=False):
     """What a link (or a vendor + SKU) names: the part, the STEP models it
     offers and which one is meant. Nothing big is downloaded yet. Raises
     FetchError with a message for the user."""
@@ -643,18 +791,25 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
         if not page.lstrip().startswith('{') and page_sku(page).lower() == part.sku.lower() \
                 and cad_links(page, url):
             cands = [url] + cands       # the search went straight to the product
+        weak = None                     # a page that only mentions the SKU (a related part)
         for cand in cands[:4]:
             say('Reading %s' % cand)
             try:
                 pg = get_text(cand, opener)
             except FetchError:
                 continue
-            if part.sku.lower() in pg.lower():
-                part.page, page = cand, expand_page(pg)
+            if part.sku.lower() not in pg.lower():
+                continue
+            pg = expand_page(pg)
+            if _owns(pg, cand, part.sku):
+                part.page, page = cand, pg
                 break
+            weak = weak or (cand, pg)
         else:
-            raise FetchError('%s has no part "%s". Check the SKU, or paste the link of the '
-                             'part\'s page.' % (part.vendor.name, part.sku))
+            if weak is None:
+                raise FetchError('%s has no part "%s". Check the SKU, or paste the link of the '
+                                 'part\'s page.' % (part.vendor.name, part.sku))
+            part.page, page = weak
     if page is None:
         say('Reading %s' % part.page)
         try:
@@ -676,6 +831,10 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
             label = t if t and not _GENERIC.match(t) else (part.title or 'CAD') + \
                 (' (Google Drive)' if _DRIVE_FOLDER.match(u) else '')
         part.models.append(Model(u, label, sku_in(label) or sku_in(u)))
+    if not part.models and not want_maker:
+        other = _by_makers_sku(part, page, library, opener, log)
+        if other is not None:
+            return other
     if not part.models:
         raise FetchError('No STEP model was found on the page of %s. Download it from the page '
                          'yourself and paste the path of the file instead.' % (part.title or part.page))
@@ -710,6 +869,65 @@ def _by_size(models, sku):
     return 0
 
 
+def shop_variants(part, page, opener=None):
+    """[(sku, title)] of a shop page's variants: Shopify's product JSON, else
+    the SKUs the page carries."""
+    out = []
+    if part.vendor.products == '/products/':
+        p = urlparse(part.page)
+        try:
+            prod = json.loads(get_text('%s://%s%s.json' % (p.scheme, p.netloc, p.path.rstrip('/')),
+                                       opener)).get('product') or {}
+            out = [(v.get('sku') or '', v.get('title') or '') for v in prod.get('variants') or []
+                   if isinstance(v, dict)]
+        except Exception:
+            out = []
+    if not out:
+        out = [(m, '') for m in re.findall(r'"sku"\s*:\s*"([^"]+)"', page.replace('\\"', '"'))]
+    seen, res = set(), []
+    for sku, title in out:
+        sku = norm_sku(sku)
+        if sku and sku.lower() not in seen:
+            seen.add(sku.lower())
+            res.append((sku, '' if title.lower() == 'default title' else title))
+    return res
+
+
+def _by_makers_sku(part, page, library, opener, log):
+    """A reseller's page with no STEP link (Plex): the maker's SKU it shows
+    is looked up on the maker's own site. goBILDA parts in several sizes
+    become a model list; None if no SKU is a maker's."""
+    say = log or (lambda m: None)
+    skus = shop_variants(part, page, opener)
+    own = norm_sku(page_sku(page))
+    if own and own.lower() not in [k.lower() for k, _t in skus]:
+        skus.append((own, ''))
+    makers = [(k, t, guess_vendor(k)) for k, t in skus]
+    makers = [(k, t, v) for k, t, v in makers if v is not None and v.key != part.vendor.key]
+    if not makers:
+        return None
+    pick = _variant_sku(page, part.page)
+    keys = [k.lower() for k, _t, _v in makers]
+    first = keys.index(pick.lower()) if pick and pick.lower() in keys else 0
+    if len(makers) > 1 and all(v.key == 'gobilda' for _k, _t, v in makers):
+        part.models = [Model(BY_KEY['gobilda'].direct[0].format(sku=k, SKU=k.upper()),
+                             ('%s %s' % (k, t)).strip(), k) for k, t, _v in makers]
+        part.chosen, part.sku = first, makers[first][0]
+        return part
+    sku = makers[first][0]
+    say('%s has no STEP link: looking %s up at %s' % (part.vendor.name, sku, makers[first][2].name))
+    try:
+        found = lookup(sku, 'auto', library, opener, log, want_maker=True)
+    except NeedsBrowser:
+        raise
+    except FetchError:
+        raise FetchError('No STEP model was found on the page of %s, nor at %s for its SKU %s. '
+                         'Download it yourself and paste the path of the file instead.'
+                         % (part.title or part.page, makers[first][2].name, sku))
+    found.title = found.title or part.title
+    return found
+
+
 def _browser_part(part):
     """A page only a browser can open (Studica): the page itself is the
     model; the user clicks its STEP download there."""
@@ -720,6 +938,18 @@ def _browser_part(part):
     part.models = [Model(part.page, part.title, part.sku)]
     part.browser = True
     return part
+
+
+def _owns(page, url, sku):
+    """The page is the part's own (not a page that links it as a related
+    part): its SKU, a variant's SKU or a STEP file of its is the SKU."""
+    key = re.sub(r'[^a-z0-9]', '', sku.lower())
+    if re.sub(r'[^a-z0-9]', '', page_sku(page).lower()) == key:
+        return True
+    if re.search(r'"sku"\s*:\s*"%s"' % re.escape(sku), page.replace('\\"', '"'), re.I):
+        return True
+    return any(key in re.sub(r'[^a-z0-9]', '', unquote(urlparse(u).path).lower())
+               for u, _t in cad_links(page, url))
 
 
 def _from_library(part, library):
@@ -733,7 +963,7 @@ def _from_library(part, library):
     return True
 
 
-def get(part, index=None, library=None, opener=None, log=None):
+def get(part, index=None, library=None, opener=None, log=None, account=None, sign_in=None):
     """The STEP file of one of the part's models (the chosen one if index is
     None): from the library, or downloaded (and unpacked) into it."""
     say = log or (lambda m: None)
@@ -748,9 +978,26 @@ def get(part, index=None, library=None, opener=None, log=None):
         raise NeedsBrowser(m.url, 'Google Drive' if _DRIVE_FOLDER.match(m.url)
                            else part.vendor.name, any_file=True)
     say('Downloading %s' % m.url)
-    tmp = download(m.url, None, opener)
+    site = needs_account(m.url)
+    acc = None
+    if site:                          # signed-in users only: the add-in's own sign-in
+        acc = account or Account(site)
+        if sign_in and sign_in[0] and sign_in[1]:
+            say('Signing in to %s' % file_vendor(part, m).name)
+            acc.sign_in(*sign_in)
+        if not acc.signed_in():
+            raise NeedsSignIn(m.url, file_vendor(part, m).name)
+        fd, tmp = tempfile.mkstemp(prefix='ftcpart_')
+        os.close(fd)
+        acc.download(m.url, tmp)
+        acc.save()                    # the site renews its cookies
+    else:
+        tmp = download(m.url, None, opener)
     try:
         if _is_web_page(tmp):         # sent to a sign-in page
+            if acc is not None:
+                acc.forget()          # the sign-in has run out
+                raise NeedsSignIn(m.url, file_vendor(part, m).name)
             raise NeedsBrowser(m.url, file_vendor(part, m).name)
         return store(part, m, tmp, library)
     finally:
