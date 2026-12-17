@@ -309,10 +309,12 @@ def export_scene(icon=True):
 
 
 def _edge_width(size, ss):
-    """The outline of the flat icons, as thin as the 3D icons' edges: the
-    same width in pixels of the finished picture, whatever its size."""
-    px = 0.75 if size <= 16 else 0.85 if size <= 32 else 0.9 if size <= 64 else 1.0
-    return max(1, int(round(px * ss)))
+    """The outline of the flat icons: in Fusion (toolbar icons and tooltip
+    pictures, up to 140 px) as drawn for it; in the docs' big pictures as
+    thin as the 3D parts' edges there (1 px), not grown with the picture."""
+    if size < 200:
+        return max(1, int(round(0.95 * size * ss / 32.0)))
+    return ss
 
 
 def import_symbol(w, h, size=None, at=None):
@@ -372,7 +374,10 @@ def buylist_symbol(w, h, size=None, at=None):
     for y in (11.5, 17.0, 22.5):
         d.line([P(10.0, y), P(11.6, y + 1.6), P(14.2, y - 1.6)], fill=BLUE_WALL + (255,),
                width=int(round(1.5 * k)), joint='curve')
-        d.line([P(16.0, y), P(22.0, y)], fill=(120, 128, 140, 255), width=int(round(1.2 * k)))
+        if size < 200:                    # in Fusion
+            d.line([P(16.0, y), P(22.0, y)], fill=edge, width=int(round(1.4 * k)))
+        else:                             # the docs: grey, not to stand out
+            d.line([P(16.0, y), P(22.0, y)], fill=(120, 128, 140, 255), width=int(round(1.2 * k)))
     return img.resize((w, h), Image.LANCZOS)
 
 
