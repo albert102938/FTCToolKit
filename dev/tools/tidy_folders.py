@@ -6,6 +6,8 @@ whose shown message isn't its description (deepest folders first, then
 their parents): it updates a hidden line at the end of the folder's
 README.md and commits it with the folder's description as the message.
 The README.md files of folders inside the add-ins are not put in the ZIPs.
+Each ZIP in downloads/ gets its own description the same way (it is made
+again, which changes it, and committed alone).
 
     python3 dev/tools/tidy_folders.py           # commit what needs it
     python3 dev/tools/tidy_folders.py --check   # only list what needs it
@@ -74,6 +76,13 @@ ROOT_FILES = {
     'README.md': 'FTC Toolkit for Fusion 360: the tools, install, support and licence',
 }
 
+# the ZIPs in downloads/: a ZIP made again differs (its files' dates), so
+# each gets a commit of its own with its description
+ZIPS = {'downloads/FTCToolkit.zip': 'FTC Toolkit: every tool on one FTC ToolKit panel (install this one)'}
+for _k, _name in TOOLS.items():
+    if _k != 'FTCToolkit':
+        ZIPS.setdefault('downloads/%s.zip' % _k, '%s on its own' % _name)
+
 MARK = re.compile(r'\n?<!-- folder description: .*? -->\n?$', re.S)
 
 
@@ -117,8 +126,30 @@ def _stamp_file(name, desc):
     return path, text + '\n# description set %s\n' % stamp
 
 
+def tidy_zips(check=False):
+    """Give each ZIP whose shown message isn't its description a commit of
+    its own: the ZIPs are made again, and each is committed alone (the ones
+    that need no commit are put back as they were)."""
+    need = [z for z, desc in sorted(ZIPS.items()) if shown(z) != desc]
+    if check or not need:
+        for z in need:
+            print('%-40s %s' % (z, shown(z)))
+        return need
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build as BUILD
+    BUILD.pack(BUILD.build())
+    for z in sorted(ZIPS):
+        if z in need:
+            git('add', z)
+            git('commit', '-q', '-m', ZIPS[z], '--', z)
+            print('%-40s %s' % (z, ZIPS[z]))
+        else:
+            git('checkout', '--', z)
+    return need
+
+
 def tidy(check=False):
-    todo = []
+    todo = list(tidy_zips(check))
     for folder in folders():
         desc = DESCRIPTIONS.get(folder)
         if desc is None:
