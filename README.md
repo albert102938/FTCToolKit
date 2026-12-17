@@ -105,7 +105,9 @@ See [troubleshooting](docs/troubleshooting.md). The most common fixes:
   one. Install either the toolkit or
   the single add-ins, not both, or you get two buttons for the same tool.
 * Current version: **v1.3**. What changed: [what's new](docs/changelog.md).
-* For developers: [dev/README.md](dev/README.md).
+* In this repository: [`downloads`](downloads) (the ZIPs to install),
+  [`docs`](docs) (the guides), [`src`](src) (the add-ins' code) and
+  [`dev`](dev) (tests and build, for developers: [dev/README.md](dev/README.md)).
 
 ## Support the project
 
