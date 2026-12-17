@@ -185,10 +185,18 @@ class Progress(object):
 # parts they give out. Each component is opened once, however often it is
 # used, and only if it is a sub-assembly with no SKU, to see what it holds;
 # a bought part (a motor and its hundreds of pieces) is never opened. The
-# quantities are multiplied up the assembly by the buy list.
+# quantities are multiplied up the assembly by the buy list. Hidden parts
+# (light bulb off in the browser) are left out, with all they hold.
 def comp_name(occ_name):
     """The component's name, from an occurrence's name ("Bracket:2")."""
     return re.sub(r':\d+$', '', occ_name or '')
+
+
+def _shown(obj, prop):
+    try:
+        return getattr(obj, prop) is not False
+    except Exception:
+        return True
 
 
 def design_nodes(design):
@@ -202,9 +210,11 @@ def design_nodes(design):
         key, comp = todo.pop()
         counts, first = {}, {}
         try:
-            occs = comp.occurrences
-            for i in range(occs.count):
+            occs = comp.occurrences if _shown(comp, 'isOccurrencesFolderLightBulbOn') else None
+            for i in range(occs.count if occs is not None else 0):
                 occ = occs.item(i)
+                if not _shown(occ, 'isLightBulbOn'):
+                    continue                    # hidden: not on the robot
                 ck = comp_name(occ.name)
                 counts[ck] = counts.get(ck, 0) + 1
                 first.setdefault(ck, occ)

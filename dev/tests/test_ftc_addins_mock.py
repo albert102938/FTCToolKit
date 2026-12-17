@@ -1662,15 +1662,17 @@ class BLComp(object):
     count of how often its occurrences are read."""
     reads = {}
 
-    def __init__(self, name, part_number='', attrs=None, bodies=1, uses=()):
+    def __init__(self, name, part_number='', attrs=None, bodies=1, uses=(), hidden=0):
         self.name, self.partNumber, self.description = name, part_number, ''
         self.id = name
         self.attrs = dict(attrs or {})
         self.bRepBodies = types.SimpleNamespace(count=bodies)
         self.kids = []
         for comp, n in uses:
-            self.kids += [types.SimpleNamespace(component=comp, name='%s:%d' % (comp.name, k + 1))
-                          for k in range(n)]
+            self.kids += [types.SimpleNamespace(component=comp, name='%s:%d' % (comp.name, k + 1),
+                                                isLightBulbOn=True) for k in range(n)]
+        for occ in self.kids[len(self.kids) - hidden:]:
+            occ.isLightBulbOn = False            # the last ones are hidden
 
     @property
     def occurrences(self):
@@ -1714,8 +1716,10 @@ def test_buy_list():
     plate = BLComp('Side plate')
     hub = BLComp('HEXH-HEX-007-05 Hex Hub')
     drive = BLComp('Drivetrain', bodies=0, uses=[(chan, 2), (motor, 1), (plate, 2)])
+    spare = BLComp('Spare drivetrain', uses=[(chan, 5)])
     root = BLComp('Robot', bodies=0, uses=[(drive, 1), (hub, 1), (BLComp('REV-41-1300 Motor'), 1),
-                                           (BLComp('Mystery'), 1)])
+                                           (BLComp('Mystery'), 1), (BLComp('REV-31-1595 Hub'), 1),
+                                           (spare, 1)], hidden=2)
     design = BLDesign(root)
     BLComp.reads.clear()
     boxes, opened = [], []
@@ -1754,6 +1758,7 @@ def test_buy_list():
         text = open(path, encoding='utf-8-sig').read()
         assert 'Side plate' in text and 'Mystery' in text and 'Hex Hub' in text
         assert '2101-0008-0006' not in text           # inside the motor
+        assert 'REV-31-1595' not in text and 'Spare' not in text   # hidden
         # online: the parts are looked up (here: a site that never answers)
         inputs.itemById('online').value = True
         d = tool._refresh(inputs)

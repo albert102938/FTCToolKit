@@ -30,7 +30,8 @@
   quantity and a link to its page, grouped by maker (goBILDA, REV Robotics,
   AndyMark, Offset Robotics, Plex, McMaster-Carr). Parts are recognised by
   the SKU in their component's name, and only names are read, so it is
-  quick on a big robot; a motor's insides are not counted. Names and pages
+  quick on a big robot; a motor's insides are not counted, and nor is
+  anything hidden. Names and pages
   are looked up on the makers' sites once (several at a time) and
   remembered. Part Import now always puts the SKU in the name of the parts
   it imports. Parts with no SKU can be listed

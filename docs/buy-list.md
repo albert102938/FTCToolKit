@@ -43,6 +43,9 @@ it imports.
 
 * **Quantities:** every time a part is used counts once. Six copies of
   `1120-0001-0048` are 6 U-channels.
+* **Only what is shown is listed.** A part or sub-assembly that is hidden
+  (light bulb off in the browser) is left out, with everything in it. Hide
+  spare or alternative versions before making the list.
 * **A bought part's insides are not counted:** the shaft, gears and screws
   inside a motor's STEP model are part of the motor.
 * **Your own parts** (plates, printed parts: components with no SKU and
