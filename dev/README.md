@@ -270,4 +270,4 @@ python dev/tools/build.py
   in `dev/tools/assets`). They need `pip install cadquery-ocp`; nothing
   else does.
 
-<!-- folder description: Development: tests, build script and picture tools; set 2026-12-17 20:32:11 -->
+<!-- folder description: Development: tests, build script and picture tools; set 2026-12-17 21:30:34 -->
