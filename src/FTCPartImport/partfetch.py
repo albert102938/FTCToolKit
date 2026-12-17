@@ -1,7 +1,7 @@
 """Find, download and unpack a vendor part's STEP model (no Fusion here).
 
-Given a product page link (goBILDA, REV, AndyMark, Offset Robotics, ...) or
-a SKU, this finds the link to the part's STEP model on the product page,
+Given a product page link (goBILDA, REV, AndyMark, Offset Robotics, Plex
+Robotics, Studica, ...) or a SKU, this finds the link to the part's STEP model on the product page,
 downloads it (a .step/.stp file, or a .zip with one inside) into a local
 parts library, and returns the path of the STEP file. A part downloaded once
 is taken from the library the next time, so it imports offline, at once.
@@ -39,15 +39,28 @@ class FetchError(Exception):
 
 
 class NeedsBrowser(FetchError):
-    """The site gives its CAD files only to signed-in users (Offset
-    Robotics): the file has to be downloaded by the user's own browser,
-    where they are signed in. url is the file, name the name it gets."""
+    """The file has to be downloaded by the user's own browser: the site
+    gives its CAD files only to signed-in users (Offset Robotics), or lets
+    only browsers in (Studica), or the model is in a Google Drive folder.
+    url is what to open; name the file's name, or '' when the user picks
+    the file on the page (any STEP or ZIP that arrives is the one)."""
 
-    def __init__(self, url, vendor_name=''):
+    def __init__(self, url, vendor_name='', any_file=False):
         self.url = url
-        self.name = os.path.basename(unquote(urlparse(url).path))
-        FetchError.__init__(self, '%s gives its CAD files only to signed-in users: %s opens in '
-                            'your browser.' % (vendor_name or urlparse(url).netloc, self.name))
+        self.name = '' if any_file else os.path.basename(unquote(urlparse(url).path))
+        who = vendor_name or urlparse(url).netloc
+        if any_file:
+            msg = ('%s can only be opened in a browser: the page opens in yours. Click its STEP '
+                   '(CAD) download there.' % who)
+        else:
+            msg = ('%s gives its CAD files only to signed-in users: %s opens in your browser.'
+                   % (who, self.name))
+        FetchError.__init__(self, msg)
+
+
+class Blocked(FetchError):
+    """The site doesn't let programs read its pages (a "checking your
+    browser" page): only a browser can."""
 
 
 # -- vendors ---------------------------------------------------------------------
@@ -55,9 +68,10 @@ class Vendor(object):
     """A parts maker: its sites, its search page, and where its STEP files
     are by SKU (tried before the search, as most SKUs are there)."""
 
-    def __init__(self, key, name, hosts, search, direct=()):
+    def __init__(self, key, name, hosts, search, direct=(), products=''):
         self.key, self.name, self.hosts, self.search = key, name, hosts, search
         self.direct = direct
+        self.products = products     # the path every product page starts with (Shopify)
 
     def owns(self, host):
         host = host.lower()
@@ -74,11 +88,16 @@ VENDORS = [
             'https://www.revrobotics.com/content/cad/{SKU}.step',
             'https://www.revrobotics.com/content/cad/{SKU}.zip')),
     Vendor('andymark', 'AndyMark', ('andymark.com',),
-           'https://www.andymark.com/search?q={q}'),
+           'https://www.andymark.com/search?q={q}', products='/products/'),
     # Offset's pages are an app: the product (and its Downloads tab) is JSON
     # in the page; its search answers JSON too
     Vendor('offset', 'Offset Robotics', ('offsetrobotics.com',),
            'https://offsetrobotics.com/api/store/products/search?q={q}&limit=20'),
+    # Plex sells many makers' parts; its pages link their STEP files (or Google Drive)
+    Vendor('plex', 'Plex Robotics', ('plexrobotics.com',),
+           'https://plexrobotics.com/search?q={q}&type=product', products='/products/'),
+    # Studica lets only browsers in: its pages open in the user's browser
+    Vendor('studica', 'Studica', ('studica.co',), ''),
 ]
 BY_KEY = dict((v.key, v) for v in VENDORS)
 
@@ -135,6 +154,24 @@ def _text(s):
     return re.sub(r'\s+', ' ', _html.unescape(re.sub(r'<[^>]+>', ' ', s))).strip()
 
 
+_DRIVE_FILE = re.compile(r'https?://(?:drive|docs)\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^"\']*&)?id=)'
+                         r'([\w-]{10,})', re.I)
+_DRIVE_FOLDER = re.compile(r'https?://drive\.google\.com/drive/(?:u/\d+/)?folders/([\w-]{10,})', re.I)
+
+
+def drive_download(url):
+    """A Google Drive file link as the link that downloads it, or ''."""
+    m = _DRIVE_FILE.match(url)
+    return ('https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t'
+            % m.group(1)) if m else ''
+
+
+def browser_only(url):
+    """A model that only a browser can fetch (a Google Drive folder, a
+    Studica page): the user clicks the file there."""
+    return bool(_DRIVE_FOLDER.match(url)) or vendor_of(url).key == 'studica'
+
+
 def cad_links(page, base_url):
     """Every link on the page that looks like a CAD download, as
     (url, link text), best first: STEP files, then ZIPs that say STEP or CAD
@@ -142,8 +179,21 @@ def cad_links(page, base_url):
     found = {}
 
     def add(url, text):
-        url = urljoin(base_url, _unescape(url))
+        url = _unescape(url)
+        if url.startswith('/content/step_files/') and not vendor_of(base_url).key == 'gobilda':
+            url = 'https://www.gobilda.com' + url    # a goBILDA link copied by a reseller
+        url = urljoin(base_url, url)
         if not url.lower().startswith('http'):
+            return
+        says = re.search(r'\b(step|stp|cad|3d)\b', text.lower())
+        if drive_download(url):
+            if says or _ext(text):
+                url = drive_download(url)
+                found.setdefault(url, (90, text))
+            return
+        if _DRIVE_FOLDER.match(url):
+            if says:
+                found.setdefault(url, (20, text))  # opened in the browser
             return
         e = _ext(url)
         low = (url + ' ' + text).lower()
@@ -166,6 +216,7 @@ def cad_links(page, base_url):
         m = _HREF.search(attrs)
         if m:
             add(m.group(1), _text(inner) or _text(attrs))
+
     for u in _URL_IN_TEXT.findall(page):
         if _ext(_unescape(u)):
             add(u, '')
@@ -282,7 +333,7 @@ def product_links(page, base_url, vendor, sku):
         if p.netloc != host or not p.path.strip('/'):
             continue
         path = p.path.lower()
-        if vendor.key == 'andymark' and not path.startswith('/products/'):
+        if vendor.products and not path.startswith(vendor.products):
             continue
         if re.search(r'/(cart|account|login|search|content|blog|brands|categories|collections|'
                      r'pages|policies|gift)', path) or 'gift-card' in path:
@@ -351,7 +402,13 @@ def download(url, path=None, opener=None):
             raise FetchError('The page was not found (%s): %s' % (code, url))
         if isinstance(getattr(e, 'reason', None), ssl.SSLError) or 'CERTIFICATE' in reason.upper() \
                 or code in (403, 429, 503):
-            _with_curl(url, path)
+            try:
+                _with_curl(url, path)
+            except FetchError:
+                if code in (403, 429, 503):
+                    raise Blocked('%s doesn\'t let programs read %s (%s).'
+                                  % (urlparse(url).netloc, url, code))
+                raise
             return path
         raise FetchError('Could not reach %s: %s' % (urlparse(url).netloc, reason))
 
@@ -360,7 +417,10 @@ def get_text(url, opener=None):
     p = download(url, None, opener)
     try:
         with open(p, 'rb') as f:
-            return f.read().decode('utf-8', 'replace')
+            text = f.read().decode('utf-8', 'replace')
+        if '_cf_chl_opt' in text or ('Just a moment' in text[:3000] and 'challenge' in text):
+            raise Blocked('%s doesn\'t let programs read its pages.' % urlparse(url).netloc)
+        return text
     finally:
         try:
             os.remove(p)
@@ -435,6 +495,7 @@ def pick_step(files, sku=''):
 
 
 # -- the whole thing ---------------------------------------------------------------
+PLEX_SKU = re.compile(r'^ple?x-\d{2}-[a-z0-9]{4}-[a-z0-9]{3,4}$', re.I)       # PLX-07-0002-0300
 OFFSET_SKU = re.compile(r'^[a-z]{4}-[a-z0-9]{3}-[a-z0-9]{2,3}-[a-z0-9]{2}$', re.I)  # HEXH-HEX-007-05
 SKU_RE = re.compile(r'(rev-\d{2}-\d{4}(?:-[a-z0-9]+)?|am-\d{3,5}[a-z]?(?:_[a-z0-9]+)?|'
                     r'\d{4}-\d{4}-\d{4})', re.I)
@@ -446,7 +507,7 @@ def norm_sku(sku):
         return s.upper()
     if s.lower().startswith('am-'):
         return s.lower()
-    if OFFSET_SKU.match(s):
+    if OFFSET_SKU.match(s) or PLEX_SKU.match(s):
         return s.upper()
     return s
 
@@ -476,6 +537,7 @@ class Part(object):
         self.cad_url = ''
         self.step = ''            # the STEP file to import, once there
         self.cached = False
+        self.browser = False      # only a browser can open the page (Studica)
 
 
 def library_entry(library, vendor, sku):
@@ -531,12 +593,14 @@ def _variant_sku(page, url):
     return norm_sku(mm.group(1)) if mm else ''
 
 
+_GENERIC = re.compile(r'^[\W_]*(cad|step|stp|download|3d|model|file|fișier|[\W_])*$', re.I)
+
+
 def _label(url, text):
     name = os.path.basename(unquote(urlparse(url).path))
     t = re.sub(r'\.(step|stp|zip)$', '', text.strip(), flags=re.I)
     t = re.sub(r'\s*\b(step|stp)(\s+(file|model|files))?\s*$', '', t, flags=re.I)
-    if not t or t.lower() in ('download', 'cad', '3d model') or \
-            re.match(r'^[\W_]*(cad|step|stp|download|3d|model|file|[\W_])*$', t, re.I):
+    if not t or t.lower() in ('download', 'cad', '3d model') or _GENERIC.match(t):
         t = name
     return re.sub(r'\.(step|stp|zip)$', '', t, flags=re.I).strip() or name
 
@@ -559,8 +623,8 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
         want = part.sku = norm_sku(text)
         part.vendor = BY_KEY.get(vendor_key) or guess_vendor(part.sku)
         if part.vendor is None:
-            raise FetchError('"%s" is not a goBILDA, REV, AndyMark or Offset Robotics SKU: paste '
-                         'the link of the part\'s page instead.' % part.sku)
+            raise FetchError('"%s" is not a goBILDA, REV, AndyMark, Offset Robotics or Plex SKU: '
+                         'paste the link of the part\'s page instead.' % part.sku)
         if _from_library(part, library):
             return part
         # most parts: straight from where the maker keeps its STEP files
@@ -593,14 +657,25 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
                              'part\'s page.' % (part.vendor.name, part.sku))
     if page is None:
         say('Reading %s' % part.page)
-        page = expand_page(get_text(part.page, opener))
+        try:
+            page = expand_page(get_text(part.page, opener))
+        except Blocked:
+            if want:
+                raise
+            return _browser_part(part)
     part.title = page_title(page)
     page_own = norm_sku(page_sku(page))
     want = want or _variant_sku(page, part.page)
     # every model the page offers (a gear in all its sizes): the user can
     # choose; the one the link or SKU names is chosen first
     links = cad_links(page, part.page)
-    part.models = [Model(u, _label(u, t), sku_in(_label(u, t)) or sku_in(u)) for u, t in links]
+    part.models = []
+    for u, t in links:
+        label = _label(u, t)
+        if urlparse(u).netloc.startswith('drive.') or browser_only(u):
+            label = t if t and not _GENERIC.match(t) else (part.title or 'CAD') + \
+                (' (Google Drive)' if _DRIVE_FOLDER.match(u) else '')
+        part.models.append(Model(u, label, sku_in(label) or sku_in(u)))
     if not part.models:
         raise FetchError('No STEP model was found on the page of %s. Download it from the page '
                          'yourself and paste the path of the file instead.' % (part.title or part.page))
@@ -614,7 +689,10 @@ def lookup(text, vendor_key='auto', library=None, opener=None, log=None):
             part.chosen = i
             break
     else:
-        part.chosen = _by_size(part.models, part.sku)
+        # the model whose file is named after the SKU (Swyft's SR-SENSE-02.step)
+        named = [i for i, m in enumerate(part.models)
+                 if key and key in re.sub(r'[^a-z0-9]', '', unquote(urlparse(m.url).path).lower())]
+        part.chosen = named[0] if len(named) == 1 else _by_size(part.models, part.sku)
     return part
 
 
@@ -630,6 +708,18 @@ def _by_size(models, sku):
         if len(hits) == 1:
             return hits[0]
     return 0
+
+
+def _browser_part(part):
+    """A page only a browser can open (Studica): the page itself is the
+    model; the user clicks its STEP download there."""
+    slug = urlparse(part.page).path.strip('/').split('/')[-1]
+    part.title = re.sub(r'[-_]+', ' ', re.sub(r'\.html?$', '', slug)).strip().title() or \
+        part.vendor.name
+    part.sku = _sku_from_url(part.page) or ''
+    part.models = [Model(part.page, part.title, part.sku)]
+    part.browser = True
+    return part
 
 
 def _from_library(part, library):
@@ -651,14 +741,17 @@ def get(part, index=None, library=None, opener=None, log=None):
     if part.cached and part.step:
         return part.step
     m = part.models[part.chosen if index is None else index]
-    hit = library_entry(library, part.vendor, model_sku(part, m))
+    hit = library_entry(library, file_vendor(part, m), model_sku(part, m))
     if hit:
         return hit[1]
+    if part.browser or browser_only(m.url):
+        raise NeedsBrowser(m.url, 'Google Drive' if _DRIVE_FOLDER.match(m.url)
+                           else part.vendor.name, any_file=True)
     say('Downloading %s' % m.url)
     tmp = download(m.url, None, opener)
     try:
         if _is_web_page(tmp):         # sent to a sign-in page
-            raise NeedsBrowser(m.url, part.vendor.name)
+            raise NeedsBrowser(m.url, file_vendor(part, m).name)
         return store(part, m, tmp, library)
     finally:
         try:
@@ -671,6 +764,13 @@ def _is_web_page(path):
     with open(path, 'rb') as f:
         head = f.read(512).lower()
     return b'<html' in head or b'<!doctype' in head
+
+
+def file_vendor(part, m):
+    """Whose library folder a model goes in: the maker whose site the file
+    is on (a goBILDA file linked from Plex is goBILDA's), else the page's."""
+    v = vendor_of(m.url)
+    return v if v.key in BY_KEY else part.vendor
 
 
 def model_sku(part, m):
@@ -686,12 +786,17 @@ def store(part, m, path, library=None):
     unpacked; the STEP file to import."""
     library = library or default_library()
     sku = model_sku(part, m)
-    folder = os.path.join(library, safe_name(part.vendor.name), safe_name(sku))
+    folder = os.path.join(library, safe_name(file_vendor(part, m).name), safe_name(sku))
     if os.path.isdir(folder):
         shutil.rmtree(folder, ignore_errors=True)
     files = unpack(path, folder)
     if files == [path]:             # a STEP file itself: keep it in the library
-        name = safe_name(os.path.basename(unquote(urlparse(m.url).path)) or 'part.step')
+        name = os.path.basename(unquote(urlparse(m.url).path))
+        if not name.lower().endswith(STEP_EXT):     # a Drive link, a browser download
+            own = os.path.basename(path)
+            name = own if own.lower().endswith(STEP_EXT) and not own.startswith('ftcpart_') \
+                else sku + '.step'
+        name = safe_name(name or 'part.step')
         if not name.lower().endswith(STEP_EXT):
             name += '.step'
         os.makedirs(folder, exist_ok=True)
@@ -699,7 +804,7 @@ def store(part, m, path, library=None):
         files = [os.path.join(folder, name)]
     step = pick_step(files, sku)
     with open(os.path.join(folder, 'part.json'), 'w') as f:
-        json.dump({'vendor': part.vendor.name, 'sku': sku, 'title': part.title,
+        json.dump({'vendor': file_vendor(part, m).name, 'sku': sku, 'title': part.title,
                    'label': m.label, 'page': part.page, 'cad_url': m.url,
                    'step': os.path.relpath(step, folder)}, f, indent=1)
     return step
@@ -721,6 +826,8 @@ def find_download(name, since=0.0, folder=None):
     folder = folder or downloads_folder()
     stem, ext = os.path.splitext(name)
     want, ext = _key(stem), ext.lower()
+    if not name:                    # any STEP or ZIP that arrives
+        return _newest(folder, since)
     best, when = '', since
     try:
         names = os.listdir(folder)
@@ -735,7 +842,32 @@ def find_download(name, since=0.0, folder=None):
             continue
         p = os.path.join(folder, f)
         try:
-            t = os.path.getmtime(p)
+            t = _arrived(p)
+            if os.path.getsize(p) > 0 and t >= when:
+                best, when = p, t
+        except Exception:
+            pass
+    return best
+
+
+def _arrived(path):
+    """When a file arrived: a browser may date it as the server did, but its
+    creation (Windows) or status change time is when it was saved."""
+    return max(os.path.getmtime(path), os.path.getctime(path))
+
+
+def _newest(folder, since):
+    best, when = '', since
+    try:
+        names = os.listdir(folder)
+    except Exception:
+        return ''
+    for f in names:
+        if not f.lower().endswith(STEP_EXT + ('.zip',)) or f.startswith('.'):
+            continue
+        p = os.path.join(folder, f)
+        try:
+            t = _arrived(p)
             if os.path.getsize(p) > 0 and t >= when:
                 best, when = p, t
         except Exception:
@@ -760,6 +892,8 @@ def guess_vendor(sku):
         return BY_KEY['gobilda']
     if OFFSET_SKU.match(s):
         return BY_KEY['offset']
+    if PLEX_SKU.match(s):
+        return BY_KEY['plex']
     return None
 
 

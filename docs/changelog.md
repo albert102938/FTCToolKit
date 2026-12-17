@@ -12,7 +12,9 @@
   error message says where.
 * New tool, **Part Import**: paste the link of a goBILDA, REV Robotics,
   AndyMark or Offset Robotics part's page (or type its SKU) and its STEP
-  model is downloaded, unzipped and imported into your design. The window
+  model is downloaded, unzipped and imported into your design. Plex
+  Robotics pages work too (its own parts' Google Drive files and the parts
+  it resells), and Studica pages, through your browser. The window
   has just the link (or SKU) and the folder parts are saved in. Pages with
   several models (all the sizes of a gear, the parts of a kit) let you pick
   one. Offset Robotics gives its CAD only to signed-in users, so its file

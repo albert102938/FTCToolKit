@@ -121,6 +121,31 @@ OFF_SCREW = offset_page('Low-Profile 10mm M4 Screw', ['TSAR-SCW-010-M4'], [
                     '<strong>CAD (.STP)</strong></a></p>')])
 OFF_LOGIN = '<!DOCTYPE html><html><body>Log in</body></html>'
 
+# Plex Robotics (Shopify) resells parts: its pages link the makers' files,
+# Google Drive files and folders; Studica lets only browsers in
+PLEX = 'https://plexrobotics.com'
+DRIVE_ID = '1QVav8PpFxU6WqPlk6Qi61JbAk9-5NXcG'
+DRIVE_DL = 'https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t' % DRIVE_ID
+PLEX_SLIDE = """<html><head><meta property="og:title" content="Telescopic Slide Rail" /></head><body>
+<h1>Telescopic Slide Rail (Two-Track, 300mm Slide)</h1>
+<script>var meta = {"product":{"variants":[{"id":4711,"sku":"PLX-07-0002-0300"}]}};</script>
+<p><a href="https://drive.google.com/file/d/%s/view?usp=sharing"><strong>CAD File (.STEP)</strong></a></p>
+<p><a href="https://drive.google.com/file/d/1AAAAAAAAAAAAAAAAA/view">Photos</a></p>
+<a href="/products/other-thing">Other</a></body></html>""" % DRIVE_ID
+PLEX_WHEEL = """<html><body><h1>FlatTop Hogback Wheel (72mm)</h1>
+<p><a href="/content/step_files/3635-0014-0072.zip">STEP File</a>
+<a href="https://cad.onshape.com/documents/1/w/2/e/3">Onshape</a></p></body></html>"""
+PLEX_SWYFT = """<html><body><h1>Swyft Sense</h1>
+<script>var meta = {"product":{"variants":[{"id":1,"sku":"SR-SENSE-02"}]}};</script>
+<a href="https://cdn.shopify.com/s/files/1/files/Swyft_Sense_SR-82.step?v=1">V1 CAD</a>
+<a href="https://cdn.shopify.com/s/files/1/files/SR-SENSE-02.step?v=2">V1.1 CAD</a>
+<a href="https://drive.google.com/drive/folders/1MrIx6xbyijS6k9dmS2x1HnU_Dt6uM4lc?usp=sharing">CAD</a>
+</body></html>"""
+PLEX_SEARCH = """<html><body><a href="/collections/all">All</a>
+<a href="/products/plex-telescopic-slide-rails?_pos=1&_sid=95ba36fc7&_ss=r">Slide</a></body></html>"""
+CHALLENGE = ('<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>'
+             '<script>window._cf_chl_opt = {cType: "managed"};</script>challenge</body></html>')
+
 
 def network(extra=None):
     """url -> bytes (None: 404), and the list of urls asked for."""
@@ -150,6 +175,15 @@ def network(extra=None):
             '{"data":{"products":[],"query":"XXXX-YYY-000-00"}}',
         OFF + OFF_MEDIA + 'Box Tube 2 Stage 300mm.stp': OFF_LOGIN,
         OFF + OFF_MEDIA + '330mm-Pocketed-Box-Tube.stp': OFF_LOGIN,
+        PLEX + '/products/plex-telescopic-slide-rails': PLEX_SLIDE,
+        PLEX + '/products/flattop-hogback-wheel': PLEX_WHEEL,
+        PLEX + '/products/swyft-sense': PLEX_SWYFT,
+        PLEX + '/search?q=PLX-07-0002-0300&type=product': PLEX_SEARCH,
+        DRIVE_DL: STEP + b'slide',
+        'https://cdn.shopify.com/s/files/1/files/SR-SENSE-02.step?v=2': STEP + b'v11',
+        'https://www.gobilda.com/content/step_files/3635-0014-0072.zip':
+            zipped({'3635-0014-0072.STEP': STEP + b'wheel'}),
+        'https://www.studica.co/servo-motor-bracket': CHALLENGE,
     }
     site.update(extra or {})
 
@@ -248,7 +282,7 @@ def test_skus():
             PF.lookup('12345', library=lib, opener=network()[0])
             raise AssertionError
         except PF.FetchError as e:
-            assert 'is not a goBILDA, REV, AndyMark or Offset Robotics SKU' in str(e)
+            assert 'is not a goBILDA, REV, AndyMark, Offset Robotics or Plex SKU' in str(e)
     finally:
         shutil.rmtree(lib)
 
@@ -326,6 +360,61 @@ def test_offset_robotics():
         shutil.rmtree(dl)
 
 
+def test_plex_and_studica():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    dl = tempfile.mkdtemp(prefix='downloads_')
+    try:
+        net = network()[0]
+        # a Google Drive file: downloaded straight; only the link that says CAD/STEP
+        p = PF.lookup(PLEX + '/products/plex-telescopic-slide-rails', library=lib, opener=net)
+        assert p.vendor.key == 'plex' and [m.url for m in p.models] == [DRIVE_DL]
+        assert p.models[0].label == 'Telescopic Slide Rail (Two-Track, 300mm Slide)'
+        assert p.sku == 'PLX-07-0002-0300'
+        step = PF.get(p, library=lib, opener=net)
+        assert open(step, 'rb').read().endswith(b'slide')
+        assert os.path.relpath(step, lib) == os.path.join('Plex Robotics', 'PLX-07-0002-0300',
+                                                         'PLX-07-0002-0300.step')
+        # by SKU: Plex's search
+        assert PF.guess_vendor('plx-07-0002-0300').key == 'plex'
+        p = PF.lookup('plx-07-0002-0300', library=tempfile.mkdtemp(), opener=net)
+        assert p.page == PLEX + '/products/plex-telescopic-slide-rails'
+        # a goBILDA file on a Plex page (its link copied without the host): goBILDA's
+        p = PF.lookup(PLEX + '/products/flattop-hogback-wheel', library=lib, opener=net)
+        assert [m.url for m in p.models] == [
+            'https://www.gobilda.com/content/step_files/3635-0014-0072.zip']
+        step = PF.get(p, library=lib, opener=net)
+        assert os.path.relpath(step, lib).startswith(os.path.join('goBILDA', '3635-0014-0072'))
+        # several files: the one named after the SKU; a Drive folder is for the browser
+        p = PF.lookup(PLEX + '/products/swyft-sense', library=lib, opener=net)
+        assert [m.label for m in p.models] == ['V1 CAD', 'V1.1 CAD', 'Swyft Sense (Google Drive)']
+        assert p.chosen == 1
+        assert open(PF.get(p, library=lib, opener=net), 'rb').read().endswith(b'v11')
+        try:
+            PF.get(p, 2, library=lib, opener=net)
+            raise AssertionError
+        except PF.NeedsBrowser as e:
+            assert e.name == '' and 'Google Drive' in str(e) and 'folders/' in e.url
+        # Studica: only browsers get in; the page opens there, any STEP that arrives
+        s = PF.lookup('https://www.studica.co/servo-motor-bracket', library=lib, opener=net)
+        assert s.browser and s.vendor.key == 'studica' and s.title == 'Servo Motor Bracket'
+        try:
+            PF.get(s, library=lib, opener=net)
+            raise AssertionError
+        except PF.NeedsBrowser as e:
+            assert e.name == '' and e.url.endswith('/servo-motor-bracket') and 'Studica' in str(e)
+        start = time.time() - 1
+        assert PF.find_download('', start, dl) == ''
+        open(os.path.join(dl, 'notes.pdf'), 'wb').write(b'%PDF')
+        got = os.path.join(dl, 'bracket.STEP')
+        open(got, 'wb').write(STEP)
+        assert PF.find_download('', start, dl) == got
+        step = PF.store(s, s.models[0], got, lib)
+        assert os.path.basename(step) == 'bracket.STEP'
+    finally:
+        shutil.rmtree(lib)
+        shutil.rmtree(dl)
+
+
 def test_downloads():
     lib = tempfile.mkdtemp(prefix='parts_')
     try:
@@ -381,6 +470,10 @@ def live():
     lib = tempfile.mkdtemp(prefix='parts_live_')
     for text in ('https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/',
                  'REV-41-1300', 'am-4630'):
+        p = PF.fetch(text, library=lib)
+        print('  live', text, '->', os.path.relpath(p.step, lib), os.path.getsize(p.step))
+    for text in ('PLX-07-0002-0300',
+                 'https://plexrobotics.com/products/flattop-hogback-wheel-72mm-diameter-15a-durometer'):
         p = PF.fetch(text, library=lib)
         print('  live', text, '->', os.path.relpath(p.step, lib), os.path.getsize(p.step))
     # Offset Robotics: found, but its files want a sign-in (the browser's job)

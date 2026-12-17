@@ -2,8 +2,8 @@
 
 [← Back to the overview](../README.md)
 
-Brings a goBILDA, REV Robotics, AndyMark or Offset Robotics part into your
-design: **paste
+Brings a goBILDA, REV Robotics, AndyMark, Offset Robotics, Plex Robotics or
+Studica part into your design: **paste
 the link of the part's page** (or type its SKU) and its STEP model is found,
 downloaded, unzipped and imported as a component of its own. No more
 downloading, unzipping and **Insert → Insert Mesh / Upload** by hand.
@@ -30,8 +30,8 @@ downloading, unzipping and **Insert → Insert Mesh / Upload** by hand.
    or a **Joint**.
 
 You can type the **SKU** instead of the link: `1120-0001-0048` (goBILDA),
-`REV-41-1300` (REV Robotics), `am-4630` (AndyMark) or `HEXH-HEX-007-05`
-(Offset Robotics). The maker is recognised from the SKU. A SKU of another
+`REV-41-1300` (REV Robotics), `am-4630` (AndyMark), `HEXH-HEX-007-05`
+(Offset Robotics) or `PLX-07-0002-0300` (Plex Robotics). The maker is recognised from the SKU. A SKU of another
 shape is looked up when you press **Import**; if it isn't recognised, paste
 the link of the part's page instead.
 
@@ -43,6 +43,8 @@ the link of the part's page instead.
 | **REV Robotics** | any product page | yes, e.g. `REV-41-1300` |
 | **AndyMark** | any product page, `?variant=` links too | yes, e.g. `am-4630` |
 | **Offset Robotics** | any product page (the STEP files of its **Downloads** tab) | yes, e.g. `HEXH-HEX-007-05` |
+| **Plex Robotics** | any product page: its own parts (files on Google Drive) and the goBILDA, REV, Swyft, ... parts it sells | yes, its own, e.g. `PLX-07-0002-0300` |
+| **Studica** | any product page, through your browser (see below) | no, paste the link |
 | **Other sites** | if the page links its STEP file (or a ZIP with one) | no, paste the link |
 
 What the tool does with a link: it reads the page, finds the links to STEP
@@ -70,12 +72,26 @@ downloading it, press **Ctrl+S** (**Cmd+S** on a Mac) to save it to
 Downloads. The parts are under Offset's CAD licence (CC BY-NC-SA 4.0): free
 for FTC teams and schools.
 
+## Studica and Google Drive folders: you click the file
+
+Studica's site lets only web browsers in (it shows a "checking your
+browser" page to programs), and some Plex parts (Swyft kits) keep their
+CAD in a Google Drive folder. For those:
+
+1. Paste the link and press **Import**.
+2. The page (or the Drive folder) opens in your browser. Click its STEP
+   (CAD) download there.
+3. The first STEP or ZIP file that lands in your **Downloads** folder after
+   that is moved into the parts library and imported. The tool waits up to
+   10 minutes.
+
 ## The parts library
 
 Every part downloaded is kept on your computer, in **Documents → FTC
 Parts**, one folder per maker and SKU (for example
 `FTC Parts/goBILDA/1120-0001-0048`). The next time you import the same part,
-by link or SKU, it comes from there: **at once and without the internet**.
+by link or SKU, it comes from there (a goBILDA or REV file found on a Plex
+page goes in the goBILDA or REV folder): **at once and without the internet**.
 Share the folder with your team (a shared drive works) and everyone imports
 from the same library. Change the folder in **Save parts in**.
 
@@ -106,7 +122,7 @@ press **Import**. A ZIP is unzipped and the STEP model in it is imported.
   blocks the site. Parts already in the library still import.
 * **The link gave a web page, not a STEP model**: the site wants you to
   sign in first. Download the file in your browser and paste its path.
-* **Offset Robotics: nothing is imported**: the file didn't reach your
+* **Offset Robotics, Studica or a Drive folder: nothing is imported**: the file didn't reach your
   Downloads folder within 10 minutes (or your browser saves downloads
   elsewhere). Paste the path of the downloaded file into **Link or SKU** and
   press **Import**.

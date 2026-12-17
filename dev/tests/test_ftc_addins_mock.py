@@ -1550,6 +1550,24 @@ def test_part_import():
             del fired[:], opened[:]
             tool.make(design, d)
             assert not opened and json.loads(fired[0][1])['step'] == '/lib/Box Tube.stp'
+            # a page only a browser can open (Studica): the page opens; any STEP that
+            # arrives after it is the part, not one already in Downloads
+            PF.get = lambda *a, **k: (_ for _ in ()).throw(
+                PF.NeedsBrowser('https://www.studica.co/bracket', 'Studica', any_file=True))
+            asked = []
+            PF.find_download = lambda name, since=0, folder=None: asked.append((name, since)) or (
+                got_file if since else '/old/part.step')
+            del fired[:], opened[:]
+            tool.make(design, d)
+            assert opened == ['https://www.studica.co/bracket'] and 'Click its STEP' in boxes[-1][0]
+            for _ in range(50):
+                if fired:
+                    break
+                time.sleep(0.1)
+            assert asked and all(n == '' and t > 0 for n, t in asked), asked
+            assert json.loads(fired[0][1])['step'] == '/lib/Box Tube.stp'
+            PF.get = needs
+            PF.find_download = lambda name, since=0, folder=None: there[0] if there else ''
             # a file that is no model: said once the command is over
             PF.store = lambda *a, **k: (_ for _ in ()).throw(PF.FetchError('not a STEP model'))
             del fired[:]
@@ -1571,6 +1589,7 @@ def test_part_import():
     assert mod.complete('REV-41-1300') and not mod.complete('REV-41-13')
     assert not mod.complete('1120-0001') and mod.complete('1120-0001-0048')
     assert mod.complete('HEXH-HEX-007-05') and not mod.complete('HEXH-HEX')
+    assert mod.complete('PLX-07-0002-0300') and not mod.complete('PLX-07-0002')
 
 
 def test_build_gives_each_generator_ftccad():

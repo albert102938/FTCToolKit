@@ -15,7 +15,7 @@ Ten tools for FTC robots, on one panel in Fusion 360:
 | <img src="src/FTCSpacers/resources/32x32@2x.png" width="40"> | **Spacers** | A round spacer between two faces, on a shaft or hole, at exactly the length of the gap | [Spacers guide](docs/spacers.md) |
 | <img src="src/FTCStandoffs/resources/32x32@2x.png" width="40"> | **Standoffs** | goBILDA round 6 mm or 8 mm REX standoffs on the holes you pick, square to the plate, in the lengths goBILDA sells | [Standoffs guide](docs/standoffs.md) |
 | <img src="src/FTCExportDXF/resources/32x32@2x.png" width="40"> | **DXF Export** | Exports many plates at once, one DXF per plate, into one folder for the CNC | [DXF Export guide](docs/export-dxf.md) |
-| <img src="src/FTCPartImport/resources/32x32@2x.png" width="40"> | **Part Import** | Paste the link of a goBILDA, REV, AndyMark or Offset Robotics part (or its SKU): its STEP model is downloaded, unzipped and imported | [Part Import guide](docs/part-import.md) |
+| <img src="src/FTCPartImport/resources/32x32@2x.png" width="40"> | **Part Import** | Paste the link of a goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part (or its SKU): its STEP model is downloaded, unzipped and imported | [Part Import guide](docs/part-import.md) |
 
 Every part fits goBILDA hardware out of the box: the default shaft hole is
 goBILDA's **8 mm REX** shaft, and gears, pulleys and sprockets can get
@@ -72,7 +72,7 @@ you already have.
   [Spacers](docs/spacers.md).
 * **goBILDA standoffs between two plates:** [Standoffs](docs/standoffs.md).
 * **Plates ready to be cut on the CNC:** [DXF Export](docs/export-dxf.md).
-* **A goBILDA, REV, AndyMark or Offset Robotics part in my design:** [Part Import](docs/part-import.md).
+* **A goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part in my design:** [Part Import](docs/part-import.md).
 
 ## Something not working?
 

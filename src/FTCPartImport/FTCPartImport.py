@@ -1,10 +1,12 @@
 """FTC Part Import (Fusion 360 add-in).
 
-Paste the link of a part's page on goBILDA, REV Robotics, AndyMark or
-Offset Robotics (or type its SKU) and the part's STEP model is found on the
-page, downloaded, unzipped and imported into the open design, as a component
-of its own. Offset Robotics gives its CAD files only to signed-in users: the
-file opens in the user's browser, and is imported once it is in Downloads.
+Paste the link of a part's page on goBILDA, REV Robotics, AndyMark, Offset
+Robotics, Plex Robotics or Studica (or type its SKU) and the part's STEP
+model is found on the page, downloaded, unzipped and imported into the open
+design, as a component of its own. Where only a browser can get the file
+(Offset Robotics wants a sign-in, Studica lets only browsers in, a Google
+Drive folder), it opens in the user's browser, and the file is imported
+once it is in Downloads.
 
 Every part downloaded is kept in a parts library (Documents/FTC Parts), so
 the next time it imports at once, without the internet. The path of a STEP
@@ -34,8 +36,8 @@ WAIT_BROWSER = 600        # s: how long a browser download is waited for
 class ImportTool(addin.Tool):
     CMD_ID = 'FTCPartImportCmd'
     NAME = 'FTC Part Import'
-    TIP = ('Paste the link of a goBILDA, REV, AndyMark or Offset Robotics part (or type its SKU): '
-           'its STEP model is downloaded, unzipped and imported into this design.')
+    TIP = ('Paste the link of a goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part (or '
+           'type its SKU): its STEP model is downloaded, unzipped and imported into this design.')
     OK_TEXT = 'Import'
     DEFAULTS = {'library': ''}
 
@@ -52,7 +54,8 @@ class ImportTool(addin.Tool):
         src = inputs.addStringValueInput('source', 'Link or SKU', '')
         src.tooltip = ('Paste the address of the part\'s page, e.g.\n'
                        'https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/\n'
-                       'or type its SKU: 1120-0001-0048, REV-41-1300, am-4630, HEXH-HEX-007-05.')
+                       'or type its SKU: 1120-0001-0048, REV-41-1300, am-4630, HEXH-HEX-007-05,\n'
+                       'PLX-07-0002-0300.')
         dd = inputs.addDropDownCommandInput('model', 'Model',
                                             adsk.core.DropDownStyles.TextListDropDownStyle)
         dd.tooltip = 'The page offers several models (sizes, or the parts of a kit): pick one.'
@@ -122,8 +125,8 @@ class ImportTool(addin.Tool):
             return 'Imports <b>%s</b>.' % os.path.basename(d['local'])
         p = self.part
         if not p or self.looked_up != d['source']:
-            return ('goBILDA, REV Robotics, AndyMark and Offset Robotics pages and SKUs work; '
-                    'other sites if the page links its STEP file.')
+            return ('goBILDA, REV Robotics, AndyMark, Offset Robotics and Plex pages and SKUs work, '
+                    'Studica pages too; other sites if the page links its STEP file.')
         lines = ['<b>%s</b>' % (p.title or p.sku or 'Part'),
                  '%s%s' % (p.vendor.name, (' &middot; SKU ' + p.sku) if p.sku else '')]
         if p.cached:
@@ -133,7 +136,10 @@ class ImportTool(addin.Tool):
             m = p.models[min(d['model'], n - 1)]
             if n > 1:
                 lines.append('%d models on the page; importing: %s' % (n, m.label))
-            if p.vendor.key == 'offset':
+            if p.browser or PF.browser_only(m.url):
+                lines.append('Only a browser can get this file: Import opens the page in yours; '
+                             'click its STEP (CAD) download there, then it is imported.')
+            elif PF.vendor_of(m.url).key == 'offset':
                 lines.append('Offset Robotics gives its CAD only to signed-in users: the file '
                              'opens in your browser (sign in there), then it is imported.')
             else:
@@ -168,7 +174,7 @@ class ImportTool(addin.Tool):
         at once."""
         self.waiting += 1
         ticket = self.waiting
-        have = PF.find_download(need.name)
+        have = PF.find_download(need.name) if need.name else ''
         if have:
             self._take(ticket, part, m, have, library, name)
             return
@@ -192,8 +198,13 @@ class ImportTool(addin.Tool):
                     last = size
                 time.sleep(1.0)
         threading.Thread(target=wait, daemon=True).start()
-        self.ui.messageBox('%s\n\nSign in there if it asks. The part is imported as soon as '
-                           '"%s" is in your Downloads folder.' % (need, need.name), self.NAME)
+        if need.name:
+            then = ('Sign in there if it asks. The part is imported as soon as "%s" is in your '
+                    'Downloads folder.' % need.name)
+        else:
+            then = ('The part is imported as soon as the STEP (or ZIP) file is in your Downloads '
+                    'folder.')
+        self.ui.messageBox('%s\n\n%s' % (need, then), self.NAME)
 
     def _take(self, ticket, part, m, path, library, name):
         if self.waiting != ticket:
@@ -270,7 +281,7 @@ def complete(text):
     if PF.looks_like_url(t):
         return '.' in t.split('/')[0] or t.lower().startswith('http')
     return bool(re.match(r'^(\d{4}-\d{4}-\d{4}|rev-\d{2}-\d{4}|am-\d{4,5}[a-z]?)$', t, re.I)) \
-        or bool(PF.OFFSET_SKU.match(t))
+        or bool(PF.OFFSET_SKU.match(t)) or bool(PF.PLEX_SKU.match(t))
 
 
 def component_name(part, model=None):
