@@ -15,8 +15,9 @@ Repository layout:
 | `src/FTCStandoffs/` | The standoff generator |
 | `src/FTCExportDXF/` | DXF Export: many plates to DXF files |
 | `src/FTCPartImport/` | Part Import: a vendor part's STEP model from its link or SKU (`partfetch.py` finds and downloads it, without Fusion) |
+| `src/FTCBuyList/` | Buy List: the parts to order (`buylist.py` counts them by SKU and writes the Excel or CSV file, without Fusion; the build gives it a copy of `partfetch.py`) |
 | `src/ftccad/` | Geometry and Fusion helpers shared by the generators and DXF Export |
-| `src/FTCToolkit/` | The one-button toolkit: `FTCToolkit.py` is the menu |
+| `src/FTCToolkit/` | The toolkit: `FTCToolkit.py` makes the FTC ToolKit panel |
 | `dev/tests/` | Tests, runnable without Fusion |
 | `dev/tools/` | The build script, picture and icon makers, debugging helpers |
 | `docs/` | The user guide; `docs/img` is drawn by `dev/tools/make_docs_images.py` |
@@ -25,8 +26,8 @@ Repository layout:
 Every file is kept once, in `src/`. Fusion loads each add-in from one
 folder, so `dev/tools/build.py` puts together what each one needs in
 `build/` (not committed): each generator gets its own copy of `ftccad`, and
-the toolkit gets every tool as a sub-folder. It then zips each folder into
-`downloads/`. To try a change in Fusion, run the build and add the folder
+the toolkit gets every tool as a sub-folder, and each gets the `LICENSE`.
+It then zips each folder into `downloads/`. To try a change in Fusion, run the build and add the folder
 from `build/` (for example `build/FTCToolkit`) in the Add-Ins dialog.
 
 Requirements for the tests and tools:
@@ -220,6 +221,10 @@ python dev/tests/test_partfetch.py
 ```
 
 ```bash
+python dev/tests/test_buylist.py
+```
+
+```bash
 python dev/tools/build.py
 ```
 
@@ -242,9 +247,13 @@ python dev/tools/build.py
   shaped like goBILDA's, REV's and AndyMark's (product, variant and search
   pages): the right STEP link and SKU are found, SKUs go straight to the
   maker's STEP files, ZIPs are unpacked, the library is used the second
-  time. `--live` also downloads three real parts.
+  time; Offset Robotics (its sign-in too), Plex and Studica pages.
+  `--live` also looks up real parts on every site.
+* `dev/tests/test_buylist.py`: the Buy List's counting (through
+  sub-assemblies, not inside bought parts, hidden parts left out), names
+  and links, and the Excel and CSV files it writes.
 * `src/FTCToolkit/FTCToolkit.py` is the FTC ToolKit panel. The build copies Auto Pocket,
-  the generators, DXF Export and Part Import into the toolkit as sub-folders
+  the generators, DXF Export, Part Import and Buy List into the toolkit as sub-folders
   (without their own `.manifest`, so Fusion lists only the toolkit); `dev/tools/make_toolkit.py`
   draws the toolkit's icon and tooltip picture. The tests build the add-ins
   into a scratch folder and load them from there.
@@ -252,3 +261,7 @@ python dev/tools/build.py
   its own panel, pinned at first, and remembers the pins.
 * `dev/tools/make_docs_images.py` draws the pictures in `docs/img` from the same
   geometry the tools use.
+* `dev/tools/step_mesh.py` and `dev/tools/step_render.py` draw a maker's real
+  part from its STEP file (the gecko wheel in the Part Import picture, kept
+  in `dev/tools/assets`). They need `pip install cadquery-ocp`; nothing
+  else does.
