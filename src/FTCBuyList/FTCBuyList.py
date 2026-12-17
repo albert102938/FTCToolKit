@@ -42,12 +42,12 @@ class BuyListTool(addin.Tool):
 
     def __init__(self, here):
         addin.Tool.__init__(self, here)
-        self.roots, self.design_name = [], 'Robot'
+        self.nodes, self.root_key, self.design_name = {}, None, 'Robot'
 
     # -- the dialog ----------------------------------------------------------------
     def build_inputs(self, inputs, d):
         design = adsk.fusion.Design.cast(self.app.activeProduct)
-        self.roots = design_tree(design) if design else []
+        self.nodes, self.root_key = design_nodes(design) if design else ({}, None)
         self.design_name = design_name(self.app, design)
         folder = inputs.addStringValueInput('folder', 'Folder', d['folder'] or _desktop())
         folder.tooltip = 'Where the list is saved. Made if it does not exist.'
@@ -87,7 +87,8 @@ class BuyListTool(addin.Tool):
             inputs.itemById('folder').value = dlg.folder
 
     def validate(self, d):
-        if not self.roots:
+        root = self.nodes.get(self.root_key)
+        if root is None or not root.uses:
             return 'The design has no components: nothing to list.'
         if not d['folder']:
             return 'Choose a folder for the list.'
@@ -95,8 +96,11 @@ class BuyListTool(addin.Tool):
             return 'Type a file name.'
         return ''
 
+    def items(self, d):
+        return BL.collect(self.nodes, self.root_key, d['made'])
+
     def info(self, d):
-        items = BL.collect(self.roots, d['made'])
+        items = self.items(d)
         if not items:
             return ('No part with a maker\'s SKU was found. Parts are recognised by their SKU in '
                     'the component\'s name or part number (e.g. 1120-0001-0048, REV-41-1300).')
@@ -114,7 +118,7 @@ class BuyListTool(addin.Tool):
 
     # -- the list ------------------------------------------------------------------
     def make(self, design, d):
-        items = BL.collect(self.roots, d['made'])
+        items = self.items(d)
         if not items:
             self.ui.messageBox('No part with a maker\'s SKU was found in this design.', self.NAME)
             return
@@ -177,20 +181,10 @@ class Progress(object):
 
 
 # -- reading the design ----------------------------------------------------------------
-def attrs_of(comp):
-    """What Part Import recorded on a part: maker, sku, page, title."""
-    out = {}
-    try:
-        attrs = comp.attributes
-        for key in ('maker', 'sku', 'page', 'title'):
-            a = attrs.itemByName(ATTR_GROUP, key)
-            if a is not None and a.value:
-                out[key] = a.value
-    except Exception:
-        pass
-    return out
-
-
+# Each component is read once, however many times it is used: its direct
+# occurrences say which components it holds and how many of each, and the
+# buy list multiplies that up the assembly. A bought part (one with a SKU)
+# is not looked into, so a motor's hundreds of pieces are never read.
 def _comp_key(comp):
     for prop in ('id', 'entityToken'):
         try:
@@ -202,28 +196,65 @@ def _comp_key(comp):
     return comp.name
 
 
-def node_of(occ, depth=0):
-    comp = occ.component
-    kids = []
-    if depth < 30:
+def part_import_attrs(design):
+    """{component key: {maker, sku, page, title}} of the parts Part Import
+    brought in, found with one search of the design per attribute."""
+    out = {}
+    for key in ('maker', 'sku', 'page', 'title'):
         try:
-            ch = occ.childOccurrences
-            kids = [node_of(ch.item(i), depth + 1) for i in range(ch.count)]
+            found = design.findAttributes(ATTR_GROUP, key)
         except Exception:
-            kids = []
+            continue
+        for a in found:
+            try:
+                comp = adsk.fusion.Component.cast(a.parent)
+                if comp is not None and a.value:
+                    out.setdefault(_comp_key(comp), {})[key] = a.value
+            except Exception:
+                pass
+    return out
+
+
+def _text(comp, prop):
     try:
-        bodies = comp.bRepBodies.count > 0
+        return getattr(comp, prop) or ''
     except Exception:
-        bodies = True
-    return BL.Node(_comp_key(comp), comp.name, getattr(comp, 'partNumber', ''),
-                   getattr(comp, 'description', ''), attrs_of(comp), kids, bodies)
+        return ''
 
 
-def design_tree(design):
-    """The design's top-level occurrences, as buylist.Node trees."""
+def design_nodes(design):
+    """The design's components as buylist.Node (key -> Node), and the root
+    component's key."""
+    attrs = part_import_attrs(design)
     root = design.rootComponent
-    occs = root.occurrences
-    return [node_of(occs.item(i)) for i in range(occs.count)]
+    root_key = _comp_key(root)
+    nodes = {}
+    todo = [(root, root_key)]
+    while todo:
+        comp, key = todo.pop()
+        if key in nodes:
+            continue
+        node = nodes[key] = BL.Node(key, _text(comp, 'name'), _text(comp, 'partNumber'),
+                                    _text(comp, 'description'), attrs.get(key, {}))
+        if key != root_key and BL.identify(node)[0]:
+            continue                          # bought: its insides are part of it
+        counts = {}
+        try:
+            occs = comp.occurrences
+            for i in range(occs.count):
+                child = occs.item(i).component
+                ck = _comp_key(child)
+                counts[ck] = counts.get(ck, 0) + 1
+                if counts[ck] == 1 and ck not in nodes:
+                    todo.append((child, ck))
+        except Exception:
+            pass
+        node.uses = list(counts.items())
+        try:
+            node.has_bodies = comp.bRepBodies.count > 0
+        except Exception:
+            node.has_bodies = True
+    return nodes, root_key
 
 
 def design_name(app, design):

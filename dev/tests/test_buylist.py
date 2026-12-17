@@ -22,29 +22,36 @@ import partfetch as PF  # noqa: E402
 N = BL.Node
 
 
+def design(*nodes):
+    """key -> Node, with 'root' the design's root component."""
+    return dict((n.key, n) for n in nodes)
+
+
 def robot():
-    """A small robot: drivetrain with motors (whose STEP models have parts of
-    their own), channels, screws, a REV hub, an AndyMark wheel, an Offset
-    hub imported with Part Import, a McMaster screw and two plates."""
-    motor = lambda i: N('motor', '5203-2402-0019 Yellow Jacket:%d' % i, children=[  # noqa: E731
-        N('m-can', 'Can', children=[]), N('m-shaft', '2101-0008-0006 shaft')])
-    channel = lambda i: N('chan', '1120-0001-0048:%d' % i)  # noqa: E731
-    drive = N('drive', 'Drivetrain', children=[
-        motor(1), motor(2), channel(1), channel(2), channel(3),
-        N('wheel', 'am-4630_Wheel:1'), N('wheel', 'am-4630_Wheel:2'),
-        N('plate', 'Side plate:1'), N('plate', 'Side plate:2'),
-    ], has_bodies=False)
-    return [
-        drive,
-        N('hub', 'Control Hub:1', part_number='REV-31-1595'),
-        N('ofs', 'Hex hub:1', attrs={'maker': 'offset', 'sku': 'HEXH-HEX-007-05',
-                                     'page': 'https://offsetrobotics.com/p/hex-hub',
-                                     'title': '7mm Hex Hub'}),
-        N('mc', '91290A115_Socket Head Screw:1'),
-        N('mc', '91290A115_Socket Head Screw:2'),
-        N('print', 'Intake roller (printed):1'),
-        N('plx', 'PLX-07-0002-0300 Slide:1'),
-    ]
+    """A small robot: a drivetrain (used once) with two motors (whose STEP
+    models have parts of their own), three channels, two AndyMark wheels
+    and two plates; a REV hub, an Offset hub imported with Part Import, two
+    McMaster screws, a printed roller and a Plex slide."""
+    nodes = design(
+        N('root', 'Robot', uses=[('drive', 1), ('hub', 1), ('ofs', 1), ('mc', 2), ('print', 1),
+                                 ('plx', 1)], has_bodies=False),
+        N('drive', 'Drivetrain', uses=[('motor', 2), ('chan', 3), ('wheel', 2), ('plate', 2)],
+          has_bodies=False),
+        N('motor', '5203-2402-0019 Yellow Jacket', uses=[('m-can', 1), ('m-shaft', 1)]),
+        N('m-can', 'Can'), N('m-shaft', '2101-0008-0006 shaft'),
+        N('chan', '1120-0001-0048'), N('wheel', 'am-4630_Wheel'), N('plate', 'Side plate'),
+        N('hub', 'Control Hub', part_number='REV-31-1595'),
+        N('ofs', 'Hex hub', attrs={'maker': 'offset', 'sku': 'HEXH-HEX-007-05',
+                                   'page': 'https://offsetrobotics.com/p/hex-hub',
+                                   'title': '7mm Hex Hub'}),
+        N('mc', '91290A115_Socket Head Screw'),
+        N('print', 'Intake roller (printed)'),
+        N('plx', 'PLX-07-0002-0300 Slide'))
+    return nodes
+
+
+def collect(made=False):
+    return BL.collect(robot(), 'root', made)
 
 
 def by_sku(items):
@@ -74,7 +81,7 @@ def test_identify():
 
 
 def test_collect_counts_bought_parts_once():
-    items = BL.collect(robot())
+    items = collect()
     got = by_sku(items)
     assert got['5203-2402-0019'].qty == 2
     assert '2101-0008-0006' not in got           # inside the motor: part of it
@@ -87,13 +94,50 @@ def test_collect_counts_bought_parts_once():
     assert got['91290A115'].qty == 2 and got['91290A115'].maker == 'mcmaster'
     assert not any(i.maker == BL.MADE for i in items)
     # made parts too: one line per component
-    made = [i for i in BL.collect(robot(), include_made=True) if i.maker == BL.MADE]
+    made = [i for i in collect(True) if i.maker == BL.MADE]
     assert sorted((i.name, i.qty) for i in made) == [('Intake roller (printed)', 1),
                                                      ('Side plate', 2)], made
 
 
+def test_quantities_multiply_up_the_assembly():
+    # a swerve module used 4 times, with 2 motors and 6 screws each; the
+    # same screw also in the root, and a motor used inside a sub-module
+    nodes = design(
+        N('root', 'Robot', uses=[('swerve', 4), ('screw', 10)]),
+        N('swerve', 'Swerve module', uses=[('motor', 2), ('screw', 6), ('sub', 1)]),
+        N('sub', 'Gearbox', uses=[('motor', 1), ('gear', 3)]),
+        N('motor', '5203-2402-0019', uses=[('screw', 4)]),       # inside: not counted
+        N('screw', '2802-0004-0010'), N('gear', '2301-0008-0040 gear'))
+    got = by_sku(BL.collect(nodes, 'root'))
+    assert got['5203-2402-0019'].qty == 4 * (2 + 1)
+    assert got['2802-0004-0010'].qty == 10 + 4 * 6
+    assert got['2301-0008-0040'].qty == 4 * 3
+    # two components with the same SKU are one part
+    nodes = design(N('root', 'R', uses=[('a', 2), ('b', 3)]),
+                   N('a', '1120-0001-0048'), N('b', '1120-0001-0048 (copy)'))
+    assert by_sku(BL.collect(nodes, 'root'))['1120-0001-0048'].qty == 5
+
+
+def test_a_big_robot_is_quick():
+    # 40 sub-assemblies x 30 parts x 50 uses each: 60 000 occurrences,
+    # but only 1 241 components to read
+    import time
+    nodes = {'root': N('root', 'Robot', uses=[('asm%d' % i, 3) for i in range(40)])}
+    for i in range(40):
+        uses = []
+        for j in range(30):
+            k = 'p%d_%d' % (i, j)
+            nodes[k] = N(k, '%04d-%04d-%04d' % (1000 + j, i, 8))
+            uses.append((k, 50))
+        nodes['asm%d' % i] = N('asm%d' % i, 'Assembly %d' % i, uses=uses)
+    t = time.time()
+    items = BL.collect(nodes, 'root')
+    assert len(items) == 1200 and all(i.qty == 150 for i in items)
+    assert time.time() - t < 1.0, time.time() - t
+
+
 def test_names_and_links_offline():
-    items = BL.collect(robot())
+    items = collect()
     lib = tempfile.mkdtemp(prefix='parts_')
     try:
         os.makedirs(os.path.join(lib, 'goBILDA', '1120-0001-0048'))
@@ -120,7 +164,7 @@ def test_names_and_links_offline():
 
 
 def test_look_up_pages_and_cache():
-    items = BL.collect(robot())
+    items = collect()
     offset = PF.BY_KEY['offset'].search.format(q='HEXH-HEX-007-05')
     rev = 'https://www.revrobotics.com/rev-31-1595/'
     asked = []
@@ -147,17 +191,17 @@ def test_look_up_pages_and_cache():
         saved = json.load(open(cache))
         assert saved['rev-31-1595']['page'] == rev
         n = asked.count(rev)
-        again = BL.collect(robot())
+        again = collect()
         BL.look_up_pages(again, cache, opener)
         assert asked.count(rev) == n and by_sku(again)['REV-31-1595'].link == rev
         # offline (every page fails): nothing found, nothing remembered, no error
-        BL.look_up_pages(BL.collect(robot()), os.path.join(tmp, 'off.json'), lambda u: None)
+        BL.look_up_pages(collect(), os.path.join(tmp, 'off.json'), lambda u: None)
     finally:
         shutil.rmtree(tmp)
 
 
 def test_files():
-    items = BL.collect(robot(), include_made=True)
+    items = collect(True)
     BL.finish(items)
     tmp = tempfile.mkdtemp(prefix='bl_')
     try:

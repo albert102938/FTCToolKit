@@ -576,6 +576,7 @@ fusion.FeatureOperations = Ops
 fusion.CalculationAccuracy = types.SimpleNamespace(LowCalculationAccuracy=0)
 fusion.SweepFeatureInput = SweepFeatureInput
 fusion.Design = types.SimpleNamespace(cast=lambda x: x)
+fusion.Component = types.SimpleNamespace(cast=lambda x: x)
 
 
 class Axis(object):
@@ -1657,11 +1658,23 @@ class Attributes(object):
 
 
 class BLComp(object):
-    def __init__(self, name, part_number='', attrs=None, bodies=1, cid=None):
+    """A component for the Buy List: its own (native) occurrences, and a
+    count of how often its occurrences are read."""
+    reads = {}
+
+    def __init__(self, name, part_number='', attrs=None, bodies=1, uses=()):
         self.name, self.partNumber, self.description = name, part_number, ''
-        self.attributes = Attributes(dict((('FTCToolkit', k), v) for k, v in (attrs or {}).items()))
+        self.id = name
+        self.attrs = dict(attrs or {})
         self.bRepBodies = types.SimpleNamespace(count=bodies)
-        self.id = cid or name
+        self.kids = []
+        for comp, n in uses:
+            self.kids += [types.SimpleNamespace(component=comp)] * n
+
+    @property
+    def occurrences(self):
+        BLComp.reads[self.name] = BLComp.reads.get(self.name, 0) + 1
+        return Occs(self.kids)
 
 
 class Occs(object):
@@ -1673,26 +1686,38 @@ class Occs(object):
         return self.occs[i]
 
 
-def bl_occ(comp, children=()):
-    return types.SimpleNamespace(component=comp, childOccurrences=Occs(list(children)))
+class BLDesign(object):
+    def __init__(self, root):
+        self.rootComponent = root
+
+    def findAttributes(self, group, name):
+        out, todo, seen = [], [self.rootComponent], set()
+        while todo:
+            c = todo.pop()
+            if c.id in seen:
+                continue
+            seen.add(c.id)
+            if group == 'FTCToolkit' and name in c.attrs:
+                out.append(types.SimpleNamespace(parent=c, value=c.attrs[name]))
+            todo += [o.component for o in c.kids]
+        return out
 
 
 def test_buy_list():
     mod = load('FTCBuyList')
     tool = mod.tool
     BL, PF = mod.BL, mod.PF
-    chan = BLComp('1120-0001-0048')
-    motor = BLComp('5203-2402-0019 Yellow Jacket')
     shaft = BLComp('2101-0008-0006')
+    chan = BLComp('1120-0001-0048')
+    motor = BLComp('5203-2402-0019 Yellow Jacket', uses=[(shaft, 1)])
     plate = BLComp('Side plate')
     hub = BLComp('Hub', attrs={'maker': 'offset', 'sku': 'HEXH-HEX-007-05',
                                'page': 'https://offsetrobotics.com/p/hub', 'title': 'Hex Hub'})
-    drive = BLComp('Drivetrain', bodies=0)
-    occs = [bl_occ(drive, [bl_occ(chan), bl_occ(chan), bl_occ(motor, [bl_occ(shaft)]),
-                           bl_occ(plate), bl_occ(plate)]),
-            bl_occ(hub), bl_occ(BLComp('REV-41-1300 Motor')), bl_occ(BLComp('Mystery'))]
-    design = types.SimpleNamespace(rootComponent=types.SimpleNamespace(
-        name='Robot', occurrences=Occs(occs)))
+    drive = BLComp('Drivetrain', bodies=0, uses=[(chan, 2), (motor, 1), (plate, 2)])
+    root = BLComp('Robot', bodies=0, uses=[(drive, 1), (hub, 1), (BLComp('REV-41-1300 Motor'), 1),
+                                           (BLComp('Mystery'), 1)])
+    design = BLDesign(root)
+    BLComp.reads.clear()
     boxes, opened = [], []
     tool.app = types.SimpleNamespace(activeProduct=design,
                                      activeDocument=types.SimpleNamespace(name='Robot 2026 v12'))
@@ -1700,6 +1725,9 @@ def test_buy_list():
     out = tempfile.mkdtemp(prefix='buylist_')
     d, inputs = dialog(tool, {'folder': out, 'online': False, 'open': False})
     assert inputs.itemById('name').value == 'Robot 2026 - Buy list'
+    # each component read once; a bought part (the motor) not looked into
+    assert BLComp.reads == {'Robot': 1, 'Drivetrain': 1, 'Side plate': 1, 'Mystery': 1}, \
+        BLComp.reads
     assert tool.validate(d) == ''
     info = tool.info(d)
     assert '4 parts to buy (5 pieces) from 3 makers' in info, info
@@ -1731,7 +1759,7 @@ def test_buy_list():
         d = tool._refresh(inputs)
         asked = []
         real_look = BL.look_up_pages
-        BL.look_up_pages = lambda items, cache, opener=None, log=None: asked.append(
+        BL.look_up_pages = lambda items, cache, opener=None, log=None, **k: asked.append(
             sorted(i.sku for i in items if i.sku))
         try:
             tool.make(design, d)
@@ -1740,11 +1768,10 @@ def test_buy_list():
         assert asked and 'REV-41-1300' in asked[0]
     finally:
         mod.open_file, PF.default_library = real_open, real_lib
-    # an empty design, and a missing folder
-    tool.roots = []
-    assert 'nothing to list' in tool.validate(d)
-    tool.roots = [1]
+    # a missing folder, and an empty design
     assert 'folder' in tool.validate(dict(d, folder=''))
+    tool.nodes, tool.root_key = mod.design_nodes(BLDesign(BLComp('Empty')))
+    assert 'nothing to list' in tool.validate(d)
     tool.save(d)
     saved = json.load(open(tool.settings_file))
     assert saved['folder'] == out and 'name' not in saved

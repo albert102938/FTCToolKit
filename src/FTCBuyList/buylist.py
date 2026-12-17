@@ -8,8 +8,8 @@ with each part's name, SKU, quantity and a link to buy it, and written as
 an Excel workbook (.xlsx: one sheet with every maker, one sheet per maker)
 or a CSV file.
 
-The design is handed in as a tree of plain dicts (see ``Node``), so all of
-this runs and is tested without Fusion.
+The design is handed in as its components (see ``Node``), each read once
+however often it is used, so all of this runs and is tested without Fusion.
 """
 
 import csv
@@ -33,17 +33,17 @@ except ImportError:                    # pragma: no cover
 
 # -- what a part is ----------------------------------------------------------------
 class Node(object):
-    """One occurrence in the design: its component's name, part number,
-    description and Part Import attributes, and the occurrences inside it.
-    ``key`` says which component it is (two occurrences of one component
-    have the same key)."""
+    """One component of the design: its name, part number, description and
+    Part Import attributes, and ``uses``: [(component key, how many times it
+    is used directly in this one)]. Each component is read once, however
+    many times it is used, so a big robot is read quickly."""
 
-    def __init__(self, key, name, part_number='', description='', attrs=None, children=(),
+    def __init__(self, key, name, part_number='', description='', attrs=None, uses=(),
                  has_bodies=True):
         self.key, self.name = key, name
         self.part_number, self.description = part_number or '', description or ''
         self.attrs = attrs or {}
-        self.children = list(children)
+        self.uses = list(uses)
         self.has_bodies = has_bodies
 
 
@@ -118,41 +118,69 @@ class Item(object):
         self.names = set()        # the component names it was found under
 
 
-def collect(roots, include_made=False):
-    """The items of a design: bought parts by SKU (a part's insides are not
-    looked into), and, with include_made, parts with no SKU (plates,
-    printed parts: one per component)."""
-    items = {}
+def collect(nodes, root_key, include_made=False):
+    """The items of a design, from its components (``nodes``: key -> Node):
+    bought parts by SKU, each as many times as it is used in the whole
+    design (what is inside a bought part is not looked into), and, with
+    include_made, the parts with no SKU (plates, printed parts: one line per
+    component)."""
+    ident = {}
 
-    def add(key, maker, sku, node):
+    def sku_of(k):
+        if k not in ident:
+            ident[k] = identify(nodes[k]) if k in nodes else ('', '')
+        return ident[k]
+
+    # the components in an order where each comes after all that use it
+    order, seen = [], set([root_key])
+    stack = [(root_key, iter(nodes[root_key].uses if root_key in nodes else ()))]
+    while stack:
+        k, it = stack[-1]
+        nxt = next(it, None)
+        if nxt is None:
+            stack.pop()
+            order.append(k)
+            continue
+        ck = nxt[0]
+        if ck in seen or ck not in nodes:
+            continue
+        seen.add(ck)
+        bought = bool(sku_of(ck)[0])
+        stack.append((ck, iter(() if bought else nodes[ck].uses)))
+    order.reverse()
+
+    total = {root_key: 1}
+    for k in order:
+        n = total.get(k, 0)
+        if not n or (k != root_key and sku_of(k)[0]):
+            continue
+        for ck, times in nodes[k].uses:
+            if ck in nodes:
+                total[ck] = total.get(ck, 0) + n * times
+
+    items = {}
+    for k in order:
+        if k == root_key or not total.get(k):
+            continue
+        node = nodes[k]
+        sku, maker = sku_of(k)
+        if sku:
+            key = ('sku', sku.lower())
+        elif include_made and node.has_bodies:
+            key, maker = ('made', k), MADE
+        else:
+            continue
         it = items.get(key)
         if it is None:
             title = node.attrs.get('title', '')
-            it = items[key] = Item(maker, sku, title or clean_name(node.name, sku))
+            it = items[key] = Item(maker or OTHER, sku, title or clean_name(node.name, sku))
             it.official = bool(title)
-            it.link = node.attrs.get('page', '')
-        it.qty += 1
+        it.qty += total[k]
         it.names.add(clean_name(node.name, ''))
         if not it.name:
             it.name = clean_name(node.name, sku) or clean_name(node.name, '')
         if not it.link and node.attrs.get('page'):
             it.link = node.attrs['page']
-
-    def walk(node):
-        sku, maker = identify(node)
-        if sku:
-            add(('sku', sku.lower()), maker or OTHER, sku, node)
-            return                          # its pieces are part of it
-        if node.children:
-            for c in node.children:
-                walk(c)
-            if not (include_made and node.has_bodies):
-                return
-        if include_made and node.has_bodies:
-            add(('made', node.key), MADE, '', node)
-
-    for r in roots:
-        walk(r)
     return list(items.values())
 
 
@@ -226,10 +254,10 @@ def _product_page(maker, sku, opener=None):
     return {}
 
 
-def look_up_pages(items, cache_file=None, opener=None, log=None):
+def look_up_pages(items, cache_file=None, opener=None, log=None, workers=8):
     """The product page and name of each bought part, from the makers'
-    sites; remembered in cache_file, so the next list needs no internet. A
-    part not found keeps its search link."""
+    sites, several parts at once; remembered in cache_file, so the next list
+    needs no internet. A part not found keeps its search link."""
     say = log or (lambda m: None)
     cache = {}
     if cache_file and os.path.isfile(cache_file):
@@ -238,20 +266,30 @@ def look_up_pages(items, cache_file=None, opener=None, log=None):
                 cache = json.load(f)
         except Exception:
             cache = {}
+    todo = [it for it in items
+            if it.sku and not (it.link and it.official) and
+            it.maker in ('gobilda', 'rev', 'andymark', 'offset', 'plex')]
+    ask, asked = [], set()
+    for it in todo:
+        k = it.sku.lower()
+        if k not in cache and k not in asked:
+            asked.add(k)
+            ask.append(it)
     changed = False
-    for it in items:
-        if not it.sku or (it.link and it.official) or \
-                it.maker not in ('gobilda', 'rev', 'andymark', 'offset', 'plex'):
-            continue
-        hit = cache.get(it.sku.lower())
-        if hit is None:
-            say('Looking up %s' % it.sku)
-            try:
-                hit = _product_page(it.maker, it.sku, opener)
-            except Exception:
-                continue                # offline: try again next time
-            cache[it.sku.lower()] = hit
-            changed = True
+    if ask:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(ask)))) as pool:
+            jobs = dict((pool.submit(_product_page, it.maker, it.sku, opener), it) for it in ask)
+            for job in as_completed(jobs):
+                it = jobs[job]
+                say('Looked up %s' % it.sku)
+                try:
+                    cache[it.sku.lower()] = job.result()
+                    changed = True
+                except Exception:
+                    pass                # offline: try again next time
+    for it in todo:
+        hit = cache.get(it.sku.lower()) or {}
         if hit.get('page') and not it.link:
             it.link = hit['page']
         if hit.get('title') and not it.official:
@@ -263,6 +301,7 @@ def look_up_pages(items, cache_file=None, opener=None, log=None):
                 json.dump(cache, f, indent=1)
         except Exception:
             pass
+    return len(ask)
 
 
 def finish(items):
