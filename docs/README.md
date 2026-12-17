@@ -22,4 +22,4 @@ The pictures in [`img`](img) are drawn from the tools' own geometry by
 Download the tools from the [downloads](../downloads) folder, or go back to
 the [main page](../README.md), which also has the licence and disclaimer.
 
-<!-- folder description: User guide: a page for each tool, install, troubleshooting, what's new; set 2026-12-17 20:19:59 -->
+<!-- folder description: User guide: a page for each tool, install, troubleshooting, what's new; set 2026-12-17 20:32:11 -->
