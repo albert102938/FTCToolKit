@@ -256,21 +256,6 @@ def iso_icon(scene, pad=0.5, turn=None):
     return make
 
 
-def import_icon():
-    base = iso_icon(TC.import_scene, turn=0.0)
-
-    def make(px):
-        # the channel in the lower right, the arrow above it on the left
-        img = base(px).resize((int(px * 0.78), int(px * 0.78)), Image.LANCZOS)
-        out = Image.new('RGBA', (px, px), (0, 0, 0, 0))
-        out.paste(img, (px - img.width, px - img.height), img)
-        k = px / 32.0
-        big = out.resize((px * 4, px * 4), Image.LANCZOS)
-        TC.import_arrow(big, (1 * k * 4, 0, 14 * k * 4, 17 * k * 4), lw=int(max(3, 2.0 * k * 4)))
-        return big.resize((px, px), Image.LANCZOS)
-    return make
-
-
 ICONS = {'FTCGears': iso_icon(TC.gear_scene), 'FTCPulleys': iso_icon(TC.pulley_scene),
          'FTCBelts': iso_icon(TC.belt_scene), 'FTCSprockets': iso_icon(TC.sprocket_scene),
          'FTCChains': iso_icon(TC.chain_scene),
@@ -278,7 +263,7 @@ ICONS = {'FTCGears': iso_icon(TC.gear_scene), 'FTCPulleys': iso_icon(TC.pulley_s
          'FTCSpacers': iso_icon(TC.spacer_scene, turn=0.0),
          'FTCStandoffs': iso_icon(TC.standoff_scene, turn=0.0),
          'FTCExportDXF': iso_icon(TC.export_scene, turn=-0.5),
-         'FTCPartImport': import_icon()}
+         'FTCPartImport': lambda px: TC.import_symbol(px, px)}
 
 
 def main(names=None):

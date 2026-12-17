@@ -151,15 +151,10 @@ def heroes():
               ('standoffs', 'Standoffs', TC.standoff_scene(False)),
               ('exportdxf', 'DXF Export',
                [[TC.rot_solid(x, -0.5) for x in g] for g in TC.export_scene(False)]),
-              ('partimport', 'Part Import', TC.import_scene(False))]
+              ('partimport', 'Part Import', None)]
     tiles = []
     for key, label, groups in scenes:
-        im = iso(groups, 720, 420)
-        if key == 'partimport':        # the channel, with the download arrow by it
-            small = im.resize((int(im.width * 0.8), int(im.height * 0.8)), Image.LANCZOS)
-            im = Image.new('RGBA', im.size, (0, 0, 0, 0))
-            im.paste(small, (im.width - small.width - 60, im.height - small.height), small)
-            TC.import_arrow(im, (150, 30, 290, 230), lw=14)
+        im = iso(groups, 720, 420) if groups else TC.import_symbol(720, 420, size=330)
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.paste(im, (0, 0), im)
         if key != 'autopocket':        # its guide uses the before / after picture
