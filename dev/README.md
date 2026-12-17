@@ -269,3 +269,5 @@ python dev/tools/build.py
   part from its STEP file (the gecko wheel in the Part Import picture, kept
   in `dev/tools/assets`). They need `pip install cadquery-ocp`; nothing
   else does.
+
+<!-- folder description: Development: tests, build script and picture tools; set 2026-12-17 20:19:58 -->
