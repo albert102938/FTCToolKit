@@ -62,6 +62,10 @@ for long, press **Stop** (nothing is added), then send
 `FTCToolkit/AutoPocket/last_run.log`: it records how long each step took,
 as it happens.
 
+**On a Mac** there is no progress window and no **Stop**: Fusion shows its
+busy cursor until the pockets are cut. (On a Mac, the progress window can
+stop the cut half way, so Auto Pocket does without it.)
+
 Use **Operation → Cut through plate** (the default) or **Cut to depth**:
 they need no sketch and are the fastest. *Sketch only* is the slow one on
 big plates. Turning off *Live preview* while you change many values also
@@ -119,3 +123,8 @@ your team's copy) with:
 4. **Auto Pocket only:** also `FTCToolkit/AutoPocket/last_plate.json`. It
    holds the plate's outline and your settings, so the problem can be
    reproduced exactly without your design.
+
+If the add-in's folder can't be written to (on a Mac, a folder in
+*Downloads*, *Desktop* or *Documents* that Fusion has no permission for),
+Auto Pocket keeps these files in *~/Library/Application Support/FTC
+Toolkit/Auto Pocket* instead; its error message says where they are.

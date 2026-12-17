@@ -1107,6 +1107,56 @@ def test_stop_while_building_adds_nothing():
     assert comp.timeline == [] and comp.sketches.made == []
 
 
+def test_progress_dialog_on_mac_and_windows():
+    """Windows: the dialog, with Stop. Mac: no dialog and no event pumping
+    (the cut runs to the end). A Stop reported before anyone could press it
+    is never obeyed."""
+    import importlib
+    core = sys.modules['adsk.core']
+    for n in ('CommandCreatedEventHandler', 'CommandEventHandler', 'InputChangedEventHandler',
+              'ValidateInputsEventHandler'):
+        if not hasattr(core, n):
+            setattr(core, n, object)
+    AP = importlib.import_module('AutoPocket.AutoPocket')
+    pumped = []
+    sys.modules['adsk'].doEvents = lambda: pumped.append(1)
+
+    class PD(object):
+        def __init__(self, cancelled):
+            self.wasCancelled, self.shown = cancelled, 0
+
+        def show(self, *a):
+            self.shown += 1
+
+        def hide(self):
+            pass
+    made = []
+
+    def ui(cancelled):
+        def create():
+            made.append(PD(cancelled))
+            return made[-1]
+        return types.SimpleNamespace(createProgressDialog=create)
+    AP._ui = ui(False)
+    p = AP.Progress(enabled=True)               # Windows
+    assert p('step', 0, 3) is True and made[-1].shown == 1 and pumped
+    made[-1].wasCancelled = True                # the user presses Stop
+    assert p('step', 1, 3) is False
+    AP._ui = ui(True)                           # "cancelled" from the start
+    p = AP.Progress(enabled=True)
+    assert p('step', 0, 3) is True and p('step', 1, 3) is True
+    del pumped[:]
+    AP._ui = ui(False)
+    n = len(made)
+    p = AP.Progress(enabled=False)              # a Mac
+    assert p('step', 0, 3) is True and len(made) == n and not pumped
+    p.hide()
+    AP.MAC = True
+    assert AP.Progress().pd is None
+    AP.MAC = sys.platform == 'darwin'
+    assert os.path.isdir(AP.DATA)
+
+
 def test_sliver_edges_in_outline():
     """CAD files can have edges under a micron long where arcs meet. They
     must not become loops of their own and push the outline out."""
@@ -1147,4 +1197,5 @@ if __name__ == '__main__':
     test_refused_combine_falls_back_to_sketches()
     test_stop_while_building_adds_nothing()
     test_sliver_edges_in_outline()
+    test_progress_dialog_on_mac_and_windows()
     print('bridge mock ok')

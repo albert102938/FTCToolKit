@@ -9,6 +9,8 @@ import json
 import math
 import os
 import random
+import sys
+import tempfile
 import time
 import traceback
 
@@ -27,11 +29,38 @@ WORKSPACE_ID = 'FusionSolidEnvironment'
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.join(HERE, 'resources')
-SETTINGS_FILE = os.path.join(HERE, 'settings.json')
+MAC = sys.platform == 'darwin'
+
+
+def _data_dir():
+    """Where settings and logs go: next to the add-in, or, where that folder
+    can't be written (a Mac keeps Fusion out of Downloads, Desktop and
+    Documents unless allowed), a folder of the user's own."""
+    try:
+        probe = os.path.join(HERE, '.write_test')
+        with open(probe, 'w') as f:
+            f.write('ok')
+        os.remove(probe)
+        return HERE
+    except Exception:
+        pass
+    home = os.path.expanduser('~')
+    base = (os.path.join(home, 'Library', 'Application Support') if MAC else
+            os.environ.get('APPDATA') or tempfile.gettempdir())
+    folder = os.path.join(base, 'FTC Toolkit', 'Auto Pocket')
+    try:
+        os.makedirs(folder, exist_ok=True)
+        return folder
+    except Exception:
+        return tempfile.gettempdir()
+
+
+DATA = _data_dir()
+SETTINGS_FILE = os.path.join(DATA, 'settings.json')
 SETTINGS_VERSION = 3
-LOG_FILE = os.path.join(HERE, 'last_run.log')
+LOG_FILE = os.path.join(DATA, 'last_run.log')
 # the plate and settings of the last run, to reproduce a problem outside Fusion
-CASE_FILE = os.path.join(HERE, 'last_plate.json')
+CASE_FILE = os.path.join(DATA, 'last_plate.json')
 
 OPERATIONS = [
     ('through', 'Cut through plate (fastest)'),
@@ -352,11 +381,21 @@ def execute(inputs, final):
 
 
 class Progress(object):
-    """Fusion's progress dialog, with a Stop button."""
+    """Fusion's progress dialog, with a Stop button.
 
-    def __init__(self):
+    Not on a Mac: there, letting Fusion handle its events (``adsk.doEvents``)
+    while the command runs, which the dialog needs to be redrawn and to see
+    Stop, can stop the cut half way; the cut runs without the dialog. A Stop
+    reported before the user could press it is ignored, too."""
+
+    def __init__(self, enabled=None):
         self.pd = None
         self.shown = False
+        self.trust_stop = True
+        if enabled is None:
+            enabled = not MAC
+        if not enabled:
+            return
         try:
             pd = _ui.createProgressDialog()
             pd.isCancelButtonShown = True
@@ -371,7 +410,8 @@ class Progress(object):
         if self.pd is None:
             return True
         try:
-            if not self.shown:
+            first = not self.shown
+            if first:
                 self.pd.show(CMD_NAME, text, 0, max(1, maximum), 0)
                 self.shown = True
             else:
@@ -379,7 +419,12 @@ class Progress(object):
                 self.pd.message = text
             self.pd.progressValue = min(value, max(1, maximum))
             adsk.doEvents()
-            return not self.pd.wasCancelled
+            stop = bool(self.pd.wasCancelled)
+            if first and stop:
+                # "cancelled" before anyone could press Stop: this Fusion
+                # reports it wrongly; never stop on it
+                self.trust_stop = False
+            return not (stop and self.trust_stop)
         except Exception:
             return True
 
@@ -450,7 +495,9 @@ class ExecuteHandler(adsk.core.CommandEventHandler):
         except Exception:
             args.executeFailed = True
             args.executeFailedMessage = 'Auto Pocket failed.'
-            _ui.messageBox('Auto Pocket failed:\n' + traceback.format_exc())
+            _ui.messageBox('Auto Pocket failed:\n%s\nThe steps are in %s - please send that '
+                           'file and %s.' % (traceback.format_exc(), LOG_FILE,
+                                             os.path.basename(CASE_FILE)))
 
 
 class PreviewHandler(adsk.core.CommandEventHandler):

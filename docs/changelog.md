@@ -4,6 +4,12 @@
 
 ## Next version (not released yet)
 
+* **Auto Pocket on a Mac:** the cut no longer runs with the progress window
+  (on a Mac it could stop the cut half way, so nothing was pocketed); Fusion
+  shows its busy cursor instead. Everywhere, a Stop reported before anyone
+  could press it is ignored. Where the add-in's folder can't be written,
+  the log and the last plate go to a folder of the user's own, and the
+  error message says where.
 * New tool, **Part Import**: paste the link of a goBILDA, REV Robotics or
   AndyMark part's page (or type its SKU) and its STEP model is downloaded,
   unzipped and imported into your design. Pages with several models (all
