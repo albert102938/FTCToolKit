@@ -101,6 +101,14 @@ keep their CAD in a Google Drive folder. For those:
    imported. The tool waits up to 10 minutes. If your browser asks where to
    save, choose Downloads.
 
+## Whose models these are
+
+The models are the makers' own, downloaded from their websites, and stay
+under each maker's terms (Offset Robotics': CC BY-NC-SA 4.0, no commercial
+use). FTC Toolkit's MIT licence covers only the add-in, not the models.
+Using them for your own robot is what they are published for; check the
+maker's terms before sharing or selling them.
+
 ## The parts library
 
 Every part downloaded is kept on your computer, in **Documents → FTC

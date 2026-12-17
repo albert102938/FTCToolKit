@@ -106,3 +106,32 @@ See [troubleshooting](docs/troubleshooting.md). The most common fixes:
   the single add-ins, not both, or you get two buttons for the same tool.
 * Current version: **v1.3**. What changed: [what's new](docs/changelog.md).
 * For developers: [dev/README.md](dev/README.md).
+
+## Support the project
+
+FTC Toolkit is free and will stay free for every FTC team. If it saved your
+team time and you want to help keep it going:
+
+* Tell other teams about it, and star the repository.
+* Report bugs and ideas in [Issues](https://github.com/albert102938/FTCToolKit/issues).
+
+Made by Albert Comanescu, FTC team 25538 ARRA.
+Questions or want to collaborate: on Discord, **albert_102938**.
+
+## Disclaimer
+
+FTC Toolkit is an independent, community project. It is **not affiliated with,
+endorsed by or sponsored by** FIRST, goBILDA, REV Robotics, AndyMark, Offset
+Robotics, Plex, Studica or Autodesk. All product names and trademarks belong to
+their owners and are used only to say which parts the tools work with.
+
+Part Import downloads the models that those makers publish on their own
+websites. The models stay under each maker's own terms. Check the terms before
+you use them for anything other than your own robot.
+
+Always check generated parts (dimensions, tolerances, fit) before cutting or
+printing them. The software is provided as is, without warranty.
+
+## License
+
+[MIT](LICENSE).
