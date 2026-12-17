@@ -18,5 +18,7 @@ button (↓).
 | [FTCPartImport.zip](FTCPartImport.zip) | Only Part Import |
 | [FTCBuyList.zip](FTCBuyList.zip) | Only Buy List |
 
+Every ZIP has the MIT licence (`LICENSE`) in it.
+
 Install either the toolkit or the single add-ins, not both. How to install:
 [installation guide](../docs/install.md).
