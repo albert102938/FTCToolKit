@@ -341,6 +341,42 @@ def import_symbol(w, h, size=None, at=None):
     return img.resize((w, h), Image.LANCZOS)
 
 
+def buylist_symbol(w, h, size=None, at=None):
+    """Buy List: a clipboard with a checked list, flat, in the other icons'
+    blue and dark edge (see ``import_symbol``)."""
+    from PIL import Image, ImageDraw
+    ss = 8
+    size = size or min(w, h)
+    ox, oy = at if at is not None else ((w - size) / 2.0, (h - size) / 2.0)
+    k = size * ss / 32.0
+    img = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    P = lambda x, y: ((ox * ss) + x * k, (oy * ss) + y * k)  # noqa: E731
+    lw = max(1, int(round(0.95 * k)))
+    edge = EDGE + (255,)
+    # the board, and its paper
+    d.rounded_rectangle([P(4.5, 3.5), P(27.5, 30.5)], radius=2.2 * k, fill=BLUE_WALL + (255,),
+                        outline=edge, width=lw)
+    d.rectangle([P(7.5, 6.5), P(24.5, 27.5)], fill=(255, 255, 255, 255), outline=edge, width=lw)
+    # the clip
+    d.rounded_rectangle([P(11.0, 1.5), P(21.0, 6.5)], radius=1.2 * k, fill=BLUE_TOP + (255,),
+                        outline=edge, width=lw)
+    # three lines, each ticked
+    for y in (11.5, 17.0, 22.5):
+        d.line([P(10.0, y), P(11.6, y + 1.6), P(14.2, y - 1.6)], fill=BLUE_WALL + (255,),
+               width=int(round(1.5 * k)), joint='curve')
+        d.line([P(16.0, y), P(22.0, y)], fill=edge, width=int(round(1.4 * k)))
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def buylist_clip():
+    from PIL import Image
+    img = Image.new('RGBA', (W, H), (255, 255, 255, 255))
+    sym = buylist_symbol(W, H, size=140)
+    img.paste(sym, (0, 0), sym)
+    return img
+
+
 def rot_solid(s, ang):
     r = lambda p: S.rot(p, ang)
     out = Solid([r(p) for p in s.outer], [], s.z0, s.z1, s.top, s.wall)
@@ -500,6 +536,7 @@ CLIPS = {
     'FTCStandoffs': standoffs_clip,
     'FTCExportDXF': export_clip,
     'FTCPartImport': import_clip,
+    'FTCBuyList': buylist_clip,
 }
 
 

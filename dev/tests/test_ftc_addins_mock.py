@@ -1485,7 +1485,8 @@ def test_part_import():
         got = []
         PF.get = lambda part, index=None, library=None, opener=None, log=None, **k: \
             got.append((part.sku, index, library)) or '/lib/am-5139.STEP'
-        occ = types.SimpleNamespace(component=types.SimpleNamespace(name='am-5139 43T 20DP'))
+        occ = types.SimpleNamespace(component=types.SimpleNamespace(name='am-5139 43T 20DP',
+                                                                    attributes=Attributes()))
 
         class IM(object):
             def createSTEPImportOptions(self, path):
@@ -1510,6 +1511,11 @@ def test_part_import():
         tool.import_now(fired[0][1])
         assert im.args == (('opts', '/lib/am-5139.STEP'), active)
         assert occ.component.name == 'am-5139 43T'
+        # what it is, for the Buy List
+        attrs = occ.component.attributes
+        assert attrs.itemByName('FTCToolkit', 'sku').value == 'am-5139'
+        assert attrs.itemByName('FTCToolkit', 'maker').value == 'andymark'
+        assert attrs.itemByName('FTCToolkit', 'page').value == 'https://x/gears'
         # the library folder is a setting; the part is not
         tool.save(d)
         saved = json.load(open(tool.settings_file))
@@ -1632,6 +1638,116 @@ def test_part_import():
     assert not mod.complete('1120-0001') and mod.complete('1120-0001-0048')
     assert mod.complete('HEXH-HEX-007-05') and not mod.complete('HEXH-HEX')
     assert mod.complete('PLX-07-0002-0300') and not mod.complete('PLX-07-0002')
+
+
+class Attributes(object):
+    """A component's attributes (group, name -> value)."""
+
+    def __init__(self, values=None):
+        self.d = dict(values or {})
+
+    def itemByName(self, group, name):
+        if (group, name) not in self.d:
+            return None
+        a = types.SimpleNamespace(value=self.d[(group, name)])
+        return a
+
+    def add(self, group, name, value):
+        self.d[(group, name)] = value
+
+
+class BLComp(object):
+    def __init__(self, name, part_number='', attrs=None, bodies=1, cid=None):
+        self.name, self.partNumber, self.description = name, part_number, ''
+        self.attributes = Attributes(dict((('FTCToolkit', k), v) for k, v in (attrs or {}).items()))
+        self.bRepBodies = types.SimpleNamespace(count=bodies)
+        self.id = cid or name
+
+
+class Occs(object):
+    def __init__(self, occs):
+        self.occs = occs
+        self.count = len(occs)
+
+    def item(self, i):
+        return self.occs[i]
+
+
+def bl_occ(comp, children=()):
+    return types.SimpleNamespace(component=comp, childOccurrences=Occs(list(children)))
+
+
+def test_buy_list():
+    mod = load('FTCBuyList')
+    tool = mod.tool
+    BL, PF = mod.BL, mod.PF
+    chan = BLComp('1120-0001-0048')
+    motor = BLComp('5203-2402-0019 Yellow Jacket')
+    shaft = BLComp('2101-0008-0006')
+    plate = BLComp('Side plate')
+    hub = BLComp('Hub', attrs={'maker': 'offset', 'sku': 'HEXH-HEX-007-05',
+                               'page': 'https://offsetrobotics.com/p/hub', 'title': 'Hex Hub'})
+    drive = BLComp('Drivetrain', bodies=0)
+    occs = [bl_occ(drive, [bl_occ(chan), bl_occ(chan), bl_occ(motor, [bl_occ(shaft)]),
+                           bl_occ(plate), bl_occ(plate)]),
+            bl_occ(hub), bl_occ(BLComp('REV-41-1300 Motor')), bl_occ(BLComp('Mystery'))]
+    design = types.SimpleNamespace(rootComponent=types.SimpleNamespace(
+        name='Robot', occurrences=Occs(occs)))
+    boxes, opened = [], []
+    tool.app = types.SimpleNamespace(activeProduct=design,
+                                     activeDocument=types.SimpleNamespace(name='Robot 2026 v12'))
+    tool.ui = types.SimpleNamespace(messageBox=lambda *a: boxes.append(a[0]))
+    out = tempfile.mkdtemp(prefix='buylist_')
+    d, inputs = dialog(tool, {'folder': out, 'online': False, 'open': False})
+    assert inputs.itemById('name').value == 'Robot 2026 - Buy list'
+    assert tool.validate(d) == ''
+    info = tool.info(d)
+    assert '4 parts to buy (5 pieces) from 3 makers' in info, info
+    assert 'goBILDA: 2 parts, 3 pieces' in info
+    assert 'Offset Robotics: 1 part, 1 piece' in info and 'Made' not in info
+    real_open, real_lib = mod.open_file, PF.default_library
+    mod.open_file = opened.append
+    PF.default_library = lambda: os.path.join(out, 'no library')
+    try:
+        tool.make(design, d)
+        path = os.path.join(out, 'Robot 2026 - Buy list.xlsx')
+        assert os.path.isfile(path) and 'Saved as' in boxes[-1] and not opened
+        # made parts too, as CSV, opened when done
+        inputs.itemById('made').value = True
+        inputs.itemById('open').value = True
+        dd = inputs.itemById('format')
+        for it in dd.listItems.items:
+            it.isSelected = it.name.startswith('CSV')
+        d = tool._refresh(inputs)
+        assert d['format'] == 'csv' and 'Made parts' in tool.info(d)
+        tool.make(design, d)
+        path = os.path.join(out, 'Robot 2026 - Buy list.csv')
+        assert opened == [path]
+        text = open(path, encoding='utf-8-sig').read()
+        assert 'Side plate' in text and 'https://offsetrobotics.com/p/hub' in text
+        assert '2101-0008-0006' not in text           # inside the motor
+        # online: the parts are looked up (here: a site that never answers)
+        inputs.itemById('online').value = True
+        d = tool._refresh(inputs)
+        asked = []
+        real_look = BL.look_up_pages
+        BL.look_up_pages = lambda items, cache, opener=None, log=None: asked.append(
+            sorted(i.sku for i in items if i.sku))
+        try:
+            tool.make(design, d)
+        finally:
+            BL.look_up_pages = real_look
+        assert asked and 'REV-41-1300' in asked[0]
+    finally:
+        mod.open_file, PF.default_library = real_open, real_lib
+    # an empty design, and a missing folder
+    tool.roots = []
+    assert 'nothing to list' in tool.validate(d)
+    tool.roots = [1]
+    assert 'folder' in tool.validate(dict(d, folder=''))
+    tool.save(d)
+    saved = json.load(open(tool.settings_file))
+    assert saved['folder'] == out and 'name' not in saved
 
 
 def test_build_gives_each_generator_ftccad():

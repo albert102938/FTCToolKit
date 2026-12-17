@@ -1,8 +1,8 @@
 # FTC Toolkit for Fusion 360
 
-Ten tools for FTC robots, on one panel in Fusion 360:
+Eleven tools for FTC robots, on one panel in Fusion 360:
 
-![Auto Pocket, gears, pulleys, belts, sprockets, chains, spacers, standoffs, DXF export and part import](docs/img/tools.png)
+![Auto Pocket, gears, pulleys, belts, sprockets, chains, spacers, standoffs, DXF export, part import and buy list](docs/img/tools.png)
 
 | | Tool | What it does | Guide |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Ten tools for FTC robots, on one panel in Fusion 360:
 | <img src="src/FTCStandoffs/resources/32x32@2x.png" width="40"> | **Standoffs** | goBILDA round 6 mm or 8 mm REX standoffs on the holes you pick, square to the plate, in the lengths goBILDA sells | [Standoffs guide](docs/standoffs.md) |
 | <img src="src/FTCExportDXF/resources/32x32@2x.png" width="40"> | **DXF Export** | Exports many plates at once, one DXF per plate, into one folder for the CNC | [DXF Export guide](docs/export-dxf.md) |
 | <img src="src/FTCPartImport/resources/32x32@2x.png" width="40"> | **Part Import** | Paste the link of a goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part (or its SKU): its STEP model is downloaded, unzipped and imported | [Part Import guide](docs/part-import.md) |
+| <img src="src/FTCBuyList/resources/32x32@2x.png" width="40"> | **Buy List** | Lists every bought part in the design with its SKU, name, quantity and link, grouped by maker, as an Excel or CSV file | [Buy List guide](docs/buy-list.md) |
 
 Every part fits goBILDA hardware out of the box: the default shaft hole is
 goBILDA's **8 mm REX** shaft, and gears, pulleys and sprockets can get
@@ -73,6 +74,7 @@ you already have.
 * **goBILDA standoffs between two plates:** [Standoffs](docs/standoffs.md).
 * **Plates ready to be cut on the CNC:** [DXF Export](docs/export-dxf.md).
 * **A goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part in my design:** [Part Import](docs/part-import.md).
+* **The list of parts to order for my robot:** [Buy List](docs/buy-list.md).
 
 ## Something not working?
 

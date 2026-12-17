@@ -210,11 +210,11 @@ def test_toolkit():
     ui = APP.userInterface
     kit.run(None)
     tools = sorted(ui.defs)
-    assert len(tools) == 10 and all(i.startswith('FTCToolkit_') for i in tools), tools
+    assert len(tools) == 11 and all(i.startswith('FTCToolkit_') for i in tools), tools
     keys = [k for k, _f in kit.TOOLS]
     names = [ui.defs[kit._cmd_id(k)].name for k in keys]
-    assert names == ['Auto Pocket', 'DXF Export', 'Part Import', 'Gear Generator', 'Pulley Generator',
-                     'Belt Generator', 'Sprocket Generator', 'Chain Generator',
+    assert names == ['Auto Pocket', 'DXF Export', 'Part Import', 'Buy List', 'Gear Generator',
+                     'Pulley Generator', 'Belt Generator', 'Sprocket Generator', 'Chain Generator',
                      'Spacer Generator', 'Standoff Generator'], names
     for i in tools:
         assert os.path.isfile(os.path.join(ui.defs[i].resourceFolder, '32x32.png')), i
@@ -245,6 +245,18 @@ def test_toolkit():
     assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in want]
     kit.stop(None)
     assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
+    assert json.load(open(kit.SETTINGS_FILE))['known'] == keys
+
+    # settings saved by v1.2 (no list of known tools): the tools added since
+    # start pinned, the ones the user unpinned stay unpinned
+    old = [k for k in keys if k not in ('belts', 'buylist')]
+    json.dump({'pins': old}, open(kit.SETTINGS_FILE, 'w'))
+    kit._settings.clear()
+    kit._settings.update(kit._load_settings())
+    kit.run(None)
+    pinned = [c.id for c in _ftc(ui).ctrls if c.isPromoted]
+    assert kit._cmd_id('buylist') in pinned and kit._cmd_id('belts') not in pinned
+    kit.stop(None)
 
     # a Fusion that can't add a panel: every tool in the Create drop-down
     tab = ui.workspaces.itemById('x').toolbarTabs.itemById('SolidTab')

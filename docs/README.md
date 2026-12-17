@@ -11,6 +11,7 @@
 * [Standoffs](standoffs.md): goBILDA standoffs on the holes you pick
 * [DXF Export](export-dxf.md): plates to DXF files for CNC
 * [Part Import](part-import.md): goBILDA, REV, AndyMark, Offset Robotics, Plex and Studica parts from a link or SKU
+* [Buy List](buy-list.md): every part to order, with SKU, quantity and link, grouped by maker
 * [Shafts, mounting holes and hubs](shafts-and-mounting.md)
 * [Troubleshooting](troubleshooting.md)
 * [What's new](changelog.md): the changes in each version

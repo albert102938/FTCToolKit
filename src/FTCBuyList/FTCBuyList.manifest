@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "31f6e6c1-03c9-477a-81ee-edc0aba7417b",
+	"author": "",
+	"description": {
+		"": "FTC Buy List: lists every part in the design to buy (name, SKU, quantity, link), grouped by maker (goBILDA, REV, AndyMark, ...), saved as an Excel or CSV file. Made for FTC teams."
+	},
+	"version": "1.2.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

@@ -4,7 +4,7 @@
 	"id": "9bc81af3-72a5-43a4-afa0-e8bafb545b75",
 	"author": "",
 	"description": {
-		"": "FTC Toolkit: Auto Pocket and the gear, pulley, belt, sprocket and chain generators behind one button, with a small menu to pick the tool. Made for FTC teams."
+		"": "FTC Toolkit: Auto Pocket, DXF Export, Part Import, Buy List and the gear, pulley, belt, sprocket, chain, spacer and standoff generators on one FTC ToolKit panel. Made for FTC teams."
 	},
 	"version": "1.2.0",
 	"runOnStartup": true,

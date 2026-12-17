@@ -209,7 +209,10 @@ class ImportTool(addin.Tool):
                 return
         # Fusion can't import from inside a command's events: the import is
         # done just after the command has ended (see ImportNow)
-        self.app.fireCustomEvent(self.event_id, json.dumps({'step': step, 'name': name}))
+        job = {'step': step, 'name': name}
+        if not d['local']:
+            job['info'] = part_info(part, m)
+        self.app.fireCustomEvent(self.event_id, json.dumps(job))
 
     # -- sites that want a sign-in: the user's browser downloads the file -------------
     def from_browser(self, part, m, need, library, name):
@@ -259,7 +262,8 @@ class ImportTool(addin.Tool):
         if self.waiting != ticket:
             return
         try:
-            job = {'step': PF.store(part, m, path, library), 'name': name}
+            job = {'step': PF.store(part, m, path, library), 'name': name,
+                   'info': part_info(part, m)}
             try:
                 os.remove(path)               # moved into the library, not left in Downloads
             except Exception:
@@ -316,6 +320,8 @@ class ImportTool(addin.Tool):
                     occ.component.name = job['name']
                 except Exception:
                     pass
+            if occ is not None and job.get('info'):
+                remember(occ.component, job['info'])
             try:
                 self.app.activeViewport.fit()
             except Exception:
@@ -326,6 +332,37 @@ class ImportTool(addin.Tool):
                                'also be opened with File > Open.'
                                % (self.NAME, traceback.format_exc(),
                                   json.loads(info).get('step', '') if info else ''))
+
+
+ATTR_GROUP = 'FTCToolkit'
+
+
+def part_info(part, model=None):
+    """What the Buy List needs to know of an imported part."""
+    sku = (model.sku if model and model.sku else '') or part.sku
+    maker = PF.file_vendor(part, model).key if model is not None else part.vendor.key
+    if maker not in PF.BY_KEY:
+        maker = part.vendor.key
+    title = part.title
+    if model is not None and len(part.models) > 1 and model.label != title:
+        title = '%s (%s)' % (title, model.label) if title else model.label
+    return {'maker': maker, 'sku': sku or '', 'page': part.page or '', 'title': title or ''}
+
+
+def remember(comp, info):
+    """Record maker, SKU, page and title on the component (Fusion keeps them
+    in the design), for the Buy List."""
+    for key, value in info.items():
+        if not value:
+            continue
+        try:
+            a = comp.attributes.itemByName(ATTR_GROUP, key)
+            if a is not None:
+                a.value = value
+            else:
+                comp.attributes.add(ATTR_GROUP, key, value)
+        except Exception:
+            pass
 
 
 def complete(text):

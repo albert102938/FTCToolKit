@@ -3,7 +3,7 @@
 The toolkit adds an **FTC ToolKit** panel to the Solid tab. Every tool is in
 the panel's drop-down and, at first, pinned to the panel as a button:
 
-    Auto Pocket, DXF Export, Part Import, and the Gear, Pulley, Belt,
+    Auto Pocket, DXF Export, Part Import, Buy List, and the Gear, Pulley, Belt,
     Sprocket, Chain, Spacer and Standoff generators.
 
 The user can pin or unpin any of them, or give it a keyboard shortcut, with
@@ -34,6 +34,7 @@ from .FTCSpacers import FTCSpacers as SPACERS
 from .FTCStandoffs import FTCStandoffs as STANDOFFS
 from .FTCExportDXF import FTCExportDXF as EXPORT
 from .FTCPartImport import FTCPartImport as PARTIMPORT
+from .FTCBuyList import FTCBuyList as BUYLIST
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = '1.2'
@@ -50,6 +51,7 @@ TOOLS = [
     ('autopocket', 'AutoPocket'),
     ('exportdxf', 'FTCExportDXF'),
     ('partimport', 'FTCPartImport'),
+    ('buylist', 'FTCBuyList'),
     ('gears', 'FTCGears'),
     ('pulleys', 'FTCPulleys'),
     ('belts', 'FTCBelts'),
@@ -60,9 +62,12 @@ TOOLS = [
 ]
 KEYS = [k for k, _f in TOOLS]
 DEFAULT_PINNED = list(KEYS)     # all of them fit on the panel
+# the tools of v1.2, whose settings file doesn't list the tools it knew: a
+# tool added since then starts pinned even if the user unpinned others
+V12_KEYS = [k for k in KEYS if k != 'buylist']
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
                'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS,
-               'exportdxf': EXPORT, 'partimport': PARTIMPORT}
+               'exportdxf': EXPORT, 'partimport': PARTIMPORT, 'buylist': BUYLIST}
 
 _app = None
 _ui = None
@@ -173,7 +178,10 @@ def _add_buttons():
     _panel = panel
     if panel is None:
         return
-    pins = _settings.get('pins', DEFAULT_PINNED) if _own_panel else []
+    pins = list(_settings.get('pins', DEFAULT_PINNED)) if _own_panel else []
+    if _own_panel and 'pins' in _settings:
+        known = _settings.get('known', V12_KEYS)
+        pins += [k for k in DEFAULT_PINNED if k not in known and k not in pins]
     for key in KEYS:
         d = _ui.commandDefinitions.itemById(_cmd_id(key))
         if d is None:
@@ -195,6 +203,7 @@ def _remove_buttons():
     if _controls and _own_panel:
         # remember what is pinned now (pinned with Fusion's own menu)
         _settings['pins'] = _pinned()
+        _settings['known'] = list(KEYS)
         _save_settings()
     for c in list(_controls.values()):
         try:

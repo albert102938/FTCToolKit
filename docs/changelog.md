@@ -25,6 +25,16 @@
   once and offline the next time. Other sites work when the page links its
   STEP file, and the path of a STEP or ZIP on your computer can be pasted
   too. See [Part Import](part-import.md).
+* New tool, **Buy List**: reads every part in the design and saves the list
+  to order, as an Excel workbook or a CSV file: each part's SKU, name,
+  quantity and a link to its page, grouped by maker (goBILDA, REV Robotics,
+  AndyMark, Offset Robotics, Plex, McMaster-Carr). Parts are recognised by
+  the SKU in their name or part number, and by what Part Import recorded on
+  them; a motor's insides are not counted. Names and pages are looked up on
+  the makers' sites once and remembered. Parts with no SKU can be listed
+  too, as the parts to make. See [Buy List](buy-list.md).
+* New tools appear pinned on the FTC ToolKit panel, also for those who
+  unpinned some tools before.
 
 ## v1.2
 

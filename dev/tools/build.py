@@ -30,7 +30,9 @@ DOWNLOADS = os.path.join(ROOT, 'downloads')
 
 # the add-ins built on src/ftccad (each gets its own copy)
 GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers',
-              'FTCStandoffs', 'FTCExportDXF', 'FTCPartImport']
+              'FTCStandoffs', 'FTCExportDXF', 'FTCPartImport', 'FTCBuyList']
+# files one add-in shares with another (copied in at build time)
+SHARED = {'FTCBuyList': [('FTCPartImport/partfetch.py', 'partfetch.py')]}
 TOOLS = ['AutoPocket'] + GENERATORS
 ADDINS = ['FTCToolkit'] + TOOLS
 # written next to the add-in while it runs in Fusion; never shipped
@@ -56,6 +58,8 @@ def build(out=BUILD):
         _copy_tree(os.path.join(SRC, name), os.path.join(out, name))
         if name in GENERATORS:
             _copy_tree(os.path.join(SRC, 'ftccad'), os.path.join(out, name, 'ftccad'))
+        for src_rel, dst_rel in SHARED.get(name, ()):
+            shutil.copy2(os.path.join(SRC, src_rel), os.path.join(out, name, dst_rel))
     kit = os.path.join(out, 'FTCToolkit')
     _copy_tree(os.path.join(SRC, 'FTCToolkit'), kit)
     for name in TOOLS:
