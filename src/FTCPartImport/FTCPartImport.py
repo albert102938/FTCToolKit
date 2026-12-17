@@ -9,8 +9,10 @@ the next time it imports at once, without the internet. A STEP or ZIP file
 downloaded by hand (from any site) can be imported the same way.
 """
 
+import json
 import os
 import re
+import traceback
 import webbrowser
 
 import adsk.core
@@ -180,16 +182,65 @@ class ImportTool(addin.Tool):
             step = PF.get(part, d['model'] if part.models else None, library)
             m = part.models[d['model']] if part.models and d['model'] < len(part.models) else None
             name = component_name(part, m)
-        occ = import_step(self.app, design, step)
-        if occ is not None and name:
+        # Fusion can't import from inside a command's events: the import is
+        # done just after the command has ended (see ImportNow)
+        self.app.fireCustomEvent(self.event_id, json.dumps({'step': step, 'name': name}))
+
+    # -- the import itself, after the command ------------------------------------------
+    @property
+    def event_id(self):
+        return self.CMD_ID + '_DoImport'
+
+    def run(self, context):
+        addin.Tool.run(self, context)
+        tool = self
+
+        class ImportNow(adsk.core.CustomEventHandler):
+            def notify(self, args):
+                tool.import_now(args.additionalInfo)
+        try:
             try:
-                occ.component.name = name
+                self.app.unregisterCustomEvent(self.event_id)
             except Exception:
                 pass
+            ev = self.app.registerCustomEvent(self.event_id)
+            h = ImportNow()
+            ev.add(h)
+            self.handlers.append(h)
+        except Exception:
+            self.ui.messageBox('%s failed to load:\n%s' % (self.NAME, traceback.format_exc()))
+
+    def stop(self, context):
         try:
-            self.app.activeViewport.fit()
+            self.app.unregisterCustomEvent(self.event_id)
         except Exception:
             pass
+        addin.Tool.stop(self, context)
+
+    def import_now(self, info):
+        try:
+            job = json.loads(info)
+            design = adsk.fusion.Design.cast(self.app.activeProduct)
+            if design is None:
+                self.ui.messageBox('Open a design first: the part goes into the active one.',
+                                   self.NAME)
+                return
+            occ = import_step(self.app, design, job['step'])
+            if occ is not None and job.get('name'):
+                try:
+                    occ.component.name = job['name']
+                except Exception:
+                    pass
+            try:
+                self.app.activeViewport.fit()
+            except Exception:
+                pass
+        except Exception:
+            self._log()
+            self.ui.messageBox('%s could not import the part:\n%s\nThe STEP file is %s; it can '
+                               'also be opened with File > Open.'
+                               % (self.NAME, traceback.format_exc(),
+                                  json.loads(info).get('step', '') if info else ''))
 
 
 def complete(text):

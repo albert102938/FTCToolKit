@@ -1492,10 +1492,17 @@ def test_part_import():
         im = IM()
         active = types.SimpleNamespace(occurrences=types.SimpleNamespace(count=0))
         design = types.SimpleNamespace(activeComponent=active, rootComponent='root')
+        fired = []
         tool.app = types.SimpleNamespace(importManager=im, activeViewport=types.SimpleNamespace(
-            fit=lambda: None))
+            fit=lambda: None), activeProduct=design,
+            fireCustomEvent=lambda id_, info: fired.append((id_, info)))
         tool.make(design, d)
         assert got == [('am-5139', 1, lib)]
+        # Fusion can't import inside the command: nothing imported yet, the
+        # import is asked for once the command is over
+        assert not hasattr(im, 'args')
+        assert len(fired) == 1 and fired[0][0] == tool.CMD_ID + '_DoImport'
+        tool.import_now(fired[0][1])
         assert im.args == (('opts', '/lib/am-5139.STEP'), active)
         assert occ.component.name == 'am-5139 43T'
         # the library folder is a setting; the part is not
