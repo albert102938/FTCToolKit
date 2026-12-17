@@ -17,9 +17,9 @@ from . import delaunay
 SQ3 = math.sqrt(3.0)
 
 STYLES = [
-    ('triangles', 'Triangles (isogrid)'),
     ('truss', 'Truss (ribs connect holes)'),
     ('voronoi', 'Voronoi (organic)'),
+    ('triangles', 'Triangles (isogrid)'),
     ('hexagons', 'Hexagons (honeycomb)'),
     ('pentagons', 'Pentagons (Cairo)'),
 ]
@@ -170,11 +170,11 @@ def _aim_ring(c, k0, a_rand, sats):
         x = (t - a0 - step * 0.5) % step
         return min(x, step - x)
     best = None
-    for k in range(max(3, k0 - 1), min(8, k0 + 1) + 1):
+    for k in range(3, 9):
         for t in th:
             a0 = t - math.pi / k
             offs = [off(t2, k, a0) for t2 in th]
-            score = sum(min(o, math.radians(30)) for o in offs) + 0.05 * abs(k - k0)
+            score = sum(min(o, math.radians(30)) for o in offs) + 0.08 * abs(k - k0)
             if best is None or score < best[0]:
                 best = (score, k, a0, offs)
     _score, k, a0, offs = best

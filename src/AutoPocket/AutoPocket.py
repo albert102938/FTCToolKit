@@ -89,7 +89,7 @@ LENGTH_INPUTS = [
 ]
 
 DEFAULTS = {
-    'style': 'triangles', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
+    'style': 'truss', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
     'seed': 1, 'randomness': 0.6, 'relax': 2, 'rib_angle': 35, 'symmetry': True,
     'operation': 'through', 'depth': 0.15, 'preview': True,
 }

@@ -251,6 +251,80 @@ def _anchors(holes, s, gap=None):
     return big, clusters
 
 
+def _edge_bridge(h, m, outer_pts, s, out, disks):
+    """A hole whose material ring nearly reaches the frame is joined to it
+    by a rib, straight to the nearest point of the edge: the strip of pocket
+    left between them is too narrow to hold the hole well on its own."""
+    c, r = _hole_circle(h)
+    if not G.point_in_poly(c, outer_pts):
+        return
+    q = _nearest_on_poly(c, outer_pts)
+    if q is None:
+        return
+    gap = G.dist(c, q) - r - m - s.border
+    if gap < max(s.min_pocket, 2 * s.rib):
+        _stadium(c, q, s.rib * 0.5, s.tol, out, disks)
+
+
+def snap_to_holes(cells, holes, size, reach):
+    """Voronoi: a small hole (centre, radius) next to a node where ribs
+    meet, but not on it, gets the node moved onto its centre; the move fades
+    out over about a cell, so the cells around stay a tiling. ``reach``:
+    how far from the hole's edge a node is still taken."""
+    count = {}
+    verts = {}
+    for _kind, poly in cells:
+        for p in poly:
+            k = _vkey(p)
+            verts[k] = p
+            count[k] = count.get(k, 0) + 1
+    nodes = [verts[k] for k, n in count.items() if n >= 3]
+    pins = [c for c, _r in holes]
+    moves = []
+    used = set()
+    for c, r in holes:
+        best = min(nodes, key=lambda v: G.dist(v, c), default=None)
+        if best is None or _vkey(best) in used:
+            continue
+        d = G.dist(best, c)
+        if d < 1e-6 or d > r + reach:
+            continue
+        # the fade stops short of every other hole, so none of them moves
+        R = size * 1.2
+        for p in pins:
+            if G.dist(p, c) > 1e-9:
+                R = min(R, (G.dist(best, p) - r) * 0.95)
+        if R < d * 1.5:
+            continue    # would fold the cells
+        used.add(_vkey(best))
+        moves.append((best, G.sub(c, best), R))
+    if not moves:
+        return cells
+
+    def warp(p):
+        x, y = p
+        for v, d, R in moves:
+            t = G.dist(p, v) / R
+            if t < 1.0:
+                f = (1 - t * t) ** 2
+                x += d[0] * f
+                y += d[1] * f
+        return (x, y)
+    cache = {}
+    out = []
+    for kind, poly in cells:
+        q = []
+        for p in poly:
+            k = _vkey(p)
+            if k not in cache:
+                cache[k] = warp(p)
+            q.append(cache[k])
+        if len(q) >= 3 and G.signed_area(q) * G.signed_area(poly) <= 0:
+            return cells     # a cell turned over: leave them as they were
+        out.append((kind, q))
+    return out
+
+
 def _satellites(holes, s, big):
     """Centres of the small holes that _anchors leaves to a big hole next
     to them: a rib of the big hole should run through them."""
@@ -663,6 +737,8 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
         shapes.append(hole_shape(h, m, tol))
         if not (len(h) == 1 and h[0].kind == 'circle'):
             band_shapes(h, m, tol, shapes, disks)
+        if hi < len(holes):
+            _edge_bridge(h, m, outer_pts, s, shapes, disks)
     outer_shape = B.Shape(outer_pts)
 
     big, small = _anchors(all_holes, s)
@@ -717,6 +793,10 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
         elif st == 'voronoi':
             cells = P.voronoi(outer_pts, s.size, s.angle, big + small, s.seed,
                               s.randomness, s.relax, s.boss, _satellites(all_holes, s, big))
+            # small holes near a node where ribs meet: the node onto them
+            cells = snap_to_holes(cells, [_hole_circle(h) for h in all_holes
+                                          if _hole_circle(h)[1] < s.hub_min_r],
+                                  s.size, s.boss + s.rib * 1.5)
         elif st == 'truss':
             cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
                             tb + ts, s.seed, s.relax, s.boss, s.rib,

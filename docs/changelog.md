@@ -14,7 +14,17 @@
   small hole right next to a big one (or a hole too close to it for ribs
   of its own) was left alone in a pocket, held by a short stub. The ribs
   around the big hole are now turned so that one runs straight through the
-  small hole: it sits on that rib or where it meets another one.
+  small hole: it sits on that rib or where it meets another one. With
+  several small holes round a bearing (its bolt pattern), the ribs run out
+  through all of them like spokes.
+* **Auto Pocket, small holes next to a node:** in the Voronoi style a
+  small hole close to a point where ribs meet, but not on it, now gets that
+  point moved onto its centre.
+* **Auto Pocket, holes near the edge:** a hole whose material ring nearly
+  reaches the edge is joined to it by a rib, instead of leaving a thin
+  strip of pocket between them.
+* **Auto Pocket, pattern list:** Truss is now first (and the default for a
+  new install), then Voronoi, Triangles, Hexagons and Pentagons.
 
 ## v1.3
 

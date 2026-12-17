@@ -342,6 +342,20 @@ def test_bolt_hole_next_to_bearing():
         engine._support_pass = orig
 
 
+def test_hole_by_the_edge_joined_to_it():
+    """A hole whose material ring nearly reaches the frame is joined to the
+    edge by a rib: no pocket between them."""
+    from sample_plates import circle, rounded_rect
+    outer = rounded_rect(0, 0, 12, 10, 0.3)
+    holes = [circle((3, 8.4), 0.35), circle((8, 5), 0.25)]
+    for st in ('voronoi', 'truss', 'triangles'):
+        s = engine.Settings(style=st, size=2.0, rib=0.3, border=0.4, boss=0.3)
+        res = engine.generate(outer, holes, s)
+        for t in (0.2, 0.5, 0.8):
+            p = (3, 8.4 + 0.35 + t * (10 - 8.75))
+            assert not any(G.point_in_poly(p, q) for q in res.polys), (st, p)
+
+
 def test_hole_groups_held_all_round():
     """A square hole with its bolt holes is one feature: ribs hold it from
     every side (no side open wider than MAX_SUPPORT_GAP_BIG); the material
@@ -422,6 +436,8 @@ if __name__ == '__main__':
     print('groups ok')
     test_bolt_hole_next_to_bearing()
     print('bolt hole by bearing ok')
+    test_hole_by_the_edge_joined_to_it()
+    print('hole by the edge ok')
     test_spline_outline()
     print('splines ok')
     test_random_sweep()

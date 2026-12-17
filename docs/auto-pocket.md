@@ -61,9 +61,9 @@ sketch with thousands of lines.
 
 | Pattern | What it looks like | Best for |
 |---|---|---|
-| **Triangles** (isogrid) | A grid of equilateral triangles | Stiffest for its weight; the classic machined look |
-| **Truss** | Triangles whose corners sit on your holes | Gearbox and bearing plates: ribs run straight from hole to hole, along the load |
+| **Truss** (the default) | Triangles whose corners sit on your holes | Gearbox and bearing plates: ribs run straight from hole to hole, along the load |
 | **Voronoi** | Irregular, organic cells; ribs spread out from the holes | The organic look; *Randomness* and *Seed* change it |
+| **Triangles** (isogrid) | A grid of equilateral triangles | Stiffest for its weight; the classic machined look |
 | **Hexagons** | Honeycomb | Even stiffness in every direction |
 | **Pentagons** | Cairo pentagon tiling | Something different that is still regular |
 
