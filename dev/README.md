@@ -261,6 +261,10 @@ python dev/tools/build.py
   its own panel, pinned at first, and remembers the pins.
 * `dev/tools/make_docs_images.py` draws the pictures in `docs/img` from the same
   geometry the tools use.
+* `dev/tools/tidy_folders.py`: GitHub shows next to each folder the message of
+  the last commit that changed it. Run it after committing a change: it
+  makes one small commit per folder whose message isn't its description
+  (the descriptions are in the script), so every folder says what it is.
 * `dev/tools/step_mesh.py` and `dev/tools/step_render.py` draw a maker's real
   part from its STEP file (the gecko wheel in the Part Import picture, kept
   in `dev/tools/assets`). They need `pip install cadquery-ocp`; nothing
