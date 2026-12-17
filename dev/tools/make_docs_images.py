@@ -247,47 +247,58 @@ def install():
     print('wrote docs/img/install_steps.png')
 
 
+def _menu_shot(w):
+    """The real card menu (menu.html of a build), screenshot with Playwright, w px wide."""
+    import subprocess
+    import tempfile
+    sys.path.insert(0, os.path.join(ROOT, 'dev', 'tools'))
+    import build as B
+    out = os.path.join(tempfile.mkdtemp(), 'build')
+    B.build(out)
+    png = os.path.join(out, 'menu.png')
+    subprocess.check_call(['node', os.path.join(ROOT, 'dev', 'tools', 'shot_menu.js'),
+                           os.path.join(out, 'FTCToolkit', 'menu.html'), png])
+    im = Image.open(png).convert('RGB')
+    return im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
+
+
 def menu():
-    """Toolbar button -> small menu -> the tool's dialog."""
-    W, H = 1500, 560
+    """FTC panel -> card menu -> the tool's dialog."""
+    shot = _menu_shot(360)
+    W, H = 1500, shot.height + 120
     img = Image.new('RGB', (W, H), 'white')
     d = ImageDraw.Draw(img)
     fb, fr, fs = font(22, True), font(20), font(17)
-    # 1: the toolbar panel
-    d.rounded_rectangle([20, 150, 340, 330], 12, fill=(240, 242, 245), outline=(190, 196, 205), width=2)
-    d.text((40, 165), 'SOLID', fill=(90, 96, 110), font=fs)
-    tb = icon('FTCToolkit', 64)
-    for k, nm in enumerate(('FTCGears',)):
-        del nm, k
-    img.paste(tb, (140, 205), tb)
-    d.rounded_rectangle([130, 197, 214, 281], 8, outline=(31, 111, 235), width=3)
-    d.text((112, 290), 'CREATE ▾', fill=(90, 96, 110), font=fs)
-    d.text((20, 350), '1. Click FTC Toolkit in', fill=DARK, font=fr)
-    d.text((20, 376), '   Solid ▸ Create', fill=DARK, font=fr)
-    # arrow
-    d.polygon([(360, 230), (395, 250), (360, 270)], fill=(31, 111, 235))
-    # 2: the menu
-    x0, y0 = 420, 40
-    d.rounded_rectangle([x0, y0, x0 + 400, y0 + 470], 10, fill='white', outline=(160, 168, 180), width=2)
-    d.rectangle([x0 + 2, y0 + 2, x0 + 398, y0 + 50], fill=(236, 239, 243))
-    d.text((x0 + 16, y0 + 13), 'FTC Toolkit', fill=DARK, font=fb)
-    rows = [('AutoPocket', 'Auto Pocket'), ('FTCGears', 'Gears'), ('FTCPulleys', 'Pulleys'),
-            ('FTCBelts', 'Belts'), ('FTCSprockets', 'Sprockets'), ('FTCChains', 'Chains')]
-    for k, (nm, lab) in enumerate(rows):
-        y = y0 + 64 + k * 62
-        if k == 1:
-            d.rounded_rectangle([x0 + 10, y - 4, x0 + 390, y + 54], 6, fill=(221, 236, 255))
-        im = icon(nm, 64).resize((48, 48), Image.LANCZOS)
-        img.paste(im, (x0 + 22, y), im)
-        d.text((x0 + 86, y + 12), lab, fill=DARK, font=fr)
-    d.rounded_rectangle([x0 + 290, y0 + 430, x0 + 385, y0 + 462], 6, outline=(160, 168, 180), width=2)
-    d.text((x0 + 312, y0 + 434), 'Close', fill=DARK, font=fs)
-    d.text((x0, y0 + 482), '2. Pick a tool (hover a row for a picture)', fill=DARK, font=fr)
-    d.polygon([(840, 230), (875, 250), (840, 270)], fill=(31, 111, 235))
+    mid = 40 + shot.height // 2
+    # 1: the FTC panel at the end of the Solid toolbar
+    px, py = 20, mid - 120
+    d.rounded_rectangle([px, py, px + 330, py + 200], 12, fill=(240, 242, 245), outline=(190, 196, 205),
+                        width=2)
+    d.text((px + 16, py + 12), 'SOLID  …  MODIFY ▾  ASSEMBLE ▾', fill=(150, 156, 168), font=fs)
+    d.line([(px + 8, py + 44), (px + 322, py + 44)], fill=(205, 210, 218), width=2)
+    for k, nm in enumerate(('FTCToolkit', 'AutoPocket', 'FTCGears')):
+        im = icon(nm, 64)
+        bx = px + 22 + k * 100
+        img.paste(im, (bx, py + 62), im)
+        if k == 0:
+            d.rounded_rectangle([bx - 8, py + 54, bx + 72, py + 134], 8, outline=(31, 111, 235), width=3)
+    w = d.textlength('FTC ▾', font=fb)
+    d.text((px + 165 - w / 2, py + 152), 'FTC ▾', fill=(70, 76, 88), font=fb)
+    d.text((px, py + 220), '1. Click FTC Toolkit in the', fill=DARK, font=fr)
+    d.text((px, py + 246), '   FTC panel (Solid tab)', fill=DARK, font=fr)
+    d.text((px, py + 284), 'Pinned tools get their own', fill=(90, 96, 110), font=fs)
+    d.text((px, py + 306), 'button; FTC ▾ lists them all.', fill=(90, 96, 110), font=fs)
+    d.polygon([(365, mid - 20), (400, mid), (365, mid + 20)], fill=(31, 111, 235))
+    # 2: the menu, as it really looks
+    x0, y0 = 420, 30
+    img.paste(shot, (x0, y0))
+    d.rectangle([x0 - 1, y0 - 1, x0 + shot.width, y0 + shot.height], outline=(160, 168, 180), width=2)
+    d.text((x0, y0 + shot.height + 14), '2. Pick a tool (or pin it)', fill=DARK, font=fr)
+    d.polygon([(810, mid - 20), (845, mid), (810, mid + 20)], fill=(31, 111, 235))
     # 3: the tool's dialog
-    x0 = 900
-    d.rounded_rectangle([x0, y0, x0 + 560, y0 + 470], 10, fill='white', outline=(160, 168, 180), width=2)
-    d.rectangle([x0 + 2, y0 + 2, x0 + 558, y0 + 50], fill=(236, 239, 243))
+    x0, y0 = 870, mid - 235
+    d.rounded_rectangle([x0, y0, x0 + 600, y0 + 470], 10, fill='white', outline=(160, 168, 180), width=2)
+    d.rectangle([x0 + 2, y0 + 2, x0 + 598, y0 + 50], fill=(236, 239, 243))
     d.text((x0 + 16, y0 + 13), 'FTC Gear Generator', fill=DARK, font=fb)
     lines = [('Gear type', 'Spur'), ('▾ Gear', None), ('Teeth', '20'), ('Module', '1 mm'),
              ('Face width', '8 mm'), ('▾ Mating gear', None), ('Teeth (0 = none)', '40'),
@@ -298,18 +309,17 @@ def menu():
             d.text((x0 + 16, y), a, fill=DARK, font=fb)
         else:
             d.text((x0 + 40, y), a, fill=(70, 76, 88), font=fs)
-            d.rounded_rectangle([x0 + 300, y - 3, x0 + 540, y + 25], 4, outline=(190, 196, 205), width=2)
-            d.text((x0 + 310, y), b, fill=DARK, font=fs)
-    d.rounded_rectangle([x0 + 330, y0 + 430, x0 + 440, y0 + 462], 6, fill=(31, 111, 235))
-    d.text((x0 + 350, y0 + 434), 'Create', fill='white', font=fs)
-    d.rounded_rectangle([x0 + 450, y0 + 430, x0 + 545, y0 + 462], 6, outline=(160, 168, 180), width=2)
-    d.text((x0 + 466, y0 + 434), 'Cancel', fill=DARK, font=fs)
+            d.rounded_rectangle([x0 + 320, y - 3, x0 + 580, y + 25], 4, outline=(190, 196, 205), width=2)
+            d.text((x0 + 330, y), b, fill=DARK, font=fs)
+    d.rounded_rectangle([x0 + 370, y0 + 430, x0 + 480, y0 + 462], 6, fill=(31, 111, 235))
+    d.text((x0 + 390, y0 + 434), 'Create', fill='white', font=fs)
+    d.rounded_rectangle([x0 + 490, y0 + 430, x0 + 585, y0 + 462], 6, outline=(160, 168, 180), width=2)
+    d.text((x0 + 506, y0 + 434), 'Cancel', fill=DARK, font=fs)
     d.text((x0, y0 + 482), '3. Set it up, watch the preview, press Create', fill=DARK, font=fr)
     img.save(os.path.join(OUT, 'toolkit_menu.png'))
     print('wrote docs/img/toolkit_menu.png')
 
 
-# ---------------------------------------------------------------- Auto Pocket
 def ap_steps():
     """Select the face -> preview -> sketch -> cut, on the gearbox plate."""
     outer, holes, res = pocketed_gearbox()

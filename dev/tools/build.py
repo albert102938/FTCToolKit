@@ -34,7 +34,7 @@ GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains',
 TOOLS = ['AutoPocket'] + GENERATORS
 ADDINS = ['FTCToolkit'] + TOOLS
 # written next to the add-in while it runs in Fusion; never shipped
-SKIP_FILES = {'settings.json', 'last_run.log', 'last_plate.json'}
+SKIP_FILES = {'settings.json', 'toolkit_settings.json', 'last_run.log', 'last_plate.json'}
 
 
 def _copy_tree(src, dst, skip=()):

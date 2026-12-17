@@ -41,9 +41,12 @@ More detail, updating to a new version and removing it:
 ![Click FTC Toolkit, pick a tool, set it up and press Create](docs/img/toolkit_menu.png)
 
 1. In the **Design** workspace, on the **Solid** tab, click **FTC Toolkit**
-   (the toolbox) in the **Create** panel.
-2. A small menu opens. Hold the mouse over a row to see a picture of what it
-   makes, and click the tool you need.
+   (the toolbox) in the **FTC** panel at the right end of the toolbar.
+2. The menu opens, with a card for every tool. Hold the mouse over a card to
+   see a picture of what it makes, and click the tool you need (or type its
+   name in the search box and press Enter). Click the pin on a card to give
+   that tool its own button in the FTC panel; see
+   [pins and keyboard shortcuts](docs/install.md#pin-your-favourite-tools-add-keyboard-shortcuts).
 3. The tool's own window opens. Change the values: with **Live preview** on,
    the part appears in the design as you type, and the box at the bottom shows
    its key sizes and any warnings.

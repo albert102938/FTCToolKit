@@ -15,10 +15,16 @@ See the [installation guide](install.md).
 ### I clicked Run but there is no toolbox button
 
 Switch to the **Design** workspace and the **Solid** tab; the button is in
-the **Create** panel (open the **Create ▾** drop-down if the panel is
-collapsed). In **Shift + S**, check that FTCToolkit shows as running. If
+the **FTC** panel at the right end of the toolbar (if the window is narrow,
+look behind the **»** at the end of the toolbar). In **Shift + S**, check that FTCToolkit shows as running. If
 Fusion showed an error when you clicked Run, see
 [what to send](#what-to-send-when-something-goes-wrong).
+
+### The menu is empty or blank
+
+The card menu is a small web page inside the dialog. If it stays blank,
+click **Show as a list** at the bottom of the dialog: the list works the
+same way and is remembered for next time.
 
 ### The add-in disappeared after a restart
 

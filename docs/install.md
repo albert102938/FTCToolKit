@@ -31,11 +31,29 @@
 5. **Run it.** Select **FTCToolkit** in the list and click **Run**. Tick
    **Run on Startup** so it loads every time Fusion starts.
 
-The **FTC Toolkit** button (a toolbox) now appears in the **Design**
-workspace, **Solid** tab, **Create** panel. If the panel is collapsed, it is
-in the **Create ▾** drop-down.
+A new **FTC** panel now appears in the **Design** workspace, on the
+**Solid** tab, at the right end of the toolbar. It holds the **FTC Toolkit**
+button (a toolbox) and **Auto Pocket**; the **FTC ▾** drop-down lists every
+tool. If you don't see the panel, the toolbar may be too narrow: widen the
+Fusion window or look for the **»** at the end of the toolbar.
 
-![The toolkit button, its menu and a tool's window](img/toolkit_menu.png)
+![The FTC panel, the toolkit menu and a tool's window](img/toolkit_menu.png)
+
+## Pin your favourite tools, add keyboard shortcuts
+
+* **Pin a tool to the FTC panel:** in the FTC Toolkit menu, click the pin
+  in the corner of a tool's card. It turns yellow and the tool gets its own
+  button in the FTC panel. Click the pin again to take it off. Only the
+  tools you pin get a button; the rest stay in the **FTC ▾** drop-down.
+  Fusion's own way works too: open **FTC ▾**, click **⋮** next to a tool
+  and choose **Pin to Toolbar**. Your pins are kept when Fusion restarts.
+* **Give a tool a keyboard shortcut:** open **FTC ▾**, click **⋮** next to
+  the tool and choose **Change Keyboard Shortcut**, then press the keys you
+  want. **Pin to Shortcuts** in the same menu puts the tool in the **S**
+  box (press **S** in the design and type its name). This works for the
+  **FTC Toolkit** menu button too.
+* **Rather have a plain list?** Click **Show as a list** at the bottom of
+  the menu; **Show as cards** brings the cards back.
 
 ## One tool on its own
 
