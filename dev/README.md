@@ -14,6 +14,7 @@ Repository layout:
 | `src/FTCSpacers/` | The spacer generator |
 | `src/FTCStandoffs/` | The standoff generator |
 | `src/FTCExportDXF/` | DXF Export: many plates to DXF files |
+| `src/FTCPartImport/` | Part Import: a vendor part's STEP model from its link or SKU (`partfetch.py` finds and downloads it, without Fusion) |
 | `src/ftccad/` | Geometry and Fusion helpers shared by the generators and DXF Export |
 | `src/FTCToolkit/` | The one-button toolkit: `FTCToolkit.py` is the menu |
 | `dev/tests/` | Tests, runnable without Fusion |
@@ -215,6 +216,10 @@ python dev/tests/test_toolkit_mock.py
 ```
 
 ```bash
+python dev/tests/test_partfetch.py
+```
+
+```bash
 python dev/tools/build.py
 ```
 
@@ -233,13 +238,17 @@ python dev/tools/build.py
   `dev/tools/render_ftc_preview.py` draws every part on one sheet.
   `dev/tools/build.py` puts the add-ins together in `build/` and zips them
   into `downloads/`.
-* `src/FTCToolkit/FTCToolkit.py` is the menu. The build copies Auto Pocket,
-  the generators and DXF Export into the toolkit as sub-folders
+* `dev/tests/test_partfetch.py`: Part Import's look-up, offline, on pages
+  shaped like goBILDA's, REV's and AndyMark's (product, variant and search
+  pages): the right STEP link and SKU are found, SKUs go straight to the
+  maker's STEP files, ZIPs are unpacked, the library is used the second
+  time. `--live` also downloads three real parts.
+* `src/FTCToolkit/FTCToolkit.py` is the FTC ToolKit panel. The build copies Auto Pocket,
+  the generators, DXF Export and Part Import into the toolkit as sub-folders
   (without their own `.manifest`, so Fusion lists only the toolkit); `dev/tools/make_toolkit.py`
   draws the toolkit's icon and tooltip picture. The tests build the add-ins
   into a scratch folder and load them from there.
-  `dev/tests/test_toolkit_mock.py` checks that the toolkit puts only its menu
-  button in the toolbar, and that each menu row closes the menu and opens the
-  right tool.
+  `dev/tests/test_toolkit_mock.py` checks that the toolkit puts every tool on
+  its own panel, pinned at first, and remembers the pins.
 * `dev/tools/make_docs_images.py` draws the pictures in `docs/img` from the same
   geometry the tools use.

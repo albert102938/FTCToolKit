@@ -1,0 +1,300 @@
+"""Part Import's look-up and download (src/FTCPartImport/partfetch.py),
+offline: the sites are stood in for by pages shaped like the real ones
+(goBILDA, REV Robotics and AndyMark product, variant and search pages, as
+they were in December 2026) and a fake network.
+
+    python3 dev/tests/test_partfetch.py
+
+With --live it also looks up and downloads a few real parts (needs the
+internet).
+"""
+
+import io
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'src', 'FTCPartImport'))
+import partfetch as PF  # noqa: E402
+
+STEP = b'ISO-10303-21;\nHEADER;\nFILE_NAME(\'part\');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n'
+
+
+def zipped(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+# -- pages shaped like the real ones --------------------------------------------------
+GOBILDA_PAGE = '''<html><head>
+<meta property="og:title" content="1120 Series U-Channel (1 Hole, 48mm Length)" />
+</head><body>
+<div itemscope itemtype="http://schema.org/Product">
+  <meta itemprop="sku" content="1120-0001-0048"/></div>
+<h1 class="productView-title">1120 Series U-Channel (1 Hole, 48mm Length)</h1>
+<span class="productView-sku" data-product-sku="1120-0001-0048">1120-0001-0048</span>
+<ul><li class="product-downloadsList-listItem">
+  <a class="product-downloadsList-listItem-link ext-zip" title="1120-0001-0048.zip"
+     href="/content/step_files/1120-0001-0048.zip" target="_blank">
+     STEP File
+  </a></li></ul>
+<script>window.data = "{\\"custom_fields\\":[{\\"name\\":\\"download_STEP File\\",\\"value\\":\\"/content/step_files/1120-0001-0048.zip\\"}],\\"sku\\":\\"1120-0001-0048\\",\\"related_products\\":[{\\"sku\\":\\"rd-1\\",\\"custom_fields\\":[{\\"value\\":\\"/content/step_files/1201-0043-0002.zip\\"}]}]}";</script>
+</body></html>'''
+
+REV_PAGE = '''<html><head><meta property="og:title" content="Core Hex Motor" /></head><body>
+<h1 class="productView-title">Core Hex Motor</h1>
+<dl class="productView-info"><dt class="sku-label">SKU:</dt>
+<dd class="productView-info-value productView-info-value--sku" data-product-sku>REV-41-1300</dd></dl>
+<h2>CAD &amp; Drawings</h2>
+<ul>
+<li><a href="https://www.revrobotics.com/content/cad/REV-41-1300.STEP" target="_blank" rel="noopener">REV-41-1300 STEP File</a></li>
+<li><a href="https://cad.onshape.com/documents/fff85ef6a0fe1bbe8773c1b2" target="_blank">REV-41-1300 Onshape</a></li>
+<li><a href="https://www.revrobotics.com/content/docs/REV-41-1300-DRW.pdf">REV-41-1300 Drawing</a></li>
+</ul></body></html>'''
+
+AM = 'https://documents.andymark.com/8ec6c31b/'
+AM_PAGE = '''<html><head><meta property="og:title" content="1 x 1 in. Clamp Slider Block" /></head><body>
+<h1>1 x 1 in. Clamp Slider Block</h1>
+<script>var meta = {"product":{"variants":[{"id":44493476200620,"sku":"am-4630"}]}};</script>
+<ul><li>
+<h4>CAD Files</h4><a href='%sam-4630 1x1 Clamp Slider Block.STEP'>am-4630 1x1 Clamp Slider Block.STEP</a><br>
+<h4>Layout Prints</h4><a href='%sam-4630 print.PDF'>am-4630 print.PDF</a>
+</li></ul></body></html>''' % (AM, AM)
+
+AM_GEARS = '''<html><head><meta property="og:title" content="Standard 20 DP Gears" /></head><body>
+<h1>Standard 20 DP Gears</h1>
+<script>var meta = {"product":{"variants":[{"id":111,"price":400,"sku":"am-3484"},
+{"id":"44493358039212","image":{"src":"x.jpg"},"sku":"am-5139","title":"3\\/8 in Hex \\/ 43"}]}};</script>
+<h4>CAD Files</h4>
+<a href='%sam-3484 14T 20dp 375hex 375 FW.STEP'>am-3484 14T 20dp 375hex 375 FW.STEP</a><br>
+<a href='%sam-5139 43T 20DP 375hex 375 FW.STEP'>am-5139 43T 20DP 375hex 375 FW.STEP</a><br>
+<a href='%sam-5140 45T 20DP 375hex 375 FW.STEP'>am-5140 45T 20DP 375hex 375 FW.STEP</a><br>
+</body></html>''' % (AM, AM, AM)
+
+AM_SEARCH = '''<html><body>
+<a href="/products/andymark-gift-card">Gift card</a>
+<a href="/collections/ftc">FTC</a>
+<a href="/products/robits-core-kit">Robits</a>
+<a href="/products/climber-in-a-box-bearing-kits?_pos=2&_sid=ee&_ss=r">Bearings</a>
+<a href="/products/1-x-1-in-clamp-slider-block?_pos=1&_sid=ee&_ss=r">1 x 1 in. Clamp Slider Block</a>
+</body></html>'''
+
+AM_EMPTY_SEARCH = '''<html><body><a href="/products/andymark-gift-card">Gift card</a>
+<a href="/products/robits-core-kit">Robits</a></body></html>'''
+
+
+def network(extra=None):
+    """url -> bytes (None: 404), and the list of urls asked for."""
+    asked = []
+    site = {
+        'https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/': GOBILDA_PAGE,
+        'https://www.gobilda.com/content/step_files/1120-0001-0048.zip':
+            zipped({'1120-0001-0048.STEP': STEP}),
+        'https://www.revrobotics.com/rev-41-1300/': REV_PAGE,
+        'https://www.revrobotics.com/content/cad/REV-41-1300.STEP': STEP,
+        'https://andymark.com/products/1-x-1-in-clamp-slider-block': AM_PAGE,
+        'https://www.andymark.com/products/1-x-1-in-clamp-slider-block': AM_PAGE,
+        AM + 'am-4630 1x1 Clamp Slider Block.STEP': STEP,
+        'https://www.andymark.com/products/standard-20-dp-gears': AM_GEARS,
+        'https://www.andymark.com/products/standard-20-dp-gears?variant=44493358039212': AM_GEARS,
+        AM + 'am-3484 14T 20dp 375hex 375 FW.STEP': STEP + b'3484',
+        AM + 'am-5139 43T 20DP 375hex 375 FW.STEP': STEP + b'5139',
+        'https://www.andymark.com/search?q=am-4630': AM_SEARCH,
+        'https://www.andymark.com/search?q=am-99999': AM_EMPTY_SEARCH,
+        'https://www.gobilda.com/search.php?search_query=9999-9999-9999': '<html></html>',
+    }
+    site.update(extra or {})
+
+    def opener(url):
+        asked.append(url)
+        v = site.get(url)
+        if isinstance(v, str):
+            v = v.encode('utf-8')
+        return v
+    return opener, asked
+
+
+def test_links_and_skus():
+    links = PF.cad_links(GOBILDA_PAGE, 'https://www.gobilda.com/x/')
+    # the part's own ZIP; the related part's (in the page's data) is not a link
+    assert [u for u, t in links] == ['https://www.gobilda.com/content/step_files/1120-0001-0048.zip']
+    assert PF.page_sku(GOBILDA_PAGE) == '1120-0001-0048'
+    assert PF.page_title(GOBILDA_PAGE) == '1120 Series U-Channel (1 Hole, 48mm Length)'
+    links = PF.cad_links(REV_PAGE, 'https://www.revrobotics.com/rev-41-1300/')
+    assert [u for u, t in links] == ['https://www.revrobotics.com/content/cad/REV-41-1300.STEP']
+    assert PF._label(*links[0]) == 'REV-41-1300'
+    assert PF.page_sku(REV_PAGE) == 'REV-41-1300'
+    links = PF.cad_links(AM_PAGE, 'https://andymark.com/products/x')
+    assert len(links) == 1 and links[0][0].endswith('Slider Block.STEP')   # not the PDF
+    assert PF.page_sku(AM_PAGE) == 'am-4630'
+    assert PF._variant_sku(AM_GEARS, 'https://x/?variant=44493358039212') == 'am-5139'
+    assert PF._variant_sku(AM_GEARS, 'https://x/') == ''
+    assert PF.guess_vendor('1120-0001-0048').key == 'gobilda'
+    assert PF.guess_vendor('rev-41-1300').key == 'rev'
+    assert PF.guess_vendor('am-4630').key == 'andymark'
+    assert PF.guess_vendor('12345') is None
+    assert PF.norm_sku(' rev-41-1300 ') == 'REV-41-1300' and PF.norm_sku('AM-4630') == 'am-4630'
+    assert PF.vendor_of('https://www.offsetrobotics.com/p/x').name == 'offsetrobotics.com'
+    links = PF.product_links(AM_SEARCH, 'https://www.andymark.com/search?q=am-4630',
+                             PF.BY_KEY['andymark'], 'am-4630')
+    assert links[:2] == ['https://www.andymark.com/products/1-x-1-in-clamp-slider-block',
+                         'https://www.andymark.com/products/climber-in-a-box-bearing-kits'], links
+
+
+def test_links():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    try:
+        for url, vendor, sku, title in (
+                ('https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/', 'goBILDA',
+                 '1120-0001-0048', '1120 Series U-Channel (1 Hole, 48mm Length)'),
+                ('www.revrobotics.com/rev-41-1300/', 'REV Robotics', 'REV-41-1300',
+                 'Core Hex Motor'),
+                ('https://andymark.com/products/1-x-1-in-clamp-slider-block', 'AndyMark',
+                 'am-4630', '1 x 1 in. Clamp Slider Block')):
+            opener, asked = network()
+            p = PF.lookup(url, library=lib, opener=opener)
+            assert (p.vendor.name, p.sku, p.title) == (vendor, sku, title), (p.sku, p.title)
+            assert len(p.models) == 1 and not p.cached
+            step = PF.get(p, library=lib, opener=opener)
+            assert open(step, 'rb').read().startswith(b'ISO-10303-21'), step
+            assert os.path.dirname(step) == os.path.join(lib, vendor, sku), step
+            # the second time: from the library, nothing downloaded
+            opener, asked = network()
+            p = PF.lookup(url, library=lib, opener=opener)
+            assert PF.get(p, library=lib, opener=opener) == step
+            assert len(asked) == 1, asked          # just the page
+            # by SKU from the library: nothing at all
+            opener, asked = network()
+            p = PF.lookup(sku, library=lib, opener=opener)
+            assert p.cached and p.step == step and not asked
+    finally:
+        shutil.rmtree(lib)
+
+
+def test_skus():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    try:
+        # goBILDA and REV: straight from where they keep their STEP files
+        opener, asked = network()
+        p = PF.fetch('1120-0001-0048', library=lib, opener=opener)
+        assert p.step.endswith('1120-0001-0048.STEP')
+        assert not [u for u in asked if 'search' in u or u.endswith('/')]
+        opener, asked = network()
+        p = PF.fetch('rev-41-1300', library=lib, opener=opener)
+        assert p.sku == 'REV-41-1300' and p.step.endswith('REV-41-1300.STEP')
+        # AndyMark: its search, then the product page
+        opener, asked = network()
+        p = PF.fetch('am-4630', library=lib, opener=opener)
+        assert p.title == '1 x 1 in. Clamp Slider Block' and p.step.endswith('Slider Block.STEP')
+        assert asked[0] == 'https://www.andymark.com/search?q=am-4630'
+        # a SKU that isn't there: said so, nothing else picked
+        for sku in ('am-99999', '9999-9999-9999'):
+            opener, asked = network()
+            try:
+                PF.lookup(sku, library=lib, opener=opener)
+                raise AssertionError(sku)
+            except PF.FetchError as e:
+                assert 'has no part' in str(e), e
+        try:
+            PF.lookup('12345', library=lib, opener=network()[0])
+            raise AssertionError
+        except PF.FetchError as e:
+            assert 'Choose the maker' in str(e)
+    finally:
+        shutil.rmtree(lib)
+
+
+def test_page_with_many_models():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    try:
+        gears = 'https://www.andymark.com/products/standard-20-dp-gears'
+        # the page's first model first; all of them to choose from
+        p = PF.lookup(gears, library=lib, opener=network()[0])
+        assert len(p.models) == 3 and p.chosen == 0 and p.sku == 'am-3484'
+        # the variant the link names
+        p = PF.lookup(gears + '?variant=44493358039212', library=lib, opener=network()[0])
+        assert p.models[p.chosen].sku == 'am-5139' and p.sku == 'am-5139'
+        step = PF.get(p, library=lib, opener=network()[0])
+        assert open(step, 'rb').read().endswith(b'5139')
+        assert os.path.basename(os.path.dirname(step)) == 'am-5139'
+        # another one, picked in the list: its own library folder
+        step = PF.get(p, 0, library=lib, opener=network()[0])
+        assert open(step, 'rb').read().endswith(b'3484')
+        assert os.path.basename(os.path.dirname(step)) == 'am-3484'
+    finally:
+        shutil.rmtree(lib)
+
+
+def test_downloads():
+    lib = tempfile.mkdtemp(prefix='parts_')
+    try:
+        def unpacked(data, name='x.zip'):
+            p = os.path.join(lib, name)
+            with open(p, 'wb') as f:
+                f.write(data)
+            return PF.unpack(p, os.path.join(lib, 'out_' + name))
+        # a ZIP with folders, Mac junk and a ZIP inside it
+        files = unpacked(zipped({'a/part.STEP': STEP, '__MACOSX/a/._part.STEP': b'x',
+                                 'readme.txt': b'hi', 'more.zip': zipped({'inner.stp': STEP})}))
+        assert sorted(os.path.basename(f) for f in files) == ['inner.stp', 'part.STEP'], files
+        # the one named after the part, else the biggest
+        big = os.path.join(lib, 'big.step')
+        with open(big, 'wb') as f:
+            f.write(STEP * 10)
+        assert PF.pick_step(files + [big]) == big
+        assert PF.pick_step(files + [big], 'inner') == [f for f in files if 'inner' in f][0]
+        # what is not a model is said plainly
+        for data, words in ((zipped({'a.pdf': b'%PDF'}), 'no STEP model'),
+                            (b'<!DOCTYPE html><html>sign in</html>', 'web page'),
+                            (b'%PDF-1.4', 'not a STEP model')):
+            try:
+                unpacked(data, 'bad.zip')
+                raise AssertionError(words)
+            except PF.FetchError as e:
+                assert words in str(e), e
+        # a file downloaded by hand
+        z = os.path.join(lib, 'downloaded.zip')
+        with open(z, 'wb') as f:
+            f.write(zipped({'downloaded.step': STEP}))
+        assert PF.unpack_local(z, lib).endswith('downloaded.step')
+        assert PF.unpack_local(big, lib) == big
+    finally:
+        shutil.rmtree(lib)
+
+
+def test_no_model_on_page():
+    opener, _ = network({'https://www.gobilda.com/kit/': '<h1>A kit</h1><a href="/cart">x</a>'})
+    try:
+        PF.lookup('https://www.gobilda.com/kit/', library=tempfile.mkdtemp(), opener=opener)
+        raise AssertionError
+    except PF.FetchError as e:
+        assert 'No STEP model was found' in str(e) and 'A kit' in str(e)
+    try:
+        PF.lookup('https://www.gobilda.com/gone/', library=tempfile.mkdtemp(), opener=opener)
+        raise AssertionError
+    except PF.FetchError as e:
+        assert 'not found' in str(e)
+
+
+def live():
+    lib = tempfile.mkdtemp(prefix='parts_live_')
+    for text in ('https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/',
+                 'REV-41-1300', 'am-4630'):
+        p = PF.fetch(text, library=lib)
+        print('  live', text, '->', os.path.relpath(p.step, lib), os.path.getsize(p.step))
+    shutil.rmtree(lib)
+
+
+if __name__ == '__main__':
+    for name, fn in sorted(globals().items()):
+        if name.startswith('test_'):
+            fn()
+            print(name, 'ok')
+    if '--live' in sys.argv:
+        live()

@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "679029fb-463d-432f-be0f-f04e2b009c81",
+	"author": "",
+	"description": {
+		"": "FTC Part Import: paste the link of a goBILDA, REV or AndyMark part (or its SKU) and its STEP model is downloaded, unzipped and imported into your design. Made for FTC teams."
+	},
+	"version": "1.2.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

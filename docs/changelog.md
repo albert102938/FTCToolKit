@@ -2,6 +2,17 @@
 
 [← Back to the overview](../README.md)
 
+## Next version (not released yet)
+
+* New tool, **Part Import**: paste the link of a goBILDA, REV Robotics or
+  AndyMark part's page (or type its SKU) and its STEP model is downloaded,
+  unzipped and imported into your design. Pages with several models (all
+  the sizes of a gear) let you pick one. Every part is kept in a parts
+  library on your computer, so it imports at once and offline the next
+  time. Other sites work when the page links its STEP file, and a STEP or
+  ZIP you downloaded yourself can be imported too. See
+  [Part Import](part-import.md).
+
 ## v1.2
 
 * The toolkit has its own **FTC ToolKit** panel on the Solid tab, in place

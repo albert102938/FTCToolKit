@@ -115,6 +115,9 @@ class ListItems(object):
     def add(self, name, sel, icon=''):
         self.items.append(ListItem(name, sel))
 
+    def clear(self):
+        self.items = []
+
     @property
     def count(self):
         return len(self.items)
@@ -1422,6 +1425,88 @@ def test_dxf_export():
     tool.save(d)
     saved = json.load(open(tool.settings_file))
     assert 'bodies' not in saved and saved['folder'] == out
+
+
+def test_part_import():
+    mod = load('FTCPartImport')
+    PF = mod.PF
+    tool = mod.tool
+    lib = tempfile.mkdtemp(prefix='parts_')
+    d, inputs = dialog(tool, {'library': lib})
+    assert 'Paste the link' in tool.validate(d)
+    assert not inputs.itemById('model').isVisible
+
+    # a whole SKU or a link is looked up as it is typed; a part of one is not
+    calls = []
+
+    def fake_lookup(text, maker='auto', library=None, opener=None, log=None):
+        calls.append((text, maker, library))
+        if text == '1120-0001':
+            raise AssertionError('looked up too early')
+        if text == 'REV-99-0000':
+            raise PF.FetchError('REV Robotics has no part "REV-99-0000".')
+        p = PF.Part()
+        p.vendor, p.sku, p.page = PF.BY_KEY['andymark'], 'am-5139', 'https://x/gears'
+        p.title = 'Standard 20 DP Gears'
+        p.models = [PF.Model('https://x/a.STEP', 'am-3484 14T', 'am-3484'),
+                    PF.Model('https://x/b.STEP', 'am-5139 43T', 'am-5139')]
+        p.chosen = 1
+        return p
+    real = PF.lookup, PF.get
+    PF.lookup = fake_lookup
+    try:
+        src = inputs.itemById('source')
+        src.value = '1120-0001'
+        tool.on_input(inputs, 'source')
+        assert not calls and 'Find the part' in tool.validate(tool._refresh(inputs))
+        src.value = 'REV-99-0000'
+        tool.on_input(inputs, 'source')
+        d = tool._refresh(inputs)
+        assert 'has no part' in tool.validate(d)
+        src.value = 'https://www.andymark.com/products/standard-20-dp-gears'
+        tool.on_input(inputs, 'source')
+        d = tool._refresh(inputs)
+        assert calls[-1] == (src.value, 'auto', lib), calls
+        assert tool.validate(d) == ''
+        dd = inputs.itemById('model')
+        assert dd.isVisible and [i.name for i in dd.listItems.items] == ['am-3484 14T', 'am-5139 43T']
+        assert d['model'] == 1 and '2 models on the page' in tool.info(d)
+        # the same text again: not looked up twice
+        n = len(calls)
+        tool.on_input(inputs, 'find')
+        assert len(calls) == n
+
+        # Import: the chosen model, into the active component, named after it
+        got = []
+        PF.get = lambda part, index=None, library=None, opener=None, log=None: \
+            got.append((part.sku, index, library)) or '/lib/am-5139.STEP'
+        occ = types.SimpleNamespace(component=types.SimpleNamespace(name='am-5139 43T 20DP'))
+
+        class IM(object):
+            def createSTEPImportOptions(self, path):
+                return ('opts', path)
+
+            def importToTarget2(self, opts, target):
+                self.args = (opts, target)
+                return types.SimpleNamespace(count=1, item=lambda i: occ)
+        im = IM()
+        active = types.SimpleNamespace(occurrences=types.SimpleNamespace(count=0))
+        design = types.SimpleNamespace(activeComponent=active, rootComponent='root')
+        tool.app = types.SimpleNamespace(importManager=im, activeViewport=types.SimpleNamespace(
+            fit=lambda: None))
+        tool.make(design, d)
+        assert got == [('am-5139', 1, lib)]
+        assert im.args == (('opts', '/lib/am-5139.STEP'), active)
+        assert occ.component.name == 'am-5139 43T'
+        # the library folder is a setting; the part is not
+        tool.save(d)
+        saved = json.load(open(tool.settings_file))
+        assert saved['library'] == lib and 'part' not in saved and 'source' not in saved
+    finally:
+        PF.lookup, PF.get = real
+    assert mod.complete('https://www.gobilda.com/x/') and mod.complete('am-4630')
+    assert mod.complete('REV-41-1300') and not mod.complete('REV-41-13')
+    assert not mod.complete('1120-0001') and mod.complete('1120-0001-0048')
 
 
 def test_build_gives_each_generator_ftccad():

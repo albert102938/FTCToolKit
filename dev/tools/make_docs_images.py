@@ -150,10 +150,16 @@ def heroes():
               ('spacers', 'Spacers', TC.spacer_scene(False)),
               ('standoffs', 'Standoffs', TC.standoff_scene(False)),
               ('exportdxf', 'DXF Export',
-               [[TC.rot_solid(x, -0.5) for x in g] for g in TC.export_scene(False)])]
+               [[TC.rot_solid(x, -0.5) for x in g] for g in TC.export_scene(False)]),
+              ('partimport', 'Part Import', TC.import_scene(False))]
     tiles = []
     for key, label, groups in scenes:
         im = iso(groups, 720, 420)
+        if key == 'partimport':        # the channel, with the download arrow by it
+            small = im.resize((int(im.width * 0.8), int(im.height * 0.8)), Image.LANCZOS)
+            im = Image.new('RGBA', im.size, (0, 0, 0, 0))
+            im.paste(small, (im.width - small.width - 60, im.height - small.height), small)
+            TC.import_arrow(im, (150, 30, 290, 230), lw=14)
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.paste(im, (0, 0), im)
         if key != 'autopocket':        # its guide uses the before / after picture
@@ -252,19 +258,19 @@ def install():
 
 def menu():
     """FTC ToolKit panel and its list of tools -> the tool's dialog."""
-    W, H = 1580, 750
+    W, H = 1660, 800
     img = Image.new('RGB', (W, H), 'white')
     d = ImageDraw.Draw(img)
     fb, fr, fs = font(22, True), font(20), font(17)
     GREY, LINE, BLUE = (90, 96, 110), (190, 196, 205), (31, 111, 235)
     # the panel at the end of the Solid toolbar
-    px, py, pw = 20, 30, 920
+    px, py, pw = 20, 30, 1000
     d.rounded_rectangle([px, py, px + pw, py + 150], 10, fill=(240, 242, 245), outline=LINE, width=2)
     d.text((px + 16, py + 10), 'SOLID   …   CONSTRUCT ▾   INSPECT ▾   INSERT ▾', fill=(150, 156, 168),
            font=fs)
     d.line([(px + 8, py + 40), (px + pw - 8, py + 40)], fill=(205, 210, 218), width=2)
-    pins = ['AutoPocket', 'FTCExportDXF', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets',
-            'FTCChains', 'FTCSpacers', 'FTCStandoffs']
+    pins = ['AutoPocket', 'FTCExportDXF', 'FTCPartImport', 'FTCGears', 'FTCPulleys', 'FTCBelts',
+            'FTCSprockets', 'FTCChains', 'FTCSpacers', 'FTCStandoffs']
     for k, nm in enumerate(pins):
         im = icon(nm, 64)
         img.paste(im, (px + 150 + k * 82, py + 50), im)
@@ -278,6 +284,7 @@ def menu():
     d.text((px + 16, py + 92), 'panels', fill=(170, 176, 188), font=fs)
     # its drop-down: every tool
     rows = [('AutoPocket', 'Auto Pocket'), ('FTCExportDXF', 'DXF Export'),
+            ('FTCPartImport', 'Part Import'),
             ('FTCGears', 'Gear Generator'), ('FTCPulleys', 'Pulley Generator'),
             ('FTCBelts', 'Belt Generator'), ('FTCSprockets', 'Sprocket Generator'),
             ('FTCChains', 'Chain Generator'), ('FTCSpacers', 'Spacer Generator'),
@@ -285,7 +292,7 @@ def menu():
     lx, ly, lw, rh = cx - 150, py + 150, 330, 50
     d.rectangle([lx, ly, lx + lw, ly + 12 + rh * len(rows)], fill='white', outline=(160, 168, 180),
                 width=2)
-    hot = 3
+    hot = 4
     for k, (nm, lab) in enumerate(rows):
         y = ly + 6 + k * rh
         if k == hot:
@@ -307,7 +314,7 @@ def menu():
     d.text((px, ty + 28), '   ⋮ next to a tool: unpin it from the panel or give it a keyboard shortcut.',
            fill=GREY, font=fs)
     # the tool's dialog
-    x0, y0 = 1090, 180
+    x0, y0 = 1170, 200
     d.polygon([(x0 - 45, y0 + 215), (x0 - 10, y0 + 235), (x0 - 45, y0 + 255)], fill=BLUE)
     d.rounded_rectangle([x0, y0, x0 + 470, y0 + 470], 10, fill='white', outline=(160, 168, 180), width=2)
     d.rectangle([x0 + 2, y0 + 2, x0 + 468, y0 + 50], fill=(236, 239, 243))

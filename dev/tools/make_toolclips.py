@@ -308,6 +308,35 @@ def export_scene(icon=True):
     return out
 
 
+def import_scene(icon=True):
+    """Part Import: a goBILDA U-channel, as a downloaded STEP model lands in
+    the design (the arrow is drawn over it, see ``import_arrow``)."""
+    w, wall = 48.0, 3.0
+    L = 34.0 if icon else 44.0
+    u = [(-w / 2, -w / 2), (w / 2, -w / 2), (w / 2, w / 2), (w / 2 - wall, w / 2),
+         (w / 2 - wall, -w / 2 + wall), (-w / 2 + wall, -w / 2 + wall), (-w / 2 + wall, w / 2),
+         (-w / 2, w / 2)]
+    holes = [] if icon else [circle((x, -w / 2 + wall / 2), 0.01, 0.02) for x in ()]
+    return [[rot_solid(Solid(u, holes, 0.0, L, BLUE_TOP, BLUE_WALL), 2.6)]]
+
+
+def import_arrow(img, box, color=(47, 158, 68, 255), outline=(255, 255, 255, 255), lw=0):
+    """A download arrow (down, onto a tray) drawn over a picture, in box."""
+    from PIL import ImageDraw
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    d = ImageDraw.Draw(img)
+    shaft_w = w * 0.34
+    head_y = y0 + h * 0.5
+    poly = [(x0 + (w - shaft_w) / 2, y0), (x0 + (w + shaft_w) / 2, y0),
+            (x0 + (w + shaft_w) / 2, head_y), (x1, head_y), (x0 + w / 2, y1 - h * 0.12),
+            (x0, head_y), (x0 + (w - shaft_w) / 2, head_y)]
+    if lw:
+        d.line(poly + [poly[0]], fill=outline, width=lw, joint='curve')
+    d.polygon(poly, fill=color)
+    return img
+
+
 def rot_solid(s, ang):
     r = lambda p: S.rot(p, ang)
     out = Solid([r(p) for p in s.outer], [], s.z0, s.z1, s.top, s.wall)
@@ -447,6 +476,12 @@ export_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in export_sc
                              W, H, (40, 8, 260, 162))
 
 
+
+def import_clip():
+    img = render(import_scene(False), W, H, (95, 34, 255, 164))
+    return import_arrow(img, (30, 14, 92, 96), lw=8)
+
+
 CLIPS = {
     'AutoPocket': autopocket_clip,
     'FTCGears': gears_clip,
@@ -457,6 +492,7 @@ CLIPS = {
     'FTCSpacers': spacers_clip,
     'FTCStandoffs': standoffs_clip,
     'FTCExportDXF': export_clip,
+    'FTCPartImport': import_clip,
 }
 
 

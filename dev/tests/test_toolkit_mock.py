@@ -210,10 +210,10 @@ def test_toolkit():
     ui = APP.userInterface
     kit.run(None)
     tools = sorted(ui.defs)
-    assert len(tools) == 9 and all(i.startswith('FTCToolkit_') for i in tools), tools
+    assert len(tools) == 10 and all(i.startswith('FTCToolkit_') for i in tools), tools
     keys = [k for k, _f in kit.TOOLS]
     names = [ui.defs[kit._cmd_id(k)].name for k in keys]
-    assert names == ['Auto Pocket', 'DXF Export', 'Gear Generator', 'Pulley Generator',
+    assert names == ['Auto Pocket', 'DXF Export', 'Part Import', 'Gear Generator', 'Pulley Generator',
                      'Belt Generator', 'Sprocket Generator', 'Chain Generator',
                      'Spacer Generator', 'Standoff Generator'], names
     for i in tools:

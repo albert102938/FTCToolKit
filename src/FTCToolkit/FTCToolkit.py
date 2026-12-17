@@ -3,8 +3,8 @@
 The toolkit adds an **FTC ToolKit** panel to the Solid tab. Every tool is in
 the panel's drop-down and, at first, pinned to the panel as a button:
 
-    Auto Pocket, DXF Export, and the Gear, Pulley, Belt, Sprocket, Chain,
-    Spacer and Standoff generators.
+    Auto Pocket, DXF Export, Part Import, and the Gear, Pulley, Belt,
+    Sprocket, Chain, Spacer and Standoff generators.
 
 The user can pin or unpin any of them, or give it a keyboard shortcut, with
 Fusion's own menu (the three dots next to a tool in the drop-down); the pins
@@ -33,6 +33,7 @@ from .FTCChains import FTCChains as CHAINS
 from .FTCSpacers import FTCSpacers as SPACERS
 from .FTCStandoffs import FTCStandoffs as STANDOFFS
 from .FTCExportDXF import FTCExportDXF as EXPORT
+from .FTCPartImport import FTCPartImport as PARTIMPORT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = '1.2'
@@ -48,6 +49,7 @@ PREFIX = 'FTCToolkit_'
 TOOLS = [
     ('autopocket', 'AutoPocket'),
     ('exportdxf', 'FTCExportDXF'),
+    ('partimport', 'FTCPartImport'),
     ('gears', 'FTCGears'),
     ('pulleys', 'FTCPulleys'),
     ('belts', 'FTCBelts'),
@@ -60,7 +62,7 @@ KEYS = [k for k, _f in TOOLS]
 DEFAULT_PINNED = list(KEYS)     # all of them fit on the panel
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
                'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS,
-               'exportdxf': EXPORT}
+               'exportdxf': EXPORT, 'partimport': PARTIMPORT}
 
 _app = None
 _ui = None
