@@ -308,6 +308,13 @@ def export_scene(icon=True):
     return out
 
 
+def _edge_width(size, ss):
+    """The outline of the flat icons, as thin as the 3D icons' edges: the
+    same width in pixels of the finished picture, whatever its size."""
+    px = 0.75 if size <= 16 else 0.85 if size <= 32 else 0.9 if size <= 64 else 1.0
+    return max(1, int(round(px * ss)))
+
+
 def import_symbol(w, h, size=None, at=None):
     """Part Import: a generic import sign, a down arrow going into a tray,
     flat, in the blue and dark edge of the other icons. size is the side of
@@ -321,7 +328,7 @@ def import_symbol(w, h, size=None, at=None):
     img = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     P = lambda pts_: [((ox * ss) + x * k, (oy * ss) + y * k) for x, y in pts_]  # noqa: E731
-    lw = max(1, int(round(0.95 * k)))
+    lw = _edge_width(size, ss)
     edge = EDGE + (255,)
     # the tray: a floor with two raised sides, open in the middle for the arrow
     tray = [(2.5, 17.0), (9.5, 17.0), (9.5, 22.5), (22.5, 22.5), (22.5, 17.0), (29.5, 17.0),
@@ -352,7 +359,7 @@ def buylist_symbol(w, h, size=None, at=None):
     img = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     P = lambda x, y: ((ox * ss) + x * k, (oy * ss) + y * k)  # noqa: E731
-    lw = max(1, int(round(0.95 * k)))
+    lw = _edge_width(size, ss)
     edge = EDGE + (255,)
     # the board, and its paper
     d.rounded_rectangle([P(4.5, 3.5), P(27.5, 30.5)], radius=2.2 * k, fill=BLUE_WALL + (255,),
@@ -365,7 +372,7 @@ def buylist_symbol(w, h, size=None, at=None):
     for y in (11.5, 17.0, 22.5):
         d.line([P(10.0, y), P(11.6, y + 1.6), P(14.2, y - 1.6)], fill=BLUE_WALL + (255,),
                width=int(round(1.5 * k)), joint='curve')
-        d.line([P(16.0, y), P(22.0, y)], fill=edge, width=int(round(1.4 * k)))
+        d.line([P(16.0, y), P(22.0, y)], fill=(120, 128, 140, 255), width=int(round(1.2 * k)))
     return img.resize((w, h), Image.LANCZOS)
 
 
