@@ -20,3 +20,5 @@ Each tool as its own add-in, with its own button. Most teams want the
 Install either the toolkit or these single add-ins, not both, or you get two
 buttons for the same tool. How to install:
 [installation guide](../../docs/install.md).
+
+<!-- folder description: Each tool as its own add-in, if you want just one; set 2026-12-17 20:32:11 -->
