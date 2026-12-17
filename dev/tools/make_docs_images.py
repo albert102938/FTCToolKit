@@ -157,8 +157,9 @@ def heroes():
     for key, label, groups in scenes:
         if groups:
             im = iso(groups, 720, 420)
-        else:
-            im = new_tool_picture(key)
+        else:                          # Part Import, Buy List: their toolbar icons
+            sym = TC.buylist_symbol if key == 'buylist' else TC.import_symbol
+            im = sym(720, 420, size=330)
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.paste(im, (0, 0), im)
         if key != 'autopocket':        # its guide uses the before / after picture
@@ -818,22 +819,6 @@ def bores():
 
 
 # -------------------------------------------------- Part Import and Buy List
-def new_tool_picture(key, w=720, h=420):
-    """Part Import: a goBILDA channel coming down into the design. Buy
-    List: the channel with the clipboard of parts to order."""
-    im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    part = iso(channel_scene(), 430, 360)
-    if key == 'partimport':
-        im.paste(part, (250, 50), part)
-        sym = TC.import_symbol(220, 220, size=220)
-        im.paste(sym, (40, 40), sym)
-    else:
-        im.paste(part, (60, 50), part)
-        sym = TC.buylist_symbol(250, 250, size=250)
-        im.paste(sym, (440, 110), sym)
-    return im
-
-
 def channel_scene():
     """A goBILDA-style U-channel lying open side up: its web with the 8 mm
     REX bore and the 16 mm pattern, and its two side walls."""
