@@ -4,6 +4,28 @@
 
 ## Next version (not released yet)
 
+## v1.4 (important update)
+
+Fixes a bug that left some pockets **open**: on a plate cut by Auto Pocket,
+a sketch or a DXF of the plate could have pockets that were not closed
+(not selectable as a profile, skipped by CNC software). Update before you
+cut or export your next plates.
+
+* **Auto Pocket, open pockets in a sketch of the cut plate:** about one
+  arc in a hundred had its ends a few hundredths of a millimetre off its
+  own circle. Fusion still cut the plate, but the edges it made did not
+  quite meet, so a sketch or a DXF of the plate had some pockets open by a
+  few microns (not selectable as a profile, not taken by CNC software).
+  Every arc now runs exactly through its ends.
+* **DXF Export, pockets open by a few microns:** curve ends less than
+  0.02 mm apart are joined in the file, so plates pocketed with an older
+  version (or modelled that way) export with every pocket closed.
+* **DXF Export, missing pockets:** some pockets could be left out of the
+  file. The tool relied on what Fusion projects by itself when a sketch is
+  made on a face, and took only the biggest face of the plate's side, while
+  a plate's side can be in several faces. Now every edge round the whole
+  side is put in the sketch one by one, and the lines between its faces are
+  left out.
 * **Auto Pocket, straight ribs on symmetric parts:** in the Voronoi style
   (and the others), a rib that bent in the air where only two ribs meet was
   left bent on a symmetric part whenever fixing it on one side would have
@@ -23,21 +45,6 @@
 * **Auto Pocket, holes near the edge:** a hole whose material ring nearly
   reaches the edge is joined to it by a rib, instead of leaving a thin
   strip of pocket between them.
-* **Auto Pocket, open pockets in a sketch of the cut plate:** about one
-  arc in a hundred had its ends a few hundredths of a millimetre off its
-  own circle. Fusion still cut the plate, but the edges it made did not
-  quite meet, so a sketch or a DXF of the plate had some pockets open by a
-  few microns (not selectable as a profile, not taken by CNC software).
-  Every arc now runs exactly through its ends.
-* **DXF Export, pockets open by a few microns:** curve ends less than
-  0.02 mm apart are joined in the file, so plates pocketed with an older
-  version (or modelled that way) export with every pocket closed.
-* **DXF Export, missing pockets:** some pockets could be left out of the
-  file. The tool relied on what Fusion projects by itself when a sketch is
-  made on a face, and took only the biggest face of the plate's side, while
-  a plate's side can be in several faces. Now every edge round the whole
-  side is put in the sketch one by one, and the lines between its faces are
-  left out.
 * **Auto Pocket, pattern list:** Truss is now first (and the default for a
   new install), then Voronoi, Triangles, Hexagons and Pentagons.
 

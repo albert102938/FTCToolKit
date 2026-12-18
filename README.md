@@ -91,7 +91,7 @@ See [troubleshooting](docs/troubleshooting.md). The most common fixes:
   `FTCGears.zip`, ... in [downloads/single-tools](downloads/single-tools)) if you want just
   one. Install either the toolkit or
   the single add-ins, not both, or you get two buttons for the same tool.
-* Current version: **v1.3**. What changed: [what's new](docs/changelog.md).
+* Current version: **v1.4**. What changed: [what's new](docs/changelog.md).
 * In this repository: [`downloads`](downloads) (the toolkit ZIP to install; the single tools are in its `single-tools` folder),
   [`docs`](docs) (the guides), [`src`](src) (the add-ins' code) and
   [`dev`](dev) (tests and build, for developers: [dev/README.md](dev/README.md)).
