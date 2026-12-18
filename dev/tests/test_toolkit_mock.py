@@ -291,6 +291,43 @@ def test_toolkit():
     tab.toolbarPanels.add = add
     kit.updates.fetch_latest, kit.updates._spawn = real
 
+    # after an update: the toolkit starts again with the new files, in Fusion
+    os.environ['FTCTOOLKIT_NO_UPDATES'] = '1'      # (no real check from the new code)
+    main = os.path.join(kit_dir, 'FTCToolkit.py')
+    code = open(main).read()
+    try:
+        kit.run(None)
+        with open(main, 'w') as f:
+            f.write(code.replace("VERSION = '%s'" % kit.VERSION, "VERSION = '9.9'"))
+        assert kit._restart() is True
+        new = sys.modules['FTCToolkit.FTCToolkit']
+        assert new is not kit and new.VERSION == '9.9'
+        assert new.AP is not kit.AP                  # the tools' new code too
+        ftc = _ftc(ui)
+        assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys]
+        assert len(ui.defs) == 11
+        # Fusion stops the module it started: that stops the new one
+        kit.stop(None)
+        assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
+        # new code that can't load: nothing is stopped, the old code stays
+        sys.modules['FTCToolkit.FTCToolkit'] = kit
+        kit._successor = None
+        kit.run(None)
+        with open(main, 'w') as f:
+            f.write(code + '\nraise ImportError("broken update")\n')
+        try:
+            kit._restart()
+            raise AssertionError('restarted')
+        except ImportError:
+            pass
+        assert sys.modules['FTCToolkit.FTCToolkit'] is kit and len(ui.defs) == 11
+        kit.stop(None)
+        assert ui.defs == {}
+    finally:
+        with open(main, 'w') as f:
+            f.write(code)
+        del os.environ['FTCTOOLKIT_NO_UPDATES']
+
 
 def _toolkit_zip(path, version, files):
     """A toolkit ZIP: FTCToolkit/ with a manifest of ``version`` and files."""
@@ -453,9 +490,31 @@ def test_updates():
     assert 'new version of the FTC Toolkit is available: v1.5 (you have v1.4)' in ui.shown[0][0]
     assert 'This fixes open pockets.' in ui.shown[0][0] and ui.shown[0][1] == 'yn'
     assert got == ['https://a/z.zip'] and _read(d, 'FTCToolkit.py') == "VERSION = '1.5.0'\n"
-    assert 'updated to v1.5' in ui.shown[1][0] and 'Restart Fusion' in ui.shown[1][0]
-    assert not opened
+    # then: restart now, or the next time Fusion starts
+    assert 'updated to v1.5' in ui.shown[1][0] and 'Yes: restart now' in ui.shown[1][0]
+    assert ui.shown[1][1] == 'yn' and len(ui.shown) == 2 and not opened
     up.stop()
+    restarts = []
+    for answers, works, shown in ((['yes', 'yes'], True, 2), (['yes', 'no'], True, 2),
+                                  (['yes', 'yes'], False, 3)):
+        up, app, ui, d = updater()
+        up.restart = lambda: restarts.append(works) or works
+        ui.answers = list(answers)
+        up.start()
+        run_all(app)
+        assert len(ui.shown) == shown, (answers, works, ui.shown)
+        assert restarts[-1:] == ([works] if answers[1] == 'yes' else restarts[-1:])
+        if shown == 3:
+            assert 'restart Fusion' in ui.shown[2][0]
+    assert restarts == [True, False]
+    # a lab can turn the check off for everyone
+    os.environ['FTCTOOLKIT_NO_UPDATES'] = '1'
+    try:
+        up, app, ui, d = updater()
+        up.start()
+        assert not spawned and not app.events
+    finally:
+        del os.environ['FTCTOOLKIT_NO_UPDATES']
     assert not app.events
     # No: nothing changes (asked again at the next start)
     up, app, ui, d = updater()

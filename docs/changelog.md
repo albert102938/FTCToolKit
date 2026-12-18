@@ -8,8 +8,10 @@
   looks on GitHub for a newer release (in the background; only the public
   release page is read). If there is one, a message shows what is new and
   asks whether to update now: on Yes the new version is downloaded, checked
-  and put in place, keeping your settings, and is used from the next start
-  of Fusion. On No you are asked again at the next start.
+  and put in place, keeping your settings; then **Restart now** restarts the
+  toolkit inside Fusion with the new version (open designs stay open), or it
+  is used from the next start of Fusion. On No you are asked again at the
+  next start.
 
 ## v1.4 (important update)
 

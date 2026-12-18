@@ -23,6 +23,7 @@ in the background and, if the user wants, updates itself; see updates.py.
 
 import json
 import os
+import sys
 import traceback
 
 import adsk.core
@@ -79,6 +80,8 @@ _panel = None          # the toolbar panel the tools are on
 _own_panel = False     # True if it is the FTC ToolKit panel made here
 _controls = {}         # tool key -> its control on the panel
 _updates = None        # the update check (updates.Updater)
+_context = None
+_successor = None      # this toolkit, loaded again after an update
 _settings = {}
 
 
@@ -137,7 +140,8 @@ def _prepare_tools():
 
 
 def run(context):
-    global _app, _ui
+    global _app, _ui, _context
+    _context = context
     try:
         _app = adsk.core.Application.get()
         _ui = _app.userInterface
@@ -160,10 +164,23 @@ def _start_updates():
     global _updates
     try:
         _updates = updates.Updater(_app, _ui, VERSION, HERE,
-                                   __package__ or __name__.rpartition('.')[0])
+                                   __package__ or __name__.rpartition('.')[0], restart=_restart)
         _updates.start()
     except Exception:
         pass        # never a reason for the tools not to load
+
+
+def _restart():
+    """After an update: the toolkit stops and starts again with the new
+    files, inside Fusion. True once the new version runs. If the new code
+    can't even be loaded, nothing is stopped."""
+    global _successor
+    new = updates.reload_main(sys.modules[__name__])
+    stop(_context)
+    new.run(_context)
+    # Fusion still knows this module: its stop() now stops the new one
+    _successor = new
+    return True
 
 
 def _make_panel():
@@ -238,6 +255,8 @@ def _remove_buttons():
 
 
 def stop(context):
+    if _successor is not None:
+        return _successor.stop(context)
     try:
         _remove_buttons()
         if _updates is not None:

@@ -7,13 +7,14 @@ user or the design is sent). When it is newer than the version installed,
 the user is asked, once Fusion is idle, whether to update now. On Yes the
 release's ZIP is downloaded and checked, and the files of the toolkit's
 folder are replaced by the new ones (a backup is put back if anything goes
-wrong; the user's settings are not in the ZIP and stay as they are). The
-new version runs from the next start of Fusion, as with Fusion's own
-updates. No network, no answer, an error: nothing is shown, and Fusion is
-never held up.
+wrong; the user's settings are not in the ZIP and stay as they are). Then
+the user picks **Restart now** (the toolkit stops and starts again with the
+new code, inside Fusion, open designs untouched) or **next session**. No
+network, no answer, an error: nothing is shown, and Fusion is never held up.
 """
 
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -194,6 +195,36 @@ def install(zip_path, target, want):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def reload_main(main):
+    """The toolkit's main module (``main``) loaded again from its files,
+    with every module of the toolkit: the new version's code. Nothing is
+    started. If loading fails, the modules in use are put back and the
+    error is raised."""
+    name, pkg = main.__name__, main.__package__
+    if not pkg:
+        raise RuntimeError('the toolkit is not a package here')
+    saved = dict((m, mod) for m, mod in sys.modules.items()
+                 if m == name or m.startswith(pkg + '.'))
+    for m in saved:
+        del sys.modules[m]
+    importlib.invalidate_caches()
+    try:
+        if name.startswith(pkg + '.'):
+            return importlib.import_module(name)
+        spec = importlib.util.spec_from_file_location(name, main.__file__)
+        mod = importlib.util.module_from_spec(spec)
+        mod.__package__ = pkg
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        for m in list(sys.modules):
+            if m == name or m.startswith(pkg + '.'):
+                del sys.modules[m]
+        sys.modules.update(saved)
+        raise
+
+
 def load_all(package, folder):
     """Import every module of the toolkit now: once the files are replaced,
     code that imports a module only when it is needed must still get the
@@ -238,19 +269,24 @@ class Updater(object):
     ``spawn`` are there for tests."""
 
     def __init__(self, app, ui, version, folder, package, fetch=None, download=None,
-                 open_url=None, spawn=None):
+                 open_url=None, spawn=None, restart=None):
         self.app, self.ui, self.version = app, ui, version
         self.folder, self.package = folder, package
         self.fetch = fetch or (lambda: fetch_latest())
         self.download = download or (lambda url, path: _get(url, path))
         self.open_url = open_url or (lambda url: webbrowser.open(url))
         self.spawn = spawn or (lambda fn: _spawn(fn))
+        self.restart = restart          # () -> True once the new version runs
         self.handlers = []
         self.events = []
         self.busy = False
 
     def start(self):
-        """Register the events and look for a new version in the background."""
+        """Register the events and look for a new version in the background
+        (not if the environment variable FTCTOOLKIT_NO_UPDATES is set: for a
+        school lab that installs versions itself)."""
+        if os.environ.get('FTCTOOLKIT_NO_UPDATES'):
+            return
         try:
             for eid, fn in ((FOUND_ID, self.offer), (DONE_ID, self.done)):
                 ev = self.app.registerCustomEvent(eid)
@@ -317,10 +353,26 @@ class Updater(object):
         T = adsk.core
         self.busy = False
         if result.get('ok'):
-            self.ui.messageBox('The FTC Toolkit was updated to %s.\n\nRestart Fusion to start using '
-                               'it.' % result['tag'], TITLE + ' update',
-                               T.MessageBoxButtonTypes.OKButtonType,
-                               T.MessageBoxIconTypes.InformationIconType)
+            tag = result['tag']
+            r = self.ui.messageBox(
+                'The FTC Toolkit was updated to %s.\n\nRestart the toolkit now to use it? It takes '
+                'a second, and your open designs stay as they are.\n\n'
+                'Yes: restart now\nNo: use %s from the next time Fusion starts' % (tag, tag),
+                TITLE + ' update', T.MessageBoxButtonTypes.YesNoButtonType,
+                T.MessageBoxIconTypes.QuestionIconType)
+            if r != T.DialogResults.DialogYes:
+                return
+            ok = False
+            if self.restart is not None:
+                try:
+                    ok = bool(self.restart())
+                except Exception:
+                    ok = False
+            if not ok:
+                self.ui.messageBox('The toolkit could not restart by itself. %s is installed: '
+                                   'restart Fusion to start using it.' % tag, TITLE + ' update',
+                                   T.MessageBoxButtonTypes.OKButtonType,
+                                   T.MessageBoxIconTypes.InformationIconType)
             return
         r = self.ui.messageBox('The FTC Toolkit could not update itself (%s). Nothing was '
                                'changed.\n\nOpen the download page to update by hand?'
