@@ -25,7 +25,10 @@ plate's outline with every hole and pocket in it.
 ## What goes in each file
 
 * The plate's **biggest flat face** (its top or bottom), with all its edges:
-  the outline, the holes and the pockets that go right through.
+  the outline, the holes and the pockets that go right through. When that
+  side of the plate is in several faces (a plate made from several sketch
+  profiles, for example), all of them are taken, and the lines between them
+  are left out.
 * The file is in **millimetres**.
 * Nothing is left behind in your design. The tool makes a sketch on the face,
   saves it as DXF and deletes the sketch again.

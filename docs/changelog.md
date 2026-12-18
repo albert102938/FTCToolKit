@@ -23,6 +23,12 @@
 * **Auto Pocket, holes near the edge:** a hole whose material ring nearly
   reaches the edge is joined to it by a rib, instead of leaving a thin
   strip of pocket between them.
+* **DXF Export, missing pockets:** some pockets could be left out of the
+  file. The tool relied on what Fusion projects by itself when a sketch is
+  made on a face, and took only the biggest face of the plate's side, while
+  a plate's side can be in several faces. Now every edge round the whole
+  side is put in the sketch one by one, and the lines between its faces are
+  left out.
 * **Auto Pocket, pattern list:** Truss is now first (and the default for a
   new install), then Voronoi, Triangles, Hexagons and Pentagons.
 

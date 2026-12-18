@@ -107,7 +107,7 @@ class ExportTool(addin.Tool):
         try:
             for body, name in zip(d['bodies'], names):
                 try:
-                    export_face(design, flat_face(body), os.path.join(folder, name))
+                    export_face(design, plate_faces(body), os.path.join(folder, name))
                     done.append(name)
                 except Exception:
                     failed.append('%s: %s' % (name, traceback.format_exc().strip().splitlines()[-1]))
@@ -136,13 +136,65 @@ def flat_face(body):
     return best
 
 
+def _key(obj):
+    try:
+        return obj.tempId
+    except Exception:
+        return id(obj)
+
+
+def _coplanar(a, b):
+    try:
+        return a.isCoPlanarTo(b)
+    except Exception:
+        return False
+
+
+def plate_faces(body):
+    """The plate's side: its biggest planar face and every face in the same
+    plane. A plate made from several sketch profiles, or split earlier, has
+    its top in several faces; each holds some of the holes and pockets."""
+    f0 = flat_face(body)
+    if f0 is None:
+        return []
+    out = [f0]
+    for i in range(body.faces.count):
+        f = body.faces.item(i)
+        if (f is not f0 and _key(f) != _key(f0)
+                and f.geometry.surfaceType == adsk.core.SurfaceTypes.PlaneSurfaceType
+                and _coplanar(f0.geometry, f.geometry)):
+            out.append(f)
+    return out
+
+
+def plate_edges(faces):
+    """Every edge round the faces, once; an edge between two of them (a
+    seam in the middle of the plate) is left out."""
+    inside = set(_key(f) for f in faces)
+    seen, out = set(), []
+    for f in faces:
+        for li in range(f.loops.count):
+            loop = f.loops.item(li)
+            for ei in range(loop.edges.count):
+                e = loop.edges.item(ei)
+                k = _key(e)
+                if k in seen:
+                    continue
+                seen.add(k)
+                around = [_key(e.faces.item(j)) for j in range(e.faces.count)]
+                if len(around) > 1 and all(a in inside for a in around):
+                    continue
+                out.append(e)
+    return out
+
+
 def thickness_mm(body):
-    """Plate thickness: volume over the flat face's area (exact for a plate
-    whose holes and pockets go right through)."""
-    f = flat_face(body)
-    if f is None or f.area <= 0:
+    """Plate thickness: volume over the area of the plate's side (exact for
+    a plate whose holes and pockets go right through)."""
+    area = sum(f.area for f in plate_faces(body))
+    if area <= 0:
         return None
-    return body.volume / f.area * 10.0
+    return body.volume / area * 10.0
 
 
 def label(body):
@@ -179,15 +231,26 @@ def safe(name):
     return name or 'Plate'
 
 
-def export_face(design, face, path):
-    """Sketch on the face, its edges in the sketch, saved as DXF; the sketch
-    is deleted again."""
+def export_face(design, faces, path):
+    """Sketch on the plate's side (``faces``, from plate_faces), every edge
+    round it in the sketch, saved as DXF; the sketch is deleted again.
+
+    Each edge is projected on its own: what Fusion projects by itself when
+    a sketch is made on a face (only that face's edges, and only with that
+    preference on) is cleared first, so no pocket is missed and none is in
+    the file twice."""
     root = design.rootComponent
-    sk = root.sketches.add(face)
+    sk = root.sketches.add(faces[0])
     try:
         sk.isComputeDeferred = True
-        if sk.sketchCurves.count == 0:      # unless Fusion projected the edges already
-            sk.project(face)
+        curves = sk.sketchCurves
+        for i in range(curves.count - 1, -1, -1):
+            try:
+                curves.item(i).deleteMe()
+            except Exception:
+                pass
+        for e in plate_edges(faces):
+            sk.project(e)
         # projected curves are linked to the body: unlink them so they are
         # ordinary lines and arcs in the file
         curves = sk.sketchCurves

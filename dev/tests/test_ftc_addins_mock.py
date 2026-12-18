@@ -1322,20 +1322,63 @@ def test_standoffs():
 
 
 # ------------------------------------------------------------- DXF export
+_ids = iter(range(1, 10 ** 6))
+
+
+def _coll(items):
+    return types.SimpleNamespace(count=len(items), item=lambda i: items[i])
+
+
+class FacePlane(object):
+    def __init__(self, z):
+        self.surfaceType, self.z = 'plane', z
+
+    def isCoPlanarTo(self, other):
+        return getattr(other, 'z', None) == self.z
+
+
+class Edge(object):
+    def __init__(self):
+        self.tempId = next(_ids)
+        self.face_list = []
+
+    @property
+    def faces(self):
+        return _coll(self.face_list)
+
+
 class Face(object):
-    def __init__(self, kind, area):
-        self.geometry = types.SimpleNamespace(surfaceType=kind)
+    """A face with one loop of ``n_edges`` edges of its own (the outline,
+    holes and pockets alike) and ``shared`` edges it has with others."""
+
+    def __init__(self, kind, area, z=0.0, n_edges=4, shared=()):
+        self.geometry = FacePlane(z) if kind == 'plane' else types.SimpleNamespace(surfaceType=kind)
         self.area = area
+        self.tempId = next(_ids)
+        self.edges = [Edge() for _ in range(n_edges)] + list(shared)
+        for e in self.edges:
+            e.face_list.append(self)
+        self.loops = _coll([types.SimpleNamespace(edges=_coll(self.edges))])
 
 
 class Body(object):
-    """A plate: its top and bottom faces (cm2), edges, volume (cm3)."""
+    """A plate: its top and bottom faces (cm2), edges, volume (cm3). With
+    ``split``, its top is two faces in the same plane with a seam edge
+    between them, each with pockets of its own."""
 
-    def __init__(self, name, comp, area, thick_mm, flat=True):
+    def __init__(self, name, comp, area, thick_mm, flat=True, split=False):
         self.name, self.parentComponent = name, comp
         kind = 'plane' if flat else 'cylinder'
-        fl = [Face(kind, area), Face(kind, area), Face('plane', area * 0.01)][:3 if flat else 2]
-        self.faces = types.SimpleNamespace(count=len(fl), item=lambda i: fl[i])
+        if split:
+            seam = Edge()
+            top = [Face(kind, area * 0.6, 0.0, 9, [seam]), Face(kind, area * 0.4, 0.0, 7, [seam])]
+        else:
+            top = [Face(kind, area, 0.0)]
+        # (a split top: the bottom is in pieces too, the top's biggest wins)
+        bottom = Face(kind, area * (0.5 if split else 1.0), 1.0)
+        fl = top + [bottom, Face('plane', area * 0.01, 2.0)][:2 if flat else 1]
+        self.faces = _coll(fl)
+        self.top = top
         self.volume = area * thick_mm / 10.0
         comp.bodies.append(self)
 
@@ -1357,22 +1400,36 @@ class ExportDesign(object):
 
         class _Sketch(object):
             def __init__(self, face):
-                self.face, self.curves, self.deleted = face, [], False
+                self.face, self.deleted = face, False
                 self.isComputeDeferred = False
+                self.projected = []
+                # Fusion projects the edges of the face it is made on (only
+                # that face) when the preference is on
+                self.curves = []
+                for _e in face.edges[:2]:
+                    self._curve('auto')
+
+            def _curve(self, src):
+                sk = self
+                c = types.SimpleNamespace(isReference=True, src=src)
+                c.deleteMe = lambda: sk.curves.remove(c)
+                self.curves.append(c)
 
             @property
             def sketchCurves(self):
                 cs = self.curves
                 return types.SimpleNamespace(count=len(cs), item=lambda i: cs[i])
 
-            def project(self, face):
-                assert face is self.face
-                self.curves = [types.SimpleNamespace(isReference=True) for _ in range(4)]
+            def project(self, edge):
+                assert isinstance(edge, Edge)
+                self.projected.append(edge)
+                self._curve(edge)
 
             def saveAsDXF(self, path):
                 # the units are millimetres while the file is written
                 assert design.fusionUnitsManager.distanceDisplayUnits == 'mm'
                 assert self.curves and not any(c.isReference for c in self.curves)
+                assert not any(c.src == 'auto' for c in self.curves)    # cleared
                 with open(path, 'w') as f:
                     f.write('dxf')
                 return True
@@ -1417,8 +1474,20 @@ def test_dxf_export():
     assert design.fusionUnitsManager.distanceDisplayUnits == 'in'      # put back
     assert all(sk.deleted for sk in design.sketches_made)
     assert 'Exported 5 DXF files' in messages[-1]
-    # every sketch was on the plate's big face
+    # every sketch was on the plate's big face, with all its edges
     assert all(sk.face.area >= 10.0 for sk in design.sketches_made)
+    assert all(len(sk.projected) == 4 for sk in design.sketches_made)
+    # a plate whose top is two faces (made from two sketch profiles): the
+    # pockets of both are in the file, each edge once, the seam left out
+    split = Body('Split plate', root, 80.0, 3.0, split=True)
+    assert load('FTCExportDXF').file_names([split]) == ['Split plate - 3 mm.dxf']
+    d2 = dict(d, bodies=[split])
+    tool.make(design, d2)
+    sk = design.sketches_made[-1]
+    want = [e for f in split.top for e in f.edges if len(e.face_list) == 1]
+    assert len(want) == 16 and sorted(e.tempId for e in sk.projected) == \
+        sorted(e.tempId for e in want), len(sk.projected)
+    assert 'Split plate - 3 mm.dxf' in os.listdir(out)
     # without the thickness; a body with no flat face is refused
     assert load('FTCExportDXF').file_names(bodies[:1], False) == ['Base plate.dxf']
     inputs.itemById('bodies').picked.append(Body('Tube', root, 5.0, 1.0, flat=False))
