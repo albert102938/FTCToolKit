@@ -342,6 +342,36 @@ def test_bolt_hole_next_to_bearing():
         engine._support_pass = orig
 
 
+def test_symmetry_with_holes_a_little_off():
+    """A part symmetric but for a pair of holes a few mm off their mirror
+    places still gets a symmetric pattern, in every style; a hole with no
+    partner anywhere near keeps the part asymmetric."""
+    from sample_plates import rounded_rect, circle
+    outer = rounded_rect(0, 0, 30, 9, 0.3)
+    base = [(2, 7), (28, 7), (10, 4.5), (20, 4.5), (10, 2), (20, 2)]
+    off = [(13.6, 4.5), (17.0, 4.5)]      # mirror of 13.6 is 16.4: 6 mm off
+    holes = [circle(c, 0.215) for c in base + off]
+
+    def mirrored(res):
+        cs = []
+        for lp in res.pockets:
+            pts = []
+            for pr in lp:
+                pts += [pr.c] if pr.kind == 'circle' else pr.points(0.01)
+            cs.append(G.centroid(pts))
+        return all(any(math.hypot(30 - c[0] - d[0], c[1] - d[1]) < 0.05 for d in cs) for c in cs)
+    for style in ('truss', 'voronoi', 'triangles', 'hexagons', 'pentagons'):
+        s = engine.Settings()
+        s.style, s.rib = style, 0.4
+        res = engine.generate(outer, holes, s)
+        assert res.axes and res.pockets and mirrored(res), style
+        assert any('Symmetric pattern' in n for n in res.notes), style
+    lone = holes + [circle((6, 2), 0.215)]
+    s = engine.Settings()
+    s.style = 'triangles'
+    assert not engine.generate(outer, lone, s).axes
+
+
 def test_arcs_run_through_their_ends():
     """Every arc of a pocket, as it goes to Fusion, starts and ends exactly
     on its own circle: otherwise the cut plate has edges that miss each
@@ -460,6 +490,7 @@ if __name__ == '__main__':
     print('bolt hole by bearing ok')
     test_hole_by_the_edge_joined_to_it()
     test_arcs_run_through_their_ends()
+    test_symmetry_with_holes_a_little_off()
     print('hole by the edge ok')
     test_spline_outline()
     print('splines ok')

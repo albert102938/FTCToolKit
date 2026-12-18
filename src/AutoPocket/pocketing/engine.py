@@ -666,6 +666,8 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
     outer = normalize_loop(list(outer))
     holes = [normalize_loop(list(h)) for h in holes]
     keepouts = [normalize_loop(list(k)) for k in keepouts]
+    twins = _mirror_twins(outer, holes, s) if s.symmetry else []
+    holes = holes + twins
     res = _generate(outer, holes, s, keepouts, max_cells)
     obb = G.bbox(loop_points(outer))
     small = min(obb[2] - obb[0], obb[3] - obb[1]) < 4.0 * s.size
@@ -696,8 +698,41 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
             r2.notes = ['Pocket size reduced to %.1f mm, which suits this part better '
                         'than %.1f mm.' % (size * 10.0, s.size * 10.0)]
             best = r2
+    if twins and best.axes:
+        best.notes = best.notes + [
+            'Symmetric pattern: %d hole%s %s a little off %s mirror position; the '
+            'pattern keeps material round both places.' % (
+                len(twins), '' if len(twins) == 1 else 's',
+                'is' if len(twins) == 1 else 'are', 'its' if len(twins) == 1 else 'their')]
     best.seconds = time.time() - t0
     return best
+
+
+def _mirror_piece(pc, m, n):
+    pts = [SYM.mirror_point(p, m, n) for p in reversed(pc.pts)]
+    c = SYM.mirror_point(pc.center, m, n) if pc.center is not None else None
+    return Piece(pc.kind, pts, c, pc.radius)
+
+
+def _mirror_twins(outer, holes, s):
+    """A part that is symmetric but for some holes a little off their
+    mirror place (a hole a few mm off, its partner on the other side not)
+    still gets a symmetric pattern: the mirror images of those holes are
+    added as holes, so the pattern leaves material round both places. A hole
+    counts as a little off when its mirror image's material ring would run
+    into the ring of a hole there. Returns the added hole loops."""
+    if not holes:
+        return []
+    outer_pts = loop_points(outer)
+    if G.signed_area(outer_pts) < 0:
+        outer_pts.reverse()
+    pts = [loop_points(h) for h in holes]
+    rings = [_hole_circle(h)[1] + hole_margin(h, s) for h in holes]
+    found = SYM.near_axis(outer_pts, pts, lambda i: 2.0 * rings[i])
+    if found is None:
+        return []
+    m, n, idx = found
+    return [[_mirror_piece(pc, m, n) for pc in reversed(holes[i])] for i in idx]
 
 
 # below this share of the plate pocketed, smaller pocket sizes are tried

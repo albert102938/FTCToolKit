@@ -98,7 +98,7 @@ Not sure? Start with **Truss** for plates with bearings and gears, and
 | **Randomness** | Voronoi only: 0 = regular cells, 1 = fully irregular. |
 | **Smoothing passes** | Voronoi and Truss: more passes make the cells more even. |
 | **Min angle between ribs** | Truss only, default 35°: ribs that would meet at a sharper angle are left out, because the fillets between them would fill the joint with solid material. 0 keeps every rib. |
-| **Symmetric pattern on symmetric parts** | If the plate and its holes are mirror symmetric, the pockets are made symmetric too. The box at the bottom says when a part was found symmetric. |
+| **Symmetric pattern on symmetric parts** | If the plate and its holes are mirror symmetric, the pockets are made symmetric too, in every style. Holes a few mm off their mirror place don't stop it: the pattern keeps material round each of them and round its mirror place. The box at the bottom says when a part was found symmetric. |
 
 ### Keep-out regions
 

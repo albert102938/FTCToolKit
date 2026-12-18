@@ -26,6 +26,13 @@ cut or export your next plates.
   a plate's side can be in several faces. Now every edge round the whole
   side is put in the sketch one by one, and the lines between its faces are
   left out.
+* **Auto Pocket, symmetry on parts with holes a little off:** a part
+  whose outline is symmetric, but with some holes a few millimetres off
+  their mirror place (two holes in the middle shifted to one side, for
+  example), was taken as not symmetric at all, so the whole pattern came
+  out lopsided. Such a part now gets a symmetric pattern in every style:
+  material is kept round each of those holes and round its mirror place.
+  The box at the bottom of the dialog says how many holes are off.
 * **Auto Pocket, straight ribs on symmetric parts:** in the Voronoi style
   (and the others), a rib that bent in the air where only two ribs meet was
   left bent on a symmetric part whenever fixing it on one side would have

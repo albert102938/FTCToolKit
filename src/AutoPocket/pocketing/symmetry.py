@@ -50,16 +50,10 @@ def _mirror(p, m, n):
     return (p[0] - 2 * d * n[0], p[1] - 2 * d * n[1])
 
 
-def find_axes(outer, holes):
-    """Mirror lines of the part as (point, unit normal) pairs: at most two,
-    perpendicular to each other; x/y aligned lines first."""
-    c = G.centroid(outer)
-    hole_info = []
-    for h in holes:
-        hole_info.append((G.centroid(h), abs(G.signed_area(h))))
-    # every mirror line goes through the centroid; candidates for its
-    # normal: plate x and y, the long outline edges and their normals, and
-    # the directions between two holes of the same size
+def _candidates(outer, hole_info, pairs=True):
+    """Directions to try as a mirror line's normal: plate x and y, the long
+    outline edges and their normals, and the directions between two holes
+    of the same size."""
     dirs = [(1.0, 0.0), (0.0, 1.0)]
     n = len(outer)
     per = sum(G.dist(outer[i - 1], outer[i]) for i in range(n))
@@ -68,9 +62,9 @@ def find_axes(outer, holes):
         if G.length(d) > per * 0.04:
             dirs.append(d)
             dirs.append((-d[1], d[0]))
-    for i in range(len(hole_info)):
+    for i in range(len(hole_info) if pairs else 0):
         for j in range(i + 1, len(hole_info)):
-            (ci, ai), (cj, aj) = hole_info[i], hole_info[j]
+            (ci, ai), (cj, aj) = hole_info[i][:2], hole_info[j][:2]
             if abs(ai - aj) <= 0.05 * max(ai, aj):
                 dirs.append(G.sub(cj, ci))
     cands = []
@@ -81,23 +75,33 @@ def find_axes(outer, holes):
         ang = math.atan2(u[1], u[0])
         if all(abs(ang - a) > 1e-3 for a, _ in cands):
             cands.append((ang, u))
+    return [u for _, u in cands]
+
+
+def _outline_ok(outer, samples, c, u):
+    return all(G.poly_boundary_dist(_mirror(p, c, u), outer) <= TOL for p in samples)
+
+
+def _same_size(a1, a2):
+    return abs(a1 - a2) <= 0.05 * max(a1, a2)
+
+
+def find_axes(outer, holes):
+    """Mirror lines of the part as (point, unit normal) pairs: at most two,
+    perpendicular to each other; x/y aligned lines first."""
+    c = G.centroid(outer)
+    hole_info = [(G.centroid(h), abs(G.signed_area(h))) for h in holes]
     samples = _resample(outer, SAMPLES)
     found = []
-    for _, u in cands:
+    for u in _candidates(outer, hole_info):
         ok = True
         for (hc, ha) in hole_info:
             q = _mirror(hc, c, u)
-            if not any(G.dist(q, hc2) < TOL and abs(ha2 - ha) <= 0.05 * max(ha, ha2)
+            if not any(G.dist(q, hc2) < TOL and _same_size(ha, ha2)
                        for hc2, ha2 in hole_info):
                 ok = False
                 break
-        if not ok:
-            continue
-        for p in samples:
-            if G.poly_boundary_dist(_mirror(p, c, u), outer) > TOL:
-                ok = False
-                break
-        if ok:
+        if ok and _outline_ok(outer, samples, c, u):
             found.append(u)
     if not found:
         return []
@@ -108,6 +112,47 @@ def find_axes(outer, holes):
             axes.append((c, u))
             break
     return axes
+
+
+def near_axis(outer, holes, reach):
+    """A mirror line of the outline that the holes miss only a little.
+
+    Each hole's mirror image must land on a hole of the same size, or close
+    to one: within ``reach(i)`` of hole i's centre, so close that the
+    material rings of the two would run into each other. Returns
+    ``(point, normal, twins)``, where ``twins`` are the indices of the holes
+    whose mirror image is not on a hole (the part becomes symmetric when
+    those images are added), or None when there is no such line."""
+    c = G.centroid(outer)
+    hole_info = [(G.centroid(h), abs(G.signed_area(h))) for h in holes]
+    samples = _resample(outer, SAMPLES)
+    best = None
+    # only the plate's own directions: lines between holes that are off
+    # are no mirror lines (and there are very many of them)
+    for u in _candidates(outer, hole_info, pairs=False):
+        twins = []
+        ok = True
+        for i, (hc, ha) in enumerate(hole_info):
+            q = _mirror(hc, c, u)
+            d = min([G.dist(q, hc2) for hc2, ha2 in hole_info if _same_size(ha, ha2)] or [1e9])
+            if d < TOL:
+                continue
+            if d > reach(i):
+                ok = False
+                break
+            twins.append(i)
+        if not ok or not twins:
+            continue
+        if not _outline_ok(outer, samples, c, u):
+            continue
+        key = (len(twins), max(abs(u[0]), abs(u[1])) < 0.9999)
+        if best is None or key < best[0]:
+            best = (key, (c, u, twins))
+    return best[1] if best else None
+
+
+def mirror_point(p, m, n):
+    return _mirror(p, m, n)
 
 
 def _halves(poly, m, n, scale):
