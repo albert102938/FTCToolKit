@@ -92,7 +92,7 @@ See [troubleshooting](docs/troubleshooting.md). The most common fixes:
   one. Install either the toolkit or
   the single add-ins, not both, or you get two buttons for the same tool.
 * Current version: **v1.4**. What changed: [what's new](docs/changelog.md).
-  From v1.5 the toolkit updates itself: it tells you when a new version is out and installs it ([updating](docs/install.md#updating-to-a-new-version)).
+  From v1.4 the toolkit updates itself: it tells you when a new version is out and, on Yes, installs it and restarts by itself ([updating](docs/install.md#updating-to-a-new-version)).
 * In this repository: [`downloads`](downloads) (the toolkit ZIP to install; the single tools are in its `single-tools` folder),
   [`docs`](docs) (the guides), [`src`](src) (the add-ins' code) and
   [`dev`](dev) (tests and build, for developers: [dev/README.md](dev/README.md)).

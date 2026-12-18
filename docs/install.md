@@ -75,16 +75,16 @@ on GitHub for a newer release, quietly in the background. If there is one,
 a message shows what is new and asks **Update now?**
 
 * **Yes:** the new version is downloaded, checked and put in place of the
-  old one, in a few seconds. Your settings and pinned tools are kept. Then
-  pick **Yes: restart now** (the toolkit restarts itself inside Fusion, in a
-  second; your open designs stay as they are) or **No: next time Fusion
-  starts**. If anything goes wrong, nothing is changed and you are offered
-  the download page.
+  old one, and the toolkit restarts by itself inside Fusion with it, all in
+  a few seconds. Nothing else to click; your settings, pinned tools and open
+  designs stay as they are. If anything goes wrong, nothing is changed and
+  you are offered the download page.
 * **No:** you are asked again the next time Fusion starts.
 
 Only the public release page on GitHub is read: nothing about you or your
 designs is sent. With no internet nothing happens, and Fusion is never held
-up. This works from v1.5 on, and only in the toolkit (the single add-ins
+up. This works from v1.4 on (if you downloaded v1.4 before 19 December
+2026, download it once more), and only in the toolkit (the single add-ins
 don't update themselves). A school lab that installs versions itself can
 turn it off by setting the environment variable `FTCTOOLKIT_NO_UPDATES=1`.
 

@@ -2,17 +2,6 @@
 
 [← Back to the overview](../README.md)
 
-## Next version (not released yet)
-
-* **The toolkit updates itself:** each time Fusion starts, the toolkit
-  looks on GitHub for a newer release (in the background; only the public
-  release page is read). If there is one, a message shows what is new and
-  asks whether to update now: on Yes the new version is downloaded, checked
-  and put in place, keeping your settings; then **Restart now** restarts the
-  toolkit inside Fusion with the new version (open designs stay open), or it
-  is used from the next start of Fusion. On No you are asked again at the
-  next start.
-
 ## v1.4 (important update)
 
 Fixes a bug that left some pockets **open**: on a plate cut by Auto Pocket,
@@ -26,6 +15,14 @@ cut or export your next plates.
   quite meet, so a sketch or a DXF of the plate had some pockets open by a
   few microns (not selectable as a profile, not taken by CNC software).
   Every arc now runs exactly through its ends.
+* **The toolkit updates itself** (added to the v1.4 download on 19 December
+  2026; if you got v1.4 before that, download it once more): each time
+  Fusion starts, the toolkit looks on GitHub for a newer release, in the
+  background (only the public release page is read). If there is one, a
+  message shows what is new and asks **Update now?** On Yes the new version
+  is downloaded, checked and put in place, keeping your settings, and the
+  toolkit restarts by itself inside Fusion with it, in a few seconds; open
+  designs stay open. On No you are asked again at the next start.
 * **DXF Export, much faster:** the tool no longer goes through a Fusion
   sketch (make a sketch, project every edge, unlink them, switch the units,
   save, delete), which made Fusion recompute again and again ("Compute

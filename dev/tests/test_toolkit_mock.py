@@ -468,11 +468,14 @@ def test_updates():
             raise IOError('no connection')
         real_copy(new_zip, path)
 
-    def updater(version='1.4', rel=latest):
+    restarts = []
+
+    def updater(version='1.4', rel=latest, works=True):
         app, ui = App(), Ui()
         d = _installed(version + '.0')
         up = U.Updater(app, ui, version, d, 'no_such_package', fetch=lambda: dict(rel),
-                       download=download, open_url=opened.append, spawn=spawned.append)
+                       download=download, open_url=opened.append, spawn=spawned.append,
+                       restart=lambda: restarts.append(works) or works)
         return up, app, ui, d
 
     def run_all(app):
@@ -491,23 +494,16 @@ def test_updates():
     assert 'new version of the FTC Toolkit is available: v1.5 (you have v1.4)' in ui.shown[0][0]
     assert 'This fixes open pockets.' in ui.shown[0][0] and ui.shown[0][1] == 'yn'
     assert got == ['https://a/z.zip'] and _read(d, 'FTCToolkit.py') == "VERSION = '1.5.0'\n"
-    # then: restart now, or the next time Fusion starts
-    assert 'updated to v1.5' in ui.shown[1][0] and 'Yes: restart now' in ui.shown[1][0]
-    assert ui.shown[1][1] == 'yn' and len(ui.shown) == 2 and not opened
+    # then the toolkit restarts by itself, nothing more asked
+    assert 'restarts by itself' in ui.shown[0][0]
+    assert restarts == [True] and len(ui.shown) == 1 and not opened
     up.stop()
-    restarts = []
-    for answers, works, shown in ((['yes', 'yes'], True, 2), (['yes', 'no'], True, 2),
-                                  (['yes', 'yes'], False, 3)):
-        up, app, ui, d = updater()
-        up.restart = lambda: restarts.append(works) or works
-        ui.answers = list(answers)
-        up.start()
-        run_all(app)
-        assert len(ui.shown) == shown, (answers, works, ui.shown)
-        assert restarts[-1:] == ([works] if answers[1] == 'yes' else restarts[-1:])
-        if shown == 3:
-            assert 'restart Fusion' in ui.shown[2][0]
-    assert restarts == [True, False]
+    # it can't restart: the user is told to restart Fusion
+    up, app, ui, d = updater(works=False)
+    ui.answers = ['yes']
+    up.start()
+    run_all(app)
+    assert restarts == [True, False] and len(ui.shown) == 2 and 'restart Fusion' in ui.shown[1][0]
     # a lab can turn the check off for everyone
     os.environ['FTCTOOLKIT_NO_UPDATES'] = '1'
     try:
@@ -534,12 +530,13 @@ def test_updates():
     up, app, ui, d = updater(rel=dict(latest, zip='broken'))
     answers = [dict(latest, zip='broken'), dict(latest)]
     up.fetch = lambda: answers.pop(0)
-    ui.answers = ['yes', 'no']
-    del got[:]
+    ui.answers = ['yes']
+    del got[:], restarts[:]
     up.start()
     run_all(app)
     assert got == ['broken', latest['zip']], got
-    assert 'updated to v1.5' in ui.shown[1][0] and _read(d, 'FTCToolkit.py') != "VERSION = '1.4.0'\n"
+    assert restarts == [True] and len(ui.shown) == 1
+    assert _read(d, 'FTCToolkit.py') != "VERSION = '1.4.0'\n"
     # up to date, or no network: nothing shown at all
     for up, app, ui, d in (updater('1.5'), updater()):
         if up.version == '1.4':

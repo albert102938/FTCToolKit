@@ -387,8 +387,9 @@ class Updater(object):
         T = adsk.core
         text = ('A new version of the FTC Toolkit is available: %s (you have v%s).\n\n'
                 "What's new:\n%s\n\n"
-                'Update now? It takes a few seconds; the new version is used from the next '
-                'time Fusion starts.' % (rel['tag'], self.version, summary(rel.get('body'))))
+                'Update now? It takes a few seconds: the new version is installed and the '
+                'toolkit restarts by itself. Your open designs stay as they are.'
+                % (rel['tag'], self.version, summary(rel.get('body'))))
         r = self.ui.messageBox(text, TITLE + ' update', T.MessageBoxButtonTypes.YesNoButtonType,
                                T.MessageBoxIconTypes.InformationIconType)
         if r != T.DialogResults.DialogYes:
@@ -444,16 +445,9 @@ class Updater(object):
         T = adsk.core
         self.busy = False
         if result.get('ok'):
+            # installed: the toolkit restarts with it straight away (the user
+            # said Yes to the update already); nothing more to ask
             tag = result['tag']
-            r = self.ui.messageBox(
-                'The FTC Toolkit was updated to %s.\n\nRestart the toolkit now to use it? It takes '
-                'a second, and your open designs stay as they are.\n\n'
-                'Yes: restart now\nNo: use %s from the next time Fusion starts' % (tag, tag),
-                TITLE + ' update', T.MessageBoxButtonTypes.YesNoButtonType,
-                T.MessageBoxIconTypes.QuestionIconType)
-            if r != T.DialogResults.DialogYes:
-                log(self.folder, 'restart: next time Fusion starts')
-                return
             ok, why = False, 'no way to restart'
             if self.restart is not None:
                 try:
