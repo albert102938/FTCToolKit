@@ -174,8 +174,11 @@ def _restart():
     files, inside Fusion. True once the new version runs. If the new code
     can't even be loaded, nothing is stopped."""
     global _successor
+    # Fusion runs this file without a package name of its own; the modules it
+    # imports (updates) carry the one their relative imports really use
     spec = globals().get('__spec__')
-    package = __package__ or (spec.parent if spec is not None else '')
+    package = (getattr(updates, '__package__', None) or updates.__name__.rpartition('.')[0]
+               or __package__ or (spec.parent if spec is not None else ''))
     new = updates.reload_main(__name__, package, os.path.abspath(__file__), HERE)
     stop(_context)
     new.run(_context)

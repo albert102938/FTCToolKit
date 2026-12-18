@@ -550,7 +550,9 @@ def test_restart_with_fusions_names():
     os.environ['FTCTOOLKIT_NO_UPDATES'] = '1'
     ui = APP.userInterface
     for pkg_name, main_name in [(kit_dir, os.path.join(kit_dir, 'FTCToolkit')),
-                                ('AddIns_FTCToolkit', '__main__')]:
+                                ('AddIns_FTCToolkit', '__main__'),
+                                (r'C:\Users/alber/AddIns/FTCToolkit',
+                                 r'C:/Users/alber/AddIns/FTCToolkit/FTCToolkit')]:
         for m in [m for m in sys.modules if m.startswith('FTCToolkit')]:
             del sys.modules[m]
         pkg = types.ModuleType(pkg_name)
@@ -562,7 +564,11 @@ def test_restart_with_fusions_names():
         real_main = sys.modules.get('__main__')
         sys.modules[main_name] = kit
         spec.loader.exec_module(kit)
-        # Fusion holds the module itself, not through sys.modules
+        # Fusion's main module has no package name of its own (seen on
+        # Windows: __package__ empty), and Fusion holds it itself, not
+        # through sys.modules
+        kit.__package__ = None
+        kit.__spec__ = None
         if main_name == '__main__':
             sys.modules['__main__'] = real_main
         else:
