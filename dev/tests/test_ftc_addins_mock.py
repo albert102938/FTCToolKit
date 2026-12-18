@@ -659,6 +659,8 @@ core.OrientedBoundingBox3D = types.SimpleNamespace(
 core.Plane = _caster(PlaneGeom)
 core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType='plane', CylinderSurfaceType='cylinder')
 core.DialogResults = types.SimpleNamespace(DialogOK=0)
+core.Curve3DTypes = types.SimpleNamespace(Line3DCurveType='line', Arc3DCurveType='arc',
+                                          Circle3DCurveType='circle', NurbsCurve3DCurveType='nurbs')
 fusion.DistanceUnits = types.SimpleNamespace(MillimeterDistanceUnits='mm')
 
 adsk = types.ModuleType('adsk')
@@ -1337,46 +1339,97 @@ class FacePlane(object):
         return getattr(other, 'z', None) == self.z
 
 
+class P3(object):
+    def __init__(self, x, y, z=0.0):
+        self.x, self.y, self.z = x, y, z
+
+    def distanceTo(self, o):
+        return math.sqrt((self.x - o.x) ** 2 + (self.y - o.y) ** 2 + (self.z - o.z) ** 2)
+
+
 class Edge(object):
-    def __init__(self):
+    """A plate edge (cm): a line a-b, an arc a-b round ``c`` through ``mid``,
+    a whole circle, or a spline through ``pts``. Its geometry can only be
+    read: nothing on it makes Fusion compute."""
+
+    def __init__(self, kind, a=None, b=None, c=None, r=None, mid=None, pts=None, z=0.0):
         self.tempId = next(_ids)
         self.face_list = []
+        P = lambda p: P3(p[0], p[1], z) if p is not None else None   # noqa: E731
+        self.geometry = types.SimpleNamespace(curveType=kind, center=P(c), radius=r)
+        self.startVertex = types.SimpleNamespace(geometry=P(a)) if a else None
+        self.endVertex = types.SimpleNamespace(geometry=P(b)) if b else None
+        m = P(mid) if mid else (P(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) if a else None)
+        line = [P(p) for p in (pts or ([a, b] if a else []))]
+        self.evaluator = types.SimpleNamespace(
+            getParameterExtents=lambda: (True, 0.0, 1.0),
+            getPointAtParameter=lambda t: (True, m),
+            getStrokes=lambda t0, t1, tol: (True, line))
 
     @property
     def faces(self):
         return _coll(self.face_list)
 
 
-class Face(object):
-    """A face with one loop of ``n_edges`` edges of its own (the outline,
-    holes and pockets alike) and ``shared`` edges it has with others."""
+def _rect(x0, y0, x1, y1, z, skip=()):
+    pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    return [Edge('line', pts[i], pts[(i + 1) % 4], z=z) for i in range(4) if i not in skip]
 
-    def __init__(self, kind, area, z=0.0, n_edges=4, shared=()):
+
+def _slot(x0, x1, y, r, z, gap=0.0):
+    """A slot: two lines and two half circles (one line end ``gap`` off)."""
+    return [Edge('line', (x0, y - r), (x1, y - r), z=z),
+            Edge('arc', (x1, y - r), (x1, y + r), c=(x1, y), r=r, mid=(x1 + r, y), z=z),
+            Edge('line', (x1, y + r), (x0 + gap, y + r), z=z),
+            Edge('arc', (x0, y + r), (x0, y - r), c=(x0, y), r=r, mid=(x0 - r, y), z=z)]
+
+
+class Face(object):
+    """A flat face: by default a plate 10 cm wide with a bolt hole, a slot
+    and a spline-sided cut-out; or the edges given (``shared`` ones belong
+    to another face too)."""
+
+    def __init__(self, kind, area, z=0.0, edges=None, shared=()):
         self.geometry = FacePlane(z) if kind == 'plane' else types.SimpleNamespace(surfaceType=kind)
         self.area = area
         self.tempId = next(_ids)
-        self.edges = [Edge() for _ in range(n_edges)] + list(shared)
+        if edges is None:
+            h = area / 10.0
+            edges = (_rect(0, 0, 10, h, z) + [Edge('circle', c=(2, h / 2), r=0.2, z=z)] +
+                     _slot(4, 6, h / 2, 0.3, z) +
+                     [Edge('line', (8, 1), (9, 1), z=z),
+                      Edge('nurbs', (9, 1), (8, 1), pts=[(9, 1), (8.9, 1.5), (8.5, 1.7), (8.1, 1.5),
+                                                         (8, 1)], z=z)])
+        self.edges = list(edges) + list(shared)
         for e in self.edges:
             e.face_list.append(self)
         self.loops = _coll([types.SimpleNamespace(edges=_coll(self.edges))])
+        self.pointOnFace = P3(0.0, 0.0, z)
+        up = 1.0 if z == 0.0 else -1.0
+        self.evaluator = types.SimpleNamespace(
+            getNormalAtPoint=lambda p: (True, P3(0.0, 0.0, up)))
 
 
 class Body(object):
     """A plate: its top and bottom faces (cm2), edges, volume (cm3). With
     ``split``, its top is two faces in the same plane with a seam edge
-    between them, each with pockets of its own."""
+    between them, each with holes of its own, and one hole whose edges miss
+    each other by 5 microns (a plate cut by a tool a hair off)."""
 
     def __init__(self, name, comp, area, thick_mm, flat=True, split=False):
         self.name, self.parentComponent = name, comp
         kind = 'plane' if flat else 'cylinder'
         if split:
-            seam = Edge()
-            top = [Face(kind, area * 0.6, 0.0, 9, [seam]), Face(kind, area * 0.4, 0.0, 7, [seam])]
+            seam = Edge('line', (6, 0), (6, 8))
+            top = [Face(kind, area * 0.6, 0.0, _rect(0, 0, 6, 8, 0.0, skip=(1,)) +
+                        [Edge('circle', c=(2, 4), r=0.2)], [seam]),
+                   Face(kind, area * 0.4, 0.0, _rect(6, 0, 10, 8, 0.0, skip=(3,)) +
+                        _slot(7, 9, 4, 0.3, 0.0, gap=0.0005), [seam])]
         else:
             top = [Face(kind, area, 0.0)]
         # (a split top: the bottom is in pieces too, the top's biggest wins)
-        bottom = Face(kind, area * (0.5 if split else 1.0), 1.0)
-        fl = top + [bottom, Face('plane', area * 0.01, 2.0)][:2 if flat else 1]
+        bottom = Face(kind, area * (0.5 if split else 1.0), -thick_mm / 10.0)
+        fl = top + [bottom, Face('plane', area * 0.01, 2.0, [])][:2 if flat else 1]
         self.faces = _coll(fl)
         self.top = top
         self.volume = area * thick_mm / 10.0
@@ -1393,57 +1446,42 @@ class Comp(object):
 
 
 class ExportDesign(object):
+    """A design that fails the test if anything is made in it or its units
+    are touched: the export only reads."""
+
     def __init__(self):
-        self.fusionUnitsManager = types.SimpleNamespace(distanceDisplayUnits='in')
-        self.sketches_made = []
-        design = self
-
-        class _Sketch(object):
-            def __init__(self, face):
-                self.face, self.deleted = face, False
-                self.isComputeDeferred = False
-                self.projected = []
-                # Fusion projects the edges of the face it is made on (only
-                # that face) when the preference is on
-                self.curves = []
-                for _e in face.edges[:2]:
-                    self._curve('auto')
-
-            def _curve(self, src):
-                sk = self
-                c = types.SimpleNamespace(isReference=True, src=src)
-                c.deleteMe = lambda: sk.curves.remove(c)
-                self.curves.append(c)
-
-            @property
-            def sketchCurves(self):
-                cs = self.curves
-                return types.SimpleNamespace(count=len(cs), item=lambda i: cs[i])
-
-            def project(self, edge):
-                assert isinstance(edge, Edge)
-                self.projected.append(edge)
-                self._curve(edge)
-
-            def saveAsDXF(self, path):
-                # the units are millimetres while the file is written
-                assert design.fusionUnitsManager.distanceDisplayUnits == 'mm'
-                assert self.curves and not any(c.isReference for c in self.curves)
-                assert not any(c.src == 'auto' for c in self.curves)    # cleared
-                with open(path, 'w') as f:
-                    f.write('dxf')
-                return True
-
-            def deleteMe(self):
-                self.deleted = True
-
-        class _Sketches(object):
-            def add(self, face):
-                sk = _Sketch(face)
-                design.sketches_made.append(sk)
-                return sk
         self.rootComponent = Comp('root', self)
-        self.rootComponent.sketches = _Sketches()
+
+    @property
+    def fusionUnitsManager(self):
+        raise AssertionError('the units were touched')
+
+
+def read_dxf(path):
+    """(outlines, circles) of a DXF: outlines as (vertices (x, y, bulge),
+    closed)."""
+    with open(path) as f:
+        lines = [ln.strip() for ln in f.read().splitlines()]
+    pairs = list(zip(lines[0::2], lines[1::2]))
+    assert pairs[0] == ('0', 'SECTION') and pairs[-1] == ('0', 'EOF')
+    head = dict((pairs[i][1], pairs[i + 1][1]) for i in range(len(pairs) - 1) if pairs[i][0] == '9')
+    assert head['$ACADVER'] == 'AC1009' and head['$INSUNITS'] == '4'     # R12, millimetres
+    ents = []
+    for code, val in pairs[pairs.index(('2', 'ENTITIES')) + 1:]:
+        if code == '0':
+            ents.append([val, {}])
+        elif ents:
+            ents[-1][1][code] = val
+    outlines, circles, cur = [], [], None
+    for kind, g in ents:
+        if kind == 'CIRCLE':
+            circles.append(((float(g['10']), float(g['20'])), float(g['40'])))
+        elif kind == 'POLYLINE':
+            cur = ([], g['70'] == '1')
+            outlines.append(cur)
+        elif kind == 'VERTEX':
+            cur[0].append((float(g['10']), float(g['20']), float(g.get('42', 0))))
+    return outlines, circles
 
 
 def test_dxf_export():
@@ -1471,47 +1509,41 @@ def test_dxf_export():
     assert '5 DXF files' in tool.info(d)
     tool.make(design, d)
     assert sorted(os.listdir(out)) == sorted(names)
-    assert design.fusionUnitsManager.distanceDisplayUnits == 'in'      # put back
-    assert all(sk.deleted for sk in design.sketches_made)
-    assert 'Exported 5 DXF files' in messages[-1]
-    # every sketch was on the plate's big face, with all its edges
-    assert all(sk.face.area >= 10.0 for sk in design.sketches_made)
-    assert all(len(sk.projected) == 4 for sk in design.sketches_made)
+    assert 'Exported 5 DXF files' in messages[-1] and 'do not close' not in messages[-1]
+    # each file: the plate outline, the slot and the spline cut-out as closed
+    # outlines (arcs as bulges, the spline as short lines), the hole a circle;
+    # in mm, seen from outside the plate's big face
+    outl, circles = read_dxf(os.path.join(out, names[0]))
+    assert circles == [((20.0, 60.0), 2.0)], circles
+    assert len(outl) == 3 and all(closed for _v, closed in outl)
+    sizes = sorted(len(v) for v, _c in outl)
+    assert sizes == [4, 4, 5], sizes
+    slot = [v for v, _c in outl if any(abs(b) > 0 for _x, _y, b in v)]
+    assert len(slot) == 1 and sorted(abs(b) for _x, _y, b in slot[0]) == [0, 0, 1, 1]
+    plate = [v for v, _c in outl if len(v) == 4 and v is not slot[0]][0]
+    assert sorted((x, y) for x, y, _b in plate) == [(0, 0), (0, 120), (100, 0), (100, 120)]
     # a plate whose top is two faces (made from two sketch profiles): the
-    # pockets of both are in the file, each edge once, the seam left out
+    # holes of both are in the file, the seam is not, and the outline round
+    # both faces is one closed outline; a slot whose edges miss each other by
+    # 5 microns is closed
     split = Body('Split plate', root, 80.0, 3.0, split=True)
     assert load('FTCExportDXF').file_names([split]) == ['Split plate - 3 mm.dxf']
-    d2 = dict(d, bodies=[split])
-    tool.make(design, d2)
-    sk = design.sketches_made[-1]
-    want = [e for f in split.top for e in f.edges if len(e.face_list) == 1]
-    assert len(want) == 16 and sorted(e.tempId for e in sk.projected) == \
-        sorted(e.tempId for e in want), len(sk.projected)
-    assert 'Split plate - 3 mm.dxf' in os.listdir(out)
-    # a pocket whose edges miss each other by a few microns is closed in
-    # the file; ends that really are apart, and a curve's own ends, are not
-    class Pt(object):
-        def __init__(self, x, y):
-            self.geometry = types.SimpleNamespace(x=x, y=y)
-            self.merged = []
-
-        def merge(self, other):
-            self.merged.append(other)
-            return True
-    a, b, c, gap = Pt(0, 0), Pt(1, 0), Pt(1, 1), Pt(0.0004, 0.0003)
-    far, tiny0, tiny1 = Pt(5, 5), Pt(5.003, 5), Pt(9, 9)
-    tiny_end = Pt(9.0005, 9)
-    cs = [types.SimpleNamespace(startSketchPoint=a, endSketchPoint=b),
-          types.SimpleNamespace(startSketchPoint=b, endSketchPoint=c),
-          types.SimpleNamespace(startSketchPoint=c, endSketchPoint=gap),
-          types.SimpleNamespace(startSketchPoint=far, endSketchPoint=Pt(6, 6)),
-          types.SimpleNamespace(startSketchPoint=tiny0, endSketchPoint=Pt(7, 7)),
-          types.SimpleNamespace(startSketchPoint=tiny1, endSketchPoint=tiny_end),
-          types.SimpleNamespace(centerSketchPoint=Pt(0, 0))]
-    fake = types.SimpleNamespace(sketchCurves=types.SimpleNamespace(
-        count=len(cs), item=lambda i: cs[i]))
-    assert load('FTCExportDXF').close_gaps(fake) == 1
-    assert a.merged == [gap] and not far.merged and not tiny1.merged
+    tool.make(design, dict(d, bodies=[split]))
+    outl, circles = read_dxf(os.path.join(out, 'Split plate - 3 mm.dxf'))
+    assert len(circles) == 1 and len(outl) == 2 and all(c for _v, c in outl), outl
+    assert not any(abs(x - 60) < 1e-6 and 0 < y < 80 for v, _c in outl for x, y, _b in v)
+    assert sorted(len(v) for v, _c in outl) == [4, 6]
+    # pieces in any order and direction join up; ends 0.02 mm apart or more
+    # stay apart (and the user is told)
+    mod = load('FTCExportDXF')
+    sq = [[(0, 0, 0.0), (10, 0, None)], [(10, 10, 0.0), (10, 0, None)],
+          [(10, 10, 0.5), (0, 10, None)], [(0, 0.005, 0.0), (0, 10, None)]]
+    (verts, closed), = mod.chain(sq)
+    assert closed and len(verts) == 4
+    assert sorted(round(b, 3) for _x, _y, b in verts) == [-0.5, 0, 0, 0] or \
+        sorted(round(b, 3) for _x, _y, b in verts) == [0, 0, 0, 0.5]
+    assert [c for _v, c in mod.chain([[(0, 0, 0.0), (10, 0, None)],
+                                      [(10.05, 0, 0.0), (10, 10, None)]])] == [False, False]
     # without the thickness; a body with no flat face is refused
     assert load('FTCExportDXF').file_names(bodies[:1], False) == ['Base plate.dxf']
     inputs.itemById('bodies').picked.append(Body('Tube', root, 5.0, 1.0, flat=False))

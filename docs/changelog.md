@@ -17,6 +17,13 @@ cut or export your next plates.
   quite meet, so a sketch or a DXF of the plate had some pockets open by a
   few microns (not selectable as a profile, not taken by CNC software).
   Every arc now runs exactly through its ends.
+* **DXF Export, much faster:** the tool no longer goes through a Fusion
+  sketch (make a sketch, project every edge, unlink them, switch the units,
+  save, delete), which made Fusion recompute again and again ("Compute
+  started / finished" dozens of times per plate) and could take minutes on
+  a slow laptop. It now reads the plate's edges and writes the DXF itself:
+  nothing is made in the design, so there is nothing to compute. Each
+  outline is one closed polyline (DXF R12, millimetres).
 * **DXF Export, pockets open by a few microns:** curve ends less than
   0.02 mm apart are joined in the file, so plates pocketed with an older
   version (or modelled that way) export with every pocket closed.

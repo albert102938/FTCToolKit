@@ -29,12 +29,20 @@ plate's outline with every hole and pocket in it.
   side of the plate is in several faces (a plate made from several sketch
   profiles, for example), all of them are taken, and the lines between them
   are left out.
-* Every outline is **closed**: curve ends that miss each other by less than
-  0.02 mm (edges that don't quite meet in the model) are joined, so CNC
-  software takes every pocket.
-* The file is in **millimetres**.
-* Nothing is left behind in your design. The tool makes a sketch on the face,
-  saves it as DXF and deletes the sketch again.
+* Every outline is **one closed polyline** (arcs stay true arcs; splines
+  become short lines within 0.01 mm). Curve ends that miss each other by
+  less than 0.02 mm (edges that don't quite meet in the model) are joined,
+  so CNC software takes every pocket. If an outline still has a bigger gap,
+  the message at the end names the file.
+* The file is in **millimetres** (DXF R12, which every CAD, CAM and laser
+  program reads).
+* The face is seen from outside the plate: a plate lying flat keeps the
+  design's X axis to the right, a standing one keeps up as up.
+* **Fast, and nothing changes in your design:** the tool only reads the
+  plate's edges and writes the file itself. No sketch is made and the units
+  are not touched, so Fusion has nothing to compute (no "Compute started"
+  messages) and even a big batch of plates takes a few seconds on a slow
+  laptop.
 
 ## File names
 
