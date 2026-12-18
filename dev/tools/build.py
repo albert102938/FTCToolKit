@@ -38,7 +38,7 @@ SHARED = {'FTCBuyList': [('FTCPartImport/partfetch.py', 'partfetch.py')]}
 TOOLS = ['AutoPocket'] + GENERATORS
 ADDINS = ['FTCToolkit'] + TOOLS
 # written next to the add-in while it runs in Fusion; never shipped
-SKIP_FILES = {'settings.json', 'toolkit_settings.json', 'last_run.log', 'update_error.log', 'last_plate.json',
+SKIP_FILES = {'settings.json', 'toolkit_settings.json', 'last_run.log', 'update.log', 'last_plate.json',
               'README.md'}       # the folders' notes for GitHub, not for Fusion
 
 

@@ -162,11 +162,19 @@ def _start_updates():
     loaded); the user is asked once Fusion is idle."""
     global _updates
     try:
-        _updates = updates.Updater(_app, _ui, VERSION, HERE,
-                                   __package__ or __name__.rpartition('.')[0], restart=_restart)
+        _updates = updates.Updater(_app, _ui, VERSION, HERE, _package(), restart=_restart)
         _updates.start()
     except Exception:
         pass        # never a reason for the tools not to load
+
+
+def _package():
+    """The toolkit's package name. Fusion runs this file without one of its
+    own; the modules it imports (updates) carry the one their relative
+    imports really use."""
+    spec = globals().get('__spec__')
+    return (getattr(updates, '__package__', None) or updates.__name__.rpartition('.')[0]
+            or __package__ or (spec.parent if spec is not None else ''))
 
 
 def _restart():
@@ -174,14 +182,14 @@ def _restart():
     files, inside Fusion. True once the new version runs. If the new code
     can't even be loaded, nothing is stopped."""
     global _successor
-    # Fusion runs this file without a package name of its own; the modules it
-    # imports (updates) carry the one their relative imports really use
-    spec = globals().get('__spec__')
-    package = (getattr(updates, '__package__', None) or updates.__name__.rpartition('.')[0]
-               or __package__ or (spec.parent if spec is not None else ''))
-    new = updates.reload_main(__name__, package, os.path.abspath(__file__), HERE)
+    updates.log(HERE, 'restart: v%s running, on disk %s' % (VERSION, updates.disk_version(HERE)))
+    new = updates.reload_main(__name__, _package(), os.path.abspath(__file__), HERE)
     stop(_context)
     new.run(_context)
+    panel = getattr(new, '_panel', None)
+    updates.log(HERE, 'restart: now running v%s from %s, panel %r' % (
+        getattr(new, 'VERSION', '?'), getattr(new, '__file__', '?'),
+        getattr(panel, 'name', None)))
     # Fusion still knows this module: its stop() now stops the new one
     _successor = new
     return True

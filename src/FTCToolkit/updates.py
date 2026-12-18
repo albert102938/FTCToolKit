@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 import zipfile
 
@@ -134,6 +135,34 @@ def fetch_latest():
             'zip': zips[0] if zips else REPO_ZIP % (REPO, tag)}
 
 
+LOG = 'update.log'
+
+
+def log(folder, text):
+    """One line in update.log in the toolkit folder: what the update did, step
+    by step, to see what happened on a computer we can't look at."""
+    try:
+        path = os.path.join(folder, LOG)
+        if os.path.isfile(path) and os.path.getsize(path) > 200000:
+            os.remove(path)
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(time.strftime('%Y-%m-%d %H:%M:%S  ') + text.rstrip() + '\n')
+    except Exception:
+        pass
+
+
+def disk_version(folder):
+    """The VERSION line of the toolkit's main file as it is on disk now."""
+    try:
+        with open(os.path.join(folder, ROOT + '.py'), encoding='utf-8') as f:
+            for line in f:
+                if line.startswith('VERSION'):
+                    return line.split('#')[0].strip()
+    except Exception as e:
+        return 'unreadable (%s)' % e
+    return 'no VERSION line'
+
+
 def zip_version(path):
     """The version in the toolkit ZIP's manifest; raises if it isn't one."""
     with zipfile.ZipFile(path) as z:
@@ -177,11 +206,13 @@ def install(zip_path, target, want):
             dst = os.path.join(backup, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(os.path.join(target, rel), dst)
+        written = 0
         try:
             for rel in _files(new):
                 dst = os.path.join(target, rel)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copyfile(os.path.join(new, rel), dst)
+                written += 1
         except Exception:
             for rel in old_files:          # put the old version back
                 try:
@@ -195,6 +226,7 @@ def install(zip_path, target, want):
                 shutil.rmtree(os.path.join(base, '__pycache__'), ignore_errors=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    return written
 
 
 def _inside(path, folder):
@@ -321,6 +353,8 @@ class Updater(object):
         school lab that installs versions itself)."""
         if os.environ.get('FTCTOOLKIT_NO_UPDATES'):
             return
+        log(self.folder, 'start: running v%s from %s (package %r, on disk %s)'
+            % (self.version, self.folder, self.package, disk_version(self.folder)))
         try:
             for eid, fn in ((FOUND_ID, self.offer), (DONE_ID, self.done)):
                 ev = self.app.registerCustomEvent(eid)
@@ -336,8 +370,10 @@ class Updater(object):
         # background thread: no Fusion API here but fireCustomEvent
         try:
             rel = self.fetch()
-        except Exception:
+        except Exception as e:
+            log(self.folder, 'check: no answer from GitHub (%s)' % e)
             return
+        log(self.folder, 'check: latest release %s, zip %s' % (rel.get('tag'), rel.get('zip')))
         if is_newer(rel['tag'], self.version):
             try:
                 self.app.fireCustomEvent(FOUND_ID, json.dumps(rel))
@@ -356,7 +392,9 @@ class Updater(object):
         r = self.ui.messageBox(text, TITLE + ' update', T.MessageBoxButtonTypes.YesNoButtonType,
                                T.MessageBoxIconTypes.InformationIconType)
         if r != T.DialogResults.DialogYes:
+            log(self.folder, 'offer %s: No' % rel['tag'])
             return              # asked again the next time Fusion starts
+        log(self.folder, 'offer %s: Yes' % rel['tag'])
         self.busy = True
         load_all(self.package, self.folder)
         self.spawn(lambda: self._update(rel))
@@ -368,11 +406,15 @@ class Updater(object):
         os.close(fd)
         try:
             self.download(rel['zip'], path)
-            install(path, self.folder, rel['tag'])
+            log(self.folder, 'download: %d bytes from %s' % (os.path.getsize(path), rel['zip']))
+            n = install(path, self.folder, rel['tag'])
+            log(self.folder, 'install: %s files written to %s; on disk now %s'
+                % (n, self.folder, disk_version(self.folder)))
             result['ok'] = True
         except Exception as e:
             result['ok'] = False
             result['error'] = str(e) or e.__class__.__name__
+            log(self.folder, 'update failed:\n' + traceback.format_exc())
         finally:
             try:
                 os.remove(path)
@@ -395,6 +437,7 @@ class Updater(object):
                 TITLE + ' update', T.MessageBoxButtonTypes.YesNoButtonType,
                 T.MessageBoxIconTypes.QuestionIconType)
             if r != T.DialogResults.DialogYes:
+                log(self.folder, 'restart: next time Fusion starts')
                 return
             ok, why = False, 'no way to restart'
             if self.restart is not None:
@@ -402,11 +445,11 @@ class Updater(object):
                     ok = bool(self.restart())
                 except Exception as e:
                     why = '%s: %s' % (type(e).__name__, e)
-                    self._log(traceback.format_exc())
+                    log(self.folder, 'restart failed:\n' + traceback.format_exc())
             if not ok:
                 self.ui.messageBox('The toolkit could not restart by itself (%s). %s is installed: '
                                    'restart Fusion to start using it.\n\nThe details are in '
-                                   'update_error.log in the toolkit folder.' % (why, tag),
+                                   'update.log in the toolkit folder.' % (why, tag),
                                    TITLE + ' update',
                                    T.MessageBoxButtonTypes.OKButtonType,
                                    T.MessageBoxIconTypes.InformationIconType)
@@ -421,13 +464,6 @@ class Updater(object):
                 self.open_url(result.get('url') or RELEASES)
             except Exception:
                 pass
-
-    def _log(self, text):
-        try:
-            with open(os.path.join(self.folder, 'update_error.log'), 'w') as f:
-                f.write(text)
-        except Exception:
-            pass
 
     def stop(self):
         for eid in self.events:
