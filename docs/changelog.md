@@ -23,6 +23,15 @@
 * **Auto Pocket, holes near the edge:** a hole whose material ring nearly
   reaches the edge is joined to it by a rib, instead of leaving a thin
   strip of pocket between them.
+* **Auto Pocket, open pockets in a sketch of the cut plate:** about one
+  arc in a hundred had its ends a few hundredths of a millimetre off its
+  own circle. Fusion still cut the plate, but the edges it made did not
+  quite meet, so a sketch or a DXF of the plate had some pockets open by a
+  few microns (not selectable as a profile, not taken by CNC software).
+  Every arc now runs exactly through its ends.
+* **DXF Export, pockets open by a few microns:** curve ends less than
+  0.02 mm apart are joined in the file, so plates pocketed with an older
+  version (or modelled that way) export with every pocket closed.
 * **DXF Export, missing pockets:** some pockets could be left out of the
   file. The tool relied on what Fusion projects by itself when a sketch is
   made on a face, and took only the biggest face of the plate's side, while

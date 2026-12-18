@@ -342,6 +342,28 @@ def test_bolt_hole_next_to_bearing():
         engine._support_pass = orig
 
 
+def test_arcs_run_through_their_ends():
+    """Every arc of a pocket, as it goes to Fusion, starts and ends exactly
+    on its own circle: otherwise the cut plate has edges that miss each
+    other by microns and a sketch or DXF of it has open pockets."""
+    from pocketing.prims import clean_loop
+    worst = 0.0
+    for name in ('round', 'rail'):
+        outer, holes = PLATES[name]()
+        for style in ('voronoi', 'truss'):
+            s = engine.Settings()
+            s.style, s.rib = style, 0.5
+            for loop in engine.generate(outer, holes, s).pockets:
+                loop = clean_loop(list(loop), 0.002)
+                for i, pr in enumerate(loop or ()):
+                    assert pr.a == loop[i - 1].b
+                    if pr.kind != 'arc':
+                        continue
+                    for p in (pr.a, pr.b):
+                        worst = max(worst, abs(math.hypot(p[0] - pr.c[0], p[1] - pr.c[1]) - pr.r))
+    assert worst < 1e-7, worst
+
+
 def test_hole_by_the_edge_joined_to_it():
     """A hole whose material ring nearly reaches the frame is joined to the
     edge by a rib: no pocket between them."""
@@ -437,6 +459,7 @@ if __name__ == '__main__':
     test_bolt_hole_next_to_bearing()
     print('bolt hole by bearing ok')
     test_hole_by_the_edge_joined_to_it()
+    test_arcs_run_through_their_ends()
     print('hole by the edge ok')
     test_spline_outline()
     print('splines ok')

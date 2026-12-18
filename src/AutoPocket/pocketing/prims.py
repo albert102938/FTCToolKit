@@ -528,4 +528,32 @@ def clean_loop(prims, tiny=0.002, flat=math.radians(1.5)):
         nx = out[(i + 1) % len(out)]
         if out[i].b != nx.a:
             out[(i + 1) % len(out)] = nx.with_ends(out[i].b, nx.b)
+    # and every arc must really run through its own ends: Fusion takes an
+    # arc whose ends are a few microns off its circle, but the edges it then
+    # makes do not meet, and a sketch of them has open pockets
+    out = [true_arc(pr, flat) for pr in out]
     return out
+
+
+def true_arc(pr, flat=math.radians(1.5), tol=1e-7):
+    """The arc moved onto the circle through its two ends: the centre that
+    is nearest the old one on their bisector (a line if almost flat)."""
+    if pr.kind != 'arc':
+        return pr
+    a, b, c = pr.a, pr.b, pr.c
+    if (abs(math.hypot(a[0] - c[0], a[1] - c[1]) - pr.r) <= tol and
+            abs(math.hypot(b[0] - c[0], b[1] - c[1]) - pr.r) <= tol):
+        return pr
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    ln = math.hypot(dx, dy)
+    if ln < 1e-9:
+        return pr
+    m = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5)
+    n = (-dy / ln, dx / ln)
+    t = (c[0] - m[0]) * n[0] + (c[1] - m[1]) * n[1]
+    c2 = (m[0] + t * n[0], m[1] + t * n[1])
+    r2 = math.hypot(a[0] - c2[0], a[1] - c2[1])
+    sweep = _sweep_between(c2, a, b, pr.sweep > 0)
+    if abs(sweep) < flat:
+        return Line(a, b)
+    return Arc(a, b, c2, r2, sweep)

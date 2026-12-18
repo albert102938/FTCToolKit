@@ -7,6 +7,7 @@ folder: ready for the CNC router or laser. File names come from the bodies
 sorted by sheet.
 """
 
+import math
 import os
 import re
 import subprocess
@@ -259,11 +260,54 @@ def export_face(design, faces, path):
                 curves.item(i).isReference = False
             except Exception:
                 pass
+        close_gaps(sk)
         sk.isComputeDeferred = False
         if not sk.saveAsDXF(path):
             raise RuntimeError('Fusion could not write the file')
     finally:
         sk.deleteMe()
+
+
+def close_gaps(sk, tol=0.002):
+    """Join curve ends that are a hair apart (up to ``tol`` cm, 0.02 mm).
+
+    A plate cut by a tool whose arcs were slightly off has edges that do not
+    quite meet; projected, they leave pockets open by a few microns, which a
+    CNC program or a sketch profile does not take as closed. Returns the
+    number of ends joined."""
+    ends = []
+    curves = sk.sketchCurves
+    for i in range(curves.count):
+        c = curves.item(i)
+        for attr in ('startSketchPoint', 'endSketchPoint'):
+            try:
+                sp = getattr(c, attr)
+                g = sp.geometry
+            except Exception:
+                continue
+            ends.append((i, sp, g.x, g.y))
+    grid = {}
+    for k, e in enumerate(ends):
+        grid.setdefault((int(e[2] // tol), int(e[3] // tol)), []).append(k)
+    joined, gone = 0, set()
+    for k, (ci, sp, x, y) in enumerate(ends):
+        if k in gone:
+            continue
+        gx, gy = int(x // tol), int(y // tol)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for m in grid.get((gx + dx, gy + dy), ()):
+                    if m <= k or m in gone or ends[m][0] == ci:
+                        continue
+                    d = math.hypot(ends[m][2] - x, ends[m][3] - y)
+                    if 1e-9 < d <= tol:
+                        try:
+                            if sp.merge(ends[m][1]):
+                                gone.add(m)
+                                joined += 1
+                        except Exception:
+                            pass
+    return joined
 
 
 def open_folder(folder):

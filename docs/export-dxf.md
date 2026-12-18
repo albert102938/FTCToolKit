@@ -29,6 +29,9 @@ plate's outline with every hole and pocket in it.
   side of the plate is in several faces (a plate made from several sketch
   profiles, for example), all of them are taken, and the lines between them
   are left out.
+* Every outline is **closed**: curve ends that miss each other by less than
+  0.02 mm (edges that don't quite meet in the model) are joined, so CNC
+  software takes every pocket.
 * The file is in **millimetres**.
 * Nothing is left behind in your design. The tool makes a sketch on the face,
   saves it as DXF and deletes the sketch again.

@@ -1488,6 +1488,30 @@ def test_dxf_export():
     assert len(want) == 16 and sorted(e.tempId for e in sk.projected) == \
         sorted(e.tempId for e in want), len(sk.projected)
     assert 'Split plate - 3 mm.dxf' in os.listdir(out)
+    # a pocket whose edges miss each other by a few microns is closed in
+    # the file; ends that really are apart, and a curve's own ends, are not
+    class Pt(object):
+        def __init__(self, x, y):
+            self.geometry = types.SimpleNamespace(x=x, y=y)
+            self.merged = []
+
+        def merge(self, other):
+            self.merged.append(other)
+            return True
+    a, b, c, gap = Pt(0, 0), Pt(1, 0), Pt(1, 1), Pt(0.0004, 0.0003)
+    far, tiny0, tiny1 = Pt(5, 5), Pt(5.003, 5), Pt(9, 9)
+    tiny_end = Pt(9.0005, 9)
+    cs = [types.SimpleNamespace(startSketchPoint=a, endSketchPoint=b),
+          types.SimpleNamespace(startSketchPoint=b, endSketchPoint=c),
+          types.SimpleNamespace(startSketchPoint=c, endSketchPoint=gap),
+          types.SimpleNamespace(startSketchPoint=far, endSketchPoint=Pt(6, 6)),
+          types.SimpleNamespace(startSketchPoint=tiny0, endSketchPoint=Pt(7, 7)),
+          types.SimpleNamespace(startSketchPoint=tiny1, endSketchPoint=tiny_end),
+          types.SimpleNamespace(centerSketchPoint=Pt(0, 0))]
+    fake = types.SimpleNamespace(sketchCurves=types.SimpleNamespace(
+        count=len(cs), item=lambda i: cs[i]))
+    assert load('FTCExportDXF').close_gaps(fake) == 1
+    assert a.merged == [gap] and not far.merged and not tiny1.merged
     # without the thickness; a body with no flat face is refused
     assert load('FTCExportDXF').file_names(bodies[:1], False) == ['Base plate.dxf']
     inputs.itemById('bodies').picked.append(Body('Tube', root, 5.0, 1.0, flat=False))
