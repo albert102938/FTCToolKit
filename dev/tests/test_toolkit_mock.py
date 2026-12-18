@@ -530,6 +530,16 @@ def test_updates():
     run_all(app)
     assert 'could not update itself (no connection)' in ui.shown[1][0]
     assert opened == [latest['url']] and _read(d, 'FTCToolkit.py') == "VERSION = '1.4.0'\n"
+    # the release's file was replaced after the check: the new one is used
+    up, app, ui, d = updater(rel=dict(latest, zip='broken'))
+    answers = [dict(latest, zip='broken'), dict(latest)]
+    up.fetch = lambda: answers.pop(0)
+    ui.answers = ['yes', 'no']
+    del got[:]
+    up.start()
+    run_all(app)
+    assert got == ['broken', latest['zip']], got
+    assert 'updated to v1.5' in ui.shown[1][0] and _read(d, 'FTCToolkit.py') != "VERSION = '1.4.0'\n"
     # up to date, or no network: nothing shown at all
     for up, app, ui, d in (updater('1.5'), updater()):
         if up.version == '1.4':

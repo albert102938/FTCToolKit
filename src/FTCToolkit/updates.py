@@ -405,7 +405,22 @@ class Updater(object):
         fd, path = tempfile.mkstemp(prefix='ftctoolkit_', suffix='.zip')
         os.close(fd)
         try:
-            self.download(rel['zip'], path)
+            try:
+                self.download(rel['zip'], path)
+            except Exception:
+                # the release's file may have been replaced since the check
+                # (GitHub also answers with a copy up to a minute old): ask again
+                try:
+                    fresh = self.fetch()
+                except Exception:
+                    fresh = {}
+                if fresh.get('tag') != rel['tag'] or not fresh.get('zip') or \
+                        fresh['zip'] == rel['zip']:
+                    raise
+                log(self.folder, 'download: %s is gone, the release now has %s'
+                    % (rel['zip'], fresh['zip']))
+                rel = dict(rel, zip=fresh['zip'])
+                self.download(rel['zip'], path)
             log(self.folder, 'download: %d bytes from %s' % (os.path.getsize(path), rel['zip']))
             n = install(path, self.folder, rel['tag'])
             log(self.folder, 'install: %s files written to %s; on disk now %s'
