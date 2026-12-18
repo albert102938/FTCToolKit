@@ -8,4 +8,5 @@ build/
 settings.json
 toolkit_settings.json
 last_run.log
+update_error.log
 last_plate.json

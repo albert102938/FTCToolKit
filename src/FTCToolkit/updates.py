@@ -14,7 +14,9 @@ network, no answer, an error: nothing is shown, and Fusion is never held up.
 """
 
 import importlib
+import importlib.machinery
 import importlib.util
+import traceback
 import json
 import os
 import re
@@ -195,32 +197,64 @@ def install(zip_path, target, want):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def reload_main(main):
-    """The toolkit's main module (``main``) loaded again from its files,
-    with every module of the toolkit: the new version's code. Nothing is
-    started. If loading fails, the modules in use are put back and the
+def _inside(path, folder):
+    try:
+        return bool(path) and os.path.normcase(os.path.abspath(path)).startswith(
+            os.path.normcase(os.path.abspath(folder)) + os.sep)
+    except Exception:
+        return False
+
+
+def reload_main(name, package, path, folder):
+    """The toolkit's main file (``path``) loaded again, with every module of
+    the toolkit: the new version's code. Nothing is started.
+
+    Fusion loads an add-in under names of its own (they differ between
+    versions and computers), so nothing here relies on them: the toolkit's
+    modules are the ones named under its package or whose file is in its
+    folder, and the new main module is loaded straight from its file, under
+    the package. If loading fails, the modules in use are put back and the
     error is raised."""
-    name, pkg = main.__name__, main.__package__
-    if not pkg:
-        raise RuntimeError('the toolkit is not a package here')
-    saved = dict((m, mod) for m, mod in sys.modules.items()
-                 if m == name or m.startswith(pkg + '.'))
+    if not package:
+        package = name.rpartition('.')[0]
+    if not package:
+        raise RuntimeError('the toolkit is not loaded as a package')
+
+    def ours(m, mod):
+        if m in (package, '__main__'):
+            return False
+        return m == name or m.startswith(package + '.') or \
+            _inside(getattr(mod, '__file__', None), folder)
+
+    saved = dict((m, mod) for m, mod in list(sys.modules.items()) if ours(m, mod))
+    saved_pkg = sys.modules.get(package)
     for m in saved:
         del sys.modules[m]
     importlib.invalidate_caches()
+    new_name = package + '.' + os.path.splitext(os.path.basename(path))[0]
     try:
-        if name.startswith(pkg + '.'):
-            return importlib.import_module(name)
-        spec = importlib.util.spec_from_file_location(name, main.__file__)
+        pkg = sys.modules.get(package)
+        if pkg is None or not hasattr(pkg, '__path__'):
+            # the package Fusion made is gone: one of our own for the folder
+            spec = importlib.machinery.ModuleSpec(package, None, is_package=True)
+            spec.submodule_search_locations = [os.path.dirname(path)]
+            pkg = importlib.util.module_from_spec(spec)
+            pkg.__path__ = [os.path.dirname(path)]
+            sys.modules[package] = pkg
+        spec = importlib.util.spec_from_file_location(new_name, path)
         mod = importlib.util.module_from_spec(spec)
-        mod.__package__ = pkg
-        sys.modules[name] = mod
+        mod.__package__ = package
+        sys.modules[new_name] = mod
         spec.loader.exec_module(mod)
         return mod
     except Exception:
         for m in list(sys.modules):
-            if m == name or m.startswith(pkg + '.'):
+            if ours(m, sys.modules[m]):
                 del sys.modules[m]
+        if saved_pkg is None:
+            sys.modules.pop(package, None)
+        else:
+            sys.modules[package] = saved_pkg
         sys.modules.update(saved)
         raise
 
@@ -362,15 +396,18 @@ class Updater(object):
                 T.MessageBoxIconTypes.QuestionIconType)
             if r != T.DialogResults.DialogYes:
                 return
-            ok = False
+            ok, why = False, 'no way to restart'
             if self.restart is not None:
                 try:
                     ok = bool(self.restart())
-                except Exception:
-                    ok = False
+                except Exception as e:
+                    why = '%s: %s' % (type(e).__name__, e)
+                    self._log(traceback.format_exc())
             if not ok:
-                self.ui.messageBox('The toolkit could not restart by itself. %s is installed: '
-                                   'restart Fusion to start using it.' % tag, TITLE + ' update',
+                self.ui.messageBox('The toolkit could not restart by itself (%s). %s is installed: '
+                                   'restart Fusion to start using it.\n\nThe details are in '
+                                   'update_error.log in the toolkit folder.' % (why, tag),
+                                   TITLE + ' update',
                                    T.MessageBoxButtonTypes.OKButtonType,
                                    T.MessageBoxIconTypes.InformationIconType)
             return
@@ -384,6 +421,13 @@ class Updater(object):
                 self.open_url(result.get('url') or RELEASES)
             except Exception:
                 pass
+
+    def _log(self, text):
+        try:
+            with open(os.path.join(self.folder, 'update_error.log'), 'w') as f:
+                f.write(text)
+        except Exception:
+            pass
 
     def stop(self):
         for eid in self.events:

@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
 import build as BUILD  # noqa: E402
 # the add-ins as Fusion loads them, put together in a scratch folder
+sys.dont_write_bytecode = True    # files rewritten in the same second must not hit a stale .pyc
 BUILT = BUILD.build(tempfile.mkdtemp(prefix='ftc_build_'))
 sys.path.insert(0, BUILT)
 
@@ -538,8 +539,58 @@ def test_updates():
         assert not ui.shown
 
 
+def test_restart_with_fusions_names():
+    """Fusion loads an add-in under names of its own, and may not keep its
+    main module or package in sys.modules: the restart after an update must
+    work all the same."""
+    import importlib.util
+    kit_dir = os.path.join(BUILT, 'FTCToolkit')
+    main = os.path.join(kit_dir, 'FTCToolkit.py')
+    code = open(main).read()
+    os.environ['FTCTOOLKIT_NO_UPDATES'] = '1'
+    ui = APP.userInterface
+    for pkg_name, main_name in [(kit_dir, os.path.join(kit_dir, 'FTCToolkit')),
+                                ('AddIns_FTCToolkit', '__main__')]:
+        for m in [m for m in sys.modules if m.startswith('FTCToolkit')]:
+            del sys.modules[m]
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [kit_dir]
+        sys.modules[pkg_name] = pkg
+        spec = importlib.util.spec_from_file_location(main_name, main)
+        kit = importlib.util.module_from_spec(spec)
+        kit.__package__ = pkg_name
+        real_main = sys.modules.get('__main__')
+        sys.modules[main_name] = kit
+        spec.loader.exec_module(kit)
+        # Fusion holds the module itself, not through sys.modules
+        if main_name == '__main__':
+            sys.modules['__main__'] = real_main
+        else:
+            del sys.modules[main_name]
+        del sys.modules[pkg_name]
+        kit.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), 'toolkit_settings.json')
+        try:
+            kit.run(None)
+            assert len(ui.defs) == 11
+            with open(main, 'w') as f:
+                f.write(code.replace("VERSION = '%s'" % kit.VERSION, "VERSION = '9.9'"))
+            assert kit._restart() is True
+            new = kit._successor
+            assert new is not kit and new.VERSION == '9.9' and new.AP is not kit.AP
+            assert sys.modules['__main__'] is real_main
+            assert len(ui.defs) == 11 and len(_ftc(ui).ctrls) == 11
+            kit.stop(None)
+            assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
+        finally:
+            with open(main, 'w') as f:
+                f.write(code)
+    del os.environ['FTCTOOLKIT_NO_UPDATES']
+
+
 if __name__ == '__main__':
     test_toolkit()
     print('test_toolkit ok')
     test_updates()
     print('test_updates ok')
+    test_restart_with_fusions_names()
+    print('test_restart_with_fusions_names ok')

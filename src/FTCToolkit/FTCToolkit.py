@@ -23,7 +23,6 @@ in the background and, if the user wants, updates itself; see updates.py.
 
 import json
 import os
-import sys
 import traceback
 
 import adsk.core
@@ -175,7 +174,9 @@ def _restart():
     files, inside Fusion. True once the new version runs. If the new code
     can't even be loaded, nothing is stopped."""
     global _successor
-    new = updates.reload_main(sys.modules[__name__])
+    spec = globals().get('__spec__')
+    package = __package__ or (spec.parent if spec is not None else '')
+    new = updates.reload_main(__name__, package, os.path.abspath(__file__), HERE)
     stop(_context)
     new.run(_context)
     # Fusion still knows this module: its stop() now stops the new one
