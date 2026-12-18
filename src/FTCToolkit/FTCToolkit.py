@@ -17,9 +17,8 @@ without toolbar buttons of their own, under ids of their own so the toolkit
 and the separate add-ins never clash, and with names without the "FTC "
 prefix (they are on the FTC ToolKit panel already).
 
-When Fusion starts, the toolkit looks for a newer release on GitHub in the
-background (at most once a day) and tells the user about it; see
-updates.py. **Check for Updates**, in the panel's drop-down, checks now.
+Each time Fusion starts, the toolkit looks for a newer release on GitHub
+in the background and, if the user wants, updates itself; see updates.py.
 """
 
 import json
@@ -49,8 +48,6 @@ FTC_PANEL_ID = 'FTCToolkitPanel'
 FTC_PANEL_NAME = 'FTC ToolKit'
 PANEL_ID = 'SolidCreatePanel'          # where the tools go if no panel of their own can be made
 SETTINGS_FILE = os.path.join(HERE, 'toolkit_settings.json')
-UPDATE_FILE = updates.state_path()      # outside the add-in: kept across updates
-RESOURCES = os.path.join(HERE, 'resources')
 PREFIX = 'FTCToolkit_'
 
 # (key, folder with its icons), in the panel's order
@@ -81,8 +78,7 @@ _ui = None
 _panel = None          # the toolbar panel the tools are on
 _own_panel = False     # True if it is the FTC ToolKit panel made here
 _controls = {}         # tool key -> its control on the panel
-_updates = None        # the update check (updates.Checker)
-_update_ctrl = None
+_updates = None        # the update check (updates.Updater)
 _settings = {}
 
 
@@ -159,12 +155,12 @@ def run(context):
 
 
 def _start_updates():
-    """Check for Updates in the panel's drop-down, and the quiet check for a
-    new version (in the background, after everything else has loaded)."""
-    global _updates, _update_ctrl
+    """Look for a new version (in the background, after everything else has
+    loaded); the user is asked once Fusion is idle."""
+    global _updates
     try:
-        _updates = updates.Checker(_app, _ui, VERSION, UPDATE_FILE)
-        _update_ctrl = _updates.add_command(_panel, RESOURCES)
+        _updates = updates.Updater(_app, _ui, VERSION, HERE,
+                                   __package__ or __name__.rpartition('.')[0])
         _updates.start()
     except Exception:
         pass        # never a reason for the tools not to load
@@ -218,14 +214,8 @@ def _add_buttons():
 
 
 def _remove_buttons():
-    global _panel, _update_ctrl
+    global _panel
     panel = _panel
-    if _update_ctrl is not None:
-        try:
-            _update_ctrl.deleteMe()
-        except Exception:
-            pass
-        _update_ctrl = None
     if panel is None:
         return
     if _controls and _own_panel:

@@ -4,12 +4,12 @@
 
 ## Next version (not released yet)
 
-* **New version notice:** when Fusion starts, the toolkit looks on GitHub
-  for a newer release (in the background, at most once a day; only the
-  public release page is read). If there is one, a message shows what is
-  new and offers the download page; you can be reminded the next day or
-  skip that version. **Check for Updates**, in the FTC ToolKit panel's
-  drop-down, checks right away and turns the check at start on or off.
+* **The toolkit updates itself:** each time Fusion starts, the toolkit
+  looks on GitHub for a newer release (in the background; only the public
+  release page is read). If there is one, a message shows what is new and
+  asks whether to update now: on Yes the new version is downloaded, checked
+  and put in place, keeping your settings, and is used from the next start
+  of Fusion. On No you are asked again at the next start.
 
 ## v1.4 (important update)
 

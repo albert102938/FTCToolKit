@@ -271,3 +271,19 @@ python dev/tools/build.py
   else does.
 
 <!-- folder description: Development: tests, build script and picture tools; set 2026-12-17 21:30:34 -->
+
+## Publishing a release
+
+The toolkit updates itself from the **latest published release** on GitHub
+(not a draft or a pre-release), so for each release:
+
+1. Set the version everywhere (`VERSION` in `src/FTCToolkit/FTCToolkit.py`
+   and `"version"` in every `.manifest`), run `python3 dev/tools/build.py`
+   and push to `main`.
+2. Make the release with a tag that is that version: `v1.5` for `1.5.0`.
+   The updater refuses a ZIP whose manifest version differs from the tag.
+3. Attach `downloads/FTCToolkit.zip` (any name starting with `FTCToolkit`
+   and ending in `.zip`, e.g. `FTCToolkit-v1.5.zip`). Without one, the
+   updater takes `downloads/FTCToolkit.zip` from the repository at the tag.
+4. The release notes are shown in the update message: start bullets with a
+   **bold title**, only the titles are shown.

@@ -1,55 +1,47 @@
-"""New versions of the FTC Toolkit: a quiet check when Fusion starts.
+"""New versions of the FTC Toolkit: found when Fusion starts, installed by
+the toolkit itself.
 
-Once a day at most, right after the toolkit has loaded, a background thread
-asks GitHub for the latest published release of the toolkit (the public
-release page only: nothing about the user or the design is sent). When it
-is newer than the version installed, the user is told once Fusion is idle,
-with what is new and the download page; they can open it, be reminded the
-next day, or skip that version. No network, no answer, an error: nothing
-happens, and Fusion is never held up.
-
-The **Check for Updates** command (in the FTC ToolKit panel's drop-down)
-checks right away and turns the check at start on or off.
+Each time the toolkit loads, a background thread asks GitHub for the
+latest published release (the public release page only: nothing about the
+user or the design is sent). When it is newer than the version installed,
+the user is asked, once Fusion is idle, whether to update now. On Yes the
+release's ZIP is downloaded and checked, and the files of the toolkit's
+folder are replaced by the new ones (a backup is put back if anything goes
+wrong; the user's settings are not in the ZIP and stay as they are). The
+new version runs from the next start of Fusion, as with Fusion's own
+updates. No network, no answer, an error: nothing is shown, and Fusion is
+never held up.
 """
 
+import importlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
-import time
 import webbrowser
+import zipfile
 
 import adsk.core
 
 REPO = 'albert102938/FTCToolKit'
 API = 'https://api.github.com/repos/%s/releases/latest' % REPO
 RELEASES = 'https://github.com/%s/releases/latest' % REPO
-EVENT_ID = 'FTCToolkit_UpdateFound'
-CMD_ID = 'FTCToolkit_CheckUpdates'
-CMD_NAME = 'Check for Updates'
+# the toolkit ZIP kept in the repository at each release's tag (used when a
+# release has no ZIP attached)
+REPO_ZIP = 'https://raw.githubusercontent.com/%s/%s/downloads/FTCToolkit.zip'
+FOUND_ID = 'FTCToolkit_UpdateFound'
+DONE_ID = 'FTCToolkit_UpdateDone'
+ROOT = 'FTCToolkit'           # the folder inside the ZIP
 TITLE = 'FTC Toolkit'
-UA = 'FTCToolkit-update-check'
-EVERY = 20 * 3600         # s: at most one check a day (a little less, so a
-#                           Fusion started each morning checks each morning)
-TIMEOUT = 8
+UA = 'FTCToolkit-updater'
+TIMEOUT = 10
 
 
 # -- plain helpers ---------------------------------------------------------------
-
-def state_path():
-    """Where the check keeps its state: in the user's own FTC Toolkit folder
-    (as Part Import does), so that it survives an update of the toolkit."""
-    if sys.platform.startswith('win'):
-        base = os.environ.get('APPDATA') or os.path.expanduser('~')
-    elif sys.platform == 'darwin':
-        base = os.path.join(os.path.expanduser('~'), 'Library', 'Application Support')
-    else:
-        base = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
-    return os.path.join(base, 'FTC Toolkit', 'update_check.json')
-
 
 def version_tuple(text):
     """'v1.4', '1.4.0', 'v1.10 (important)' -> (1, 4, 0), (1, 4, 0), (1, 10, 0)."""
@@ -63,7 +55,8 @@ def is_newer(tag, current):
 
 
 def summary(body, max_lines=10, max_chars=900):
-    """The start of release notes (Markdown) as plain text for a message."""
+    """The start of release notes (Markdown) as plain text for a message:
+    headings, short paragraphs, and only the bold title of a bullet."""
     out = []
     code = False
     for line in (body or '').replace('\r', '').split('\n'):
@@ -74,7 +67,6 @@ def summary(body, max_lines=10, max_chars=900):
         if not t or code:
             continue
         t = re.sub(r'^#+\s*', '', t)
-        # a bullet that starts with a bold title: just the title
         m = re.match(r'^[*-]\s+\*\*(.+?)\*\*', t)
         if m:
             t = u'\u2022 ' + m.group(1).rstrip(':').strip()
@@ -99,225 +91,253 @@ def _curl():
     return exe
 
 
-def fetch_latest():
-    """The latest release: {'tag', 'url', 'body'}. Raises on any failure.
-    Python's own HTTPS first, then the system's curl (Fusion's Python on
-    some Macs has no certificates)."""
-    text = None
+def _get(url, path=None):
+    """GET url: its bytes, or into ``path``. Python's own HTTPS first, then
+    the system's curl (Fusion's Python on some Macs has no certificates)."""
     try:
         from urllib.request import Request, urlopen
-        req = Request(API, headers={'User-Agent': UA, 'Accept': 'application/vnd.github+json'})
-        text = urlopen(req, timeout=TIMEOUT).read().decode('utf-8', 'replace')
+        r = urlopen(Request(url, headers={'User-Agent': UA}), timeout=TIMEOUT)
+        if path is None:
+            return r.read()
+        with open(path, 'wb') as f:
+            shutil.copyfileobj(r, f)
+        return path
     except Exception:
         exe = _curl()
         if not exe:
             raise
         flags = 0x08000000 if sys.platform.startswith('win') else 0     # no console window
-        r = subprocess.run([exe, '-sfL', '--max-time', str(TIMEOUT), '-A', UA,
-                            '-H', 'Accept: application/vnd.github+json', API],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+        args = [exe, '-sfL', '--max-time', '120', '-A', UA, url]
+        if path is not None:
+            args[1:1] = ['-o', path]
+        r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
         if r.returncode != 0:
-            raise RuntimeError('GitHub could not be reached')
-        text = r.stdout.decode('utf-8', 'replace')
-    d = json.loads(text)
+            raise RuntimeError('could not download %s' % url)
+        return r.stdout if path is None else path
+
+
+def fetch_latest():
+    """The latest release: {'tag', 'url', 'body', 'zip'}. Raises on any
+    failure. ``zip`` is the toolkit ZIP attached to the release, or the one
+    kept in the repository at the release's tag."""
+    d = json.loads(_get(API).decode('utf-8', 'replace'))
     if not d.get('tag_name') or d.get('draft') or d.get('prerelease'):
         raise RuntimeError('no release')
-    return {'tag': d['tag_name'], 'url': d.get('html_url') or RELEASES,
-            'body': d.get('body') or ''}
+    tag = d['tag_name']
+    zips = [a.get('browser_download_url') for a in d.get('assets') or ()
+            if (a.get('name') or '').lower().endswith('.zip')
+            and (a.get('name') or '').lower().startswith('ftctoolkit')]
+    return {'tag': tag, 'url': d.get('html_url') or RELEASES, 'body': d.get('body') or '',
+            'zip': zips[0] if zips else REPO_ZIP % (REPO, tag)}
+
+
+def zip_version(path):
+    """The version in the toolkit ZIP's manifest; raises if it isn't one."""
+    with zipfile.ZipFile(path) as z:
+        if z.testzip() is not None:
+            raise RuntimeError('the download is damaged')
+        names = z.namelist()
+        if any(n.startswith('/') or '..' in n.split('/') or not n.startswith(ROOT + '/')
+               for n in names):
+            raise RuntimeError('this is not an FTC Toolkit ZIP')
+        man = json.loads(z.read(ROOT + '/' + ROOT + '.manifest').decode('utf-8-sig'))
+        if ROOT + '/' + ROOT + '.py' not in names:
+            raise RuntimeError('this is not an FTC Toolkit ZIP')
+    return man.get('version', '')
+
+
+def _files(folder):
+    out = []
+    for base, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d != '__pycache__']
+        for f in files:
+            out.append(os.path.relpath(os.path.join(base, f), folder))
+    return out
+
+
+def install(zip_path, target, want):
+    """Put the toolkit of ``zip_path`` (version ``want``) in ``target`` (the
+    running toolkit's folder): its files replace the old ones, files the ZIP
+    doesn't have (the user's settings, logs) stay. If anything goes wrong
+    the old files are put back and the error is raised."""
+    got = zip_version(zip_path)
+    if version_tuple(got) != version_tuple(want):
+        raise RuntimeError('the download is v%s, not %s' % (got, want))
+    work = tempfile.mkdtemp(prefix='ftctoolkit_update_')
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(work)
+        new = os.path.join(work, ROOT)
+        backup = os.path.join(work, 'backup')
+        old_files = _files(target)
+        for rel in old_files:
+            dst = os.path.join(backup, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(os.path.join(target, rel), dst)
+        try:
+            for rel in _files(new):
+                dst = os.path.join(target, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(new, rel), dst)
+        except Exception:
+            for rel in old_files:          # put the old version back
+                try:
+                    shutil.copyfile(os.path.join(backup, rel), os.path.join(target, rel))
+                except Exception:
+                    pass
+            raise
+        # compiled copies of the old code: Python makes new ones
+        for base, dirs, _f in os.walk(target):
+            if '__pycache__' in dirs:
+                shutil.rmtree(os.path.join(base, '__pycache__'), ignore_errors=True)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def load_all(package, folder):
+    """Import every module of the toolkit now: once the files are replaced,
+    code that imports a module only when it is needed must still get the
+    running version, not the new one."""
+    for rel in _files(folder):
+        if not rel.endswith('.py'):
+            continue
+        parts = rel[:-3].split(os.sep)
+        if parts[-1] == '__init__':
+            parts = parts[:-1]
+        if not parts:
+            continue
+        try:
+            importlib.import_module(package + '.' + '.'.join(parts))
+        except Exception:
+            pass
 
 
 # -- the check --------------------------------------------------------------------
 
-class _Found(adsk.core.CustomEventHandler):
-    def __init__(self, checker):
-        super(_Found, self).__init__()
-        self.checker = checker
+class _Event(adsk.core.CustomEventHandler):
+    def __init__(self, fn):
+        super(_Event, self).__init__()
+        self.fn = fn
 
     def notify(self, args):
         try:
-            self.checker.offer(json.loads(args.additionalInfo))
-        except Exception:
-            pass
-
-
-class _Created(adsk.core.CommandCreatedEventHandler):
-    def __init__(self, checker):
-        super(_Created, self).__init__()
-        self.checker = checker
-
-    def notify(self, args):
-        try:
-            cmd = args.command
-            h = _Execute(self.checker)
-            cmd.execute.add(h)
-            self.checker.handlers.append(h)
-        except Exception:
-            pass
-
-
-class _Execute(adsk.core.CommandEventHandler):
-    def __init__(self, checker):
-        super(_Execute, self).__init__()
-        self.checker = checker
-
-    def notify(self, args):
-        try:
-            self.checker.check_now()
+            self.fn(json.loads(args.additionalInfo))
         except Exception:
             pass
 
 
 def _spawn(fn):
-    t = threading.Thread(target=fn, name='FTCToolkitUpdateCheck')
+    t = threading.Thread(target=fn, name='FTCToolkitUpdate')
     t.daemon = True
     t.start()
 
 
-class Checker(object):
-    """The update check of one running toolkit. ``fetch``, ``open_url``,
-    ``spawn`` and ``now`` are there for tests."""
+class Updater(object):
+    """The update of one running toolkit (installed in ``folder``, Python
+    package ``package``). ``fetch``, ``download``, ``open_url`` and
+    ``spawn`` are there for tests."""
 
-    def __init__(self, app, ui, version, state_file, fetch=None, open_url=None, spawn=None,
-                 now=None):
-        self.app, self.ui, self.version, self.state_file = app, ui, version, state_file
+    def __init__(self, app, ui, version, folder, package, fetch=None, download=None,
+                 open_url=None, spawn=None):
+        self.app, self.ui, self.version = app, ui, version
+        self.folder, self.package = folder, package
         self.fetch = fetch or (lambda: fetch_latest())
+        self.download = download or (lambda url, path: _get(url, path))
         self.open_url = open_url or (lambda url: webbrowser.open(url))
         self.spawn = spawn or (lambda fn: _spawn(fn))
-        self.now = now or (lambda: time.time())
         self.handlers = []
-        self.event = None
-        self.state = self._load()
-
-    # state: {'auto': bool, 'checked': seconds, 'skip': tag}
-    def _load(self):
-        d = {'auto': True, 'checked': 0.0, 'skip': ''}
-        try:
-            with open(self.state_file) as f:
-                saved = json.load(f)
-            if isinstance(saved, dict):
-                d.update(saved)
-        except Exception:
-            pass
-        return d
-
-    def _save(self):
-        try:
-            folder = os.path.dirname(self.state_file)
-            if folder and not os.path.isdir(folder):
-                os.makedirs(folder)
-            with open(self.state_file, 'w') as f:
-                json.dump(self.state, f, indent=1)
-        except Exception:
-            pass
+        self.events = []
+        self.busy = False
 
     def start(self):
-        """Register the event, and check in the background if it is time."""
+        """Register the events and look for a new version in the background."""
         try:
-            self.event = self.app.registerCustomEvent(EVENT_ID)
-            h = _Found(self)
-            self.event.add(h)
-            self.handlers.append(h)
+            for eid, fn in ((FOUND_ID, self.offer), (DONE_ID, self.done)):
+                ev = self.app.registerCustomEvent(eid)
+                self.events.append(eid)
+                h = _Event(fn)
+                ev.add(h)
+                self.handlers.append(h)
         except Exception:
-            self.event = None
             return
-        if self.state.get('auto', True) and \
-                self.now() - float(self.state.get('checked') or 0) >= EVERY:
-            self.spawn(self._background)
+        self.spawn(self._look)
 
-    def _background(self):
-        # no Fusion API here but fireCustomEvent: the message is shown by the
-        # event handler, in Fusion's own thread, once Fusion is idle
+    def _look(self):
+        # background thread: no Fusion API here but fireCustomEvent
         try:
             rel = self.fetch()
         except Exception:
             return
-        self.state['checked'] = self.now()
-        self._save()
-        if is_newer(rel['tag'], self.version) and rel['tag'] != self.state.get('skip'):
+        if is_newer(rel['tag'], self.version):
             try:
-                self.app.fireCustomEvent(EVENT_ID, json.dumps(rel))
+                self.app.fireCustomEvent(FOUND_ID, json.dumps(rel))
             except Exception:
                 pass
 
-    def offer(self, rel, asked=False):
-        """Tell the user about a new version; True if they opened the page."""
+    def offer(self, rel):
+        """Ask the user (Fusion's thread, Fusion idle); on Yes, update."""
+        if self.busy:
+            return
         T = adsk.core
-        tag = rel['tag']
-        text = ('FTC Toolkit %s is out (you have v%s).\n\n%s\n\n'
-                'Yes: open the download page\nNo: remind me %s\nCancel: skip %s'
-                % (tag, self.version, summary(rel.get('body')),
-                   'later' if asked else 'tomorrow', tag))
-        if not asked:
-            text += '\n\n(To turn these reminders off: FTC ToolKit > Check for Updates.)'
-        r = self.ui.messageBox(text, TITLE + ' update', T.MessageBoxButtonTypes.YesNoCancelButtonType,
+        text = ('A new version of the FTC Toolkit is available: %s (you have v%s).\n\n'
+                "What's new:\n%s\n\n"
+                'Update now? It takes a few seconds; the new version is used from the next '
+                'time Fusion starts.' % (rel['tag'], self.version, summary(rel.get('body'))))
+        r = self.ui.messageBox(text, TITLE + ' update', T.MessageBoxButtonTypes.YesNoButtonType,
                                T.MessageBoxIconTypes.InformationIconType)
+        if r != T.DialogResults.DialogYes:
+            return              # asked again the next time Fusion starts
+        self.busy = True
+        load_all(self.package, self.folder)
+        self.spawn(lambda: self._update(rel))
+
+    def _update(self, rel):
+        # background thread: download, check, replace the files
+        result = {'tag': rel['tag'], 'url': rel.get('url') or RELEASES}
+        fd, path = tempfile.mkstemp(prefix='ftctoolkit_', suffix='.zip')
+        os.close(fd)
+        try:
+            self.download(rel['zip'], path)
+            install(path, self.folder, rel['tag'])
+            result['ok'] = True
+        except Exception as e:
+            result['ok'] = False
+            result['error'] = str(e) or e.__class__.__name__
+        finally:
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+        try:
+            self.app.fireCustomEvent(DONE_ID, json.dumps(result))
+        except Exception:
+            pass
+
+    def done(self, result):
+        T = adsk.core
+        self.busy = False
+        if result.get('ok'):
+            self.ui.messageBox('The FTC Toolkit was updated to %s.\n\nRestart Fusion to start using '
+                               'it.' % result['tag'], TITLE + ' update',
+                               T.MessageBoxButtonTypes.OKButtonType,
+                               T.MessageBoxIconTypes.InformationIconType)
+            return
+        r = self.ui.messageBox('The FTC Toolkit could not update itself (%s). Nothing was '
+                               'changed.\n\nOpen the download page to update by hand?'
+                               % result.get('error', 'unknown error'), TITLE + ' update',
+                               T.MessageBoxButtonTypes.YesNoButtonType,
+                               T.MessageBoxIconTypes.WarningIconType)
         if r == T.DialogResults.DialogYes:
             try:
-                self.open_url(rel.get('url') or RELEASES)
+                self.open_url(result.get('url') or RELEASES)
             except Exception:
                 pass
-            return True
-        if r == T.DialogResults.DialogCancel:
-            self.state['skip'] = tag
-            self._save()
-        return False
-
-    def check_now(self):
-        """The Check for Updates command: check now, whatever was skipped, and
-        let the user turn the check at start on or off."""
-        T = adsk.core
-        try:
-            rel = self.fetch()
-        except Exception:
-            rel = None
-        if rel is not None:
-            self.state['checked'] = self.now()
-            self._save()
-            if is_newer(rel['tag'], self.version):
-                self.offer(rel, asked=True)
-                return
-        auto = self.state.get('auto', True)
-        head = ('You have the latest version of the FTC Toolkit (v%s).' % self.version if rel
-                else 'GitHub could not be reached, so the FTC Toolkit could not look for a new '
-                     'version (you have v%s). Check your internet connection.' % self.version)
-        r = self.ui.messageBox(
-            '%s\n\nLook for new versions when Fusion starts (at most once a day)?\n'
-            'It is %s now.' % (head, 'on' if auto else 'off'),
-            TITLE, T.MessageBoxButtonTypes.YesNoButtonType, T.MessageBoxIconTypes.QuestionIconType)
-        self.state['auto'] = r == T.DialogResults.DialogYes
-        self._save()
-
-    def add_command(self, panel, resources):
-        """The Check for Updates command, in the panel's drop-down only.
-        Returns its control (or None)."""
-        defs = self.ui.commandDefinitions
-        d = defs.itemById(CMD_ID) or defs.addButtonDefinition(
-            CMD_ID, CMD_NAME, 'Look for a new version of the FTC Toolkit now, and turn the '
-            'check when Fusion starts on or off.', resources)
-        h = _Created(self)
-        d.commandCreated.add(h)
-        self.handlers.append(h)
-        if panel is None:
-            return None
-        c = panel.controls.itemById(CMD_ID) or panel.controls.addCommand(d)
-        try:
-            c.isPromoted = False
-            c.isPromotedByDefault = False
-        except Exception:
-            pass
-        return c
 
     def stop(self):
-        try:
-            if self.event is not None:
-                self.app.unregisterCustomEvent(EVENT_ID)
-        except Exception:
-            pass
-        self.event = None
-        try:
-            d = self.ui.commandDefinitions.itemById(CMD_ID)
-            if d:
-                d.deleteMe()
-        except Exception:
-            pass
+        for eid in self.events:
+            try:
+                self.app.unregisterCustomEvent(eid)
+            except Exception:
+                pass
+        self.events = []
         self.handlers = []

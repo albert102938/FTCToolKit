@@ -192,9 +192,11 @@ core = _module('adsk.core', Application=types.SimpleNamespace(get=lambda: APP),
                DropDownStyles=types.SimpleNamespace(TextListDropDownStyle=0,
                                                     LabeledIconDropDownStyle=1),
                MessageBoxButtonTypes=types.SimpleNamespace(YesNoCancelButtonType='ync',
-                                                           YesNoButtonType='yn'),
+                                                           YesNoButtonType='yn',
+                                                           OKButtonType='ok'),
                MessageBoxIconTypes=types.SimpleNamespace(InformationIconType='i',
-                                                         QuestionIconType='q'),
+                                                         QuestionIconType='q',
+                                                         WarningIconType='w'),
                DialogResults=types.SimpleNamespace(DialogYes='yes', DialogNo='no',
                                                    DialogCancel='cancel'))
 fusion = _module('adsk.fusion')
@@ -213,18 +215,18 @@ def test_toolkit():
     assert manifests == ['FTCToolkit.manifest'], manifests
     kit = importlib.import_module('FTCToolkit.FTCToolkit')
     kit.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), 'toolkit_settings.json')
-    kit.UPDATE_FILE = os.path.join(tempfile.mkdtemp(), 'update_check.json')
     # the update check at start: in the background, never in the way
     checks, spawned = [], []
-    kit.updates.fetch_latest = lambda: checks.append(1) or {'tag': 'v1.4', 'url': 'u', 'body': ''}
+    real = kit.updates.fetch_latest, kit.updates._spawn
+    kit.updates.fetch_latest = lambda: checks.append(1) or {'tag': 'v' + kit.VERSION, 'url': 'u',
+                                                            'body': '', 'zip': 'z'}
     kit.updates._spawn = lambda fn: spawned.append(fn)
     ui = APP.userInterface
     kit.run(None)
     assert len(spawned) == 1 and not checks      # started, not waited for
     spawned.pop()()
     assert checks and not APP.queue              # same version: nothing to say
-    upd = kit.updates.CMD_ID
-    tools = sorted(i for i in ui.defs if i != upd)
+    tools = sorted(ui.defs)
     assert len(tools) == 11 and all(i.startswith('FTCToolkit_') for i in tools), tools
     keys = [k for k, _f in kit.TOOLS]
     names = [ui.defs[kit._cmd_id(k)].name for k in keys]
@@ -240,9 +242,7 @@ def test_toolkit():
     assert not ui.panels['SolidModifyPanel'].ctrls
     ftc = _ftc(ui)
     assert ftc.name == 'FTC ToolKit'
-    # (and Check for Updates, last, only in the drop-down)
-    assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys] + [upd]
-    assert ui.defs[upd].name == 'Check for Updates'
+    assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys]
     assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in kit.DEFAULT_PINNED]
     assert [c.id for c in ftc.ctrls if c.isPromotedByDefault] == \
         [kit._cmd_id(k) for k in kit.DEFAULT_PINNED]
@@ -256,9 +256,11 @@ def test_toolkit():
     want = [k for k in keys if k != 'belts']
     assert json.load(open(kit.SETTINGS_FILE))['pins'] == want
 
-    # started again: the same tools pinned (no second check the same day)
+    assert not APP.events                        # the update events too
+    # started again: the same tools pinned; checked again (each start)
     kit.run(None)
-    assert not spawned
+    assert len(spawned) == 1
+    del spawned[:]
     ftc = _ftc(ui)
     assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in want]
     kit.stop(None)
@@ -282,11 +284,42 @@ def test_toolkit():
     tab.toolbarPanels.add = lambda *a: (_ for _ in ()).throw(RuntimeError('no'))
     kit.run(None)
     create = ui.panels['SolidCreatePanel']
-    assert [c.id for c in create.ctrls] == [kit._cmd_id(k) for k in keys] + [upd]
+    assert [c.id for c in create.ctrls] == [kit._cmd_id(k) for k in keys]
     assert not [c for c in create.ctrls if c.isPromoted]
     kit.stop(None)
     assert ui.defs == {} and not create.ctrls
     tab.toolbarPanels.add = add
+    kit.updates.fetch_latest, kit.updates._spawn = real
+
+
+def _toolkit_zip(path, version, files):
+    """A toolkit ZIP: FTCToolkit/ with a manifest of ``version`` and files."""
+    import zipfile
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('FTCToolkit/FTCToolkit.manifest', json.dumps({'version': version}))
+        z.writestr('FTCToolkit/FTCToolkit.py', "VERSION = '%s'\n" % version)
+        for name, text in files.items():
+            z.writestr('FTCToolkit/' + name, text)
+    return path
+
+
+def _installed(version):
+    """A toolkit folder as installed, with the user's own files in it."""
+    d = os.path.join(tempfile.mkdtemp(), 'FTCToolkit')
+    for name, text in {'FTCToolkit.manifest': json.dumps({'version': version}),
+                       'FTCToolkit.py': "VERSION = '%s'\n" % version,
+                       'AutoPocket/AutoPocket.py': 'old', 'AutoPocket/settings.json': 'mine',
+                       'toolkit_settings.json': 'pins', 'AutoPocket/__pycache__/x.pyc': 'c'}.items():
+        p = os.path.join(d, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as f:
+            f.write(text)
+    return d
+
+
+def _read(d, name):
+    with open(os.path.join(d, name)) as f:
+        return f.read()
 
 
 def test_updates():
@@ -305,106 +338,145 @@ def test_updates():
     assert '#' not in text and '**' not in text
     assert u'\u2022 More here' in text and 'code' not in text
 
+    # the latest release: its ZIP, or the one in the repository at its tag
+    real_get = U._get
+    rel = {'tag_name': 'v1.5', 'html_url': 'https://github.com/r/releases/tag/v1.5', 'body': 'b',
+           'assets': [{'name': 'notes.pdf', 'browser_download_url': 'p'},
+                      {'name': 'FTCToolkit-v1.5.zip', 'browser_download_url': 'https://a/z.zip'}]}
+    U._get = lambda url, path=None: json.dumps(rel).encode()
+    try:
+        assert U.fetch_latest()['zip'] == 'https://a/z.zip'
+        rel['assets'] = []
+        assert U.fetch_latest()['zip'] == U.REPO_ZIP % (U.REPO, 'v1.5')
+        assert U.fetch_latest()['zip'].endswith('/v1.5/downloads/FTCToolkit.zip')
+        rel['prerelease'] = True
+        try:
+            U.fetch_latest()
+            raise AssertionError('a pre-release was taken')
+        except RuntimeError:
+            pass
+    finally:
+        U._get = real_get
+
+    # installing: new files in, the user's files kept, old compiled code gone
+    work = tempfile.mkdtemp()
+    new_zip = _toolkit_zip(os.path.join(work, 'new.zip'), '1.5.0',
+                           {'AutoPocket/AutoPocket.py': 'new', 'FTCNew/FTCNew.py': 'added'})
+    d = _installed('1.4.0')
+    U.install(new_zip, d, 'v1.5')
+    assert _read(d, 'FTCToolkit.py') == "VERSION = '1.5.0'\n"
+    assert _read(d, 'AutoPocket/AutoPocket.py') == 'new' and _read(d, 'FTCNew/FTCNew.py') == 'added'
+    assert _read(d, 'AutoPocket/settings.json') == 'mine' and _read(d, 'toolkit_settings.json') == 'pins'
+    assert not os.path.exists(os.path.join(d, 'AutoPocket', '__pycache__'))
+    # refused, nothing changed: another version, a ZIP that isn't the toolkit
+    # (or writes outside its folder), a damaged download
+    d = _installed('1.4.0')
+    bad = [new_zip.replace('new.zip', 'b%d.zip' % i) for i in range(3)]
+    _toolkit_zip(bad[0], '1.6.0', {})
+    import zipfile
+    with zipfile.ZipFile(bad[1], 'w') as z:
+        z.writestr('FTCToolkit/FTCToolkit.manifest', '{"version": "1.5.0"}')
+        z.writestr('FTCToolkit/FTCToolkit.py', 'x')
+        z.writestr('FTCToolkit/../../evil.py', 'x')
+    with open(bad[2], 'wb') as f:
+        f.write(b'<html>not found</html>')
+    for path in bad:
+        try:
+            U.install(path, d, 'v1.5')
+            raise AssertionError('installed ' + path)
+        except AssertionError:
+            raise
+        except Exception:
+            pass
+        assert _read(d, 'FTCToolkit.py') == "VERSION = '1.4.0'\n", path
+    # a copy that fails half way: the old version is put back
+    real_copy = U.shutil.copyfile
+    n = [0]
+
+    def flaky(a, b, **kw):
+        if str(b).startswith(d):                # the second file into the toolkit
+            n[0] += 1
+            if n[0] == 2:
+                raise IOError('disk full')
+        return real_copy(a, b, **kw)
+    U.shutil.copyfile = flaky
+    try:
+        U.install(new_zip, d, 'v1.5')
+        raise AssertionError('no error')
+    except IOError:
+        pass
+    finally:
+        U.shutil.copyfile = real_copy
+    assert n[0] >= 3                            # one copied, one failed, then put back
+    assert _read(d, 'FTCToolkit.py') == "VERSION = '1.4.0'\n"
+    assert _read(d, 'AutoPocket/AutoPocket.py') == 'old'
+    assert _read(d, 'FTCToolkit.manifest') == json.dumps({'version': '1.4.0'})
+
+    # the whole thing, as in Fusion
     class Ui(object):
         def __init__(self):
             self.shown, self.answers = [], []
 
         def messageBox(self, text, title, buttons, icon):
             self.shown.append((text, buttons))
-            return self.answers.pop(0)
-    app = App()
-    clock = [1000000.0]
-    rel = {'tag': 'v1.5', 'url': 'https://github.com/x/releases/tag/v1.5', 'body': notes}
-    calls, opened, spawned = [], [], []
+            return self.answers.pop(0) if self.answers else 'ok'
+    latest = {'tag': 'v1.5', 'url': 'https://github.com/x/releases/tag/v1.5', 'body': notes,
+              'zip': 'https://a/z.zip'}
+    opened, spawned, got = [], [], []
 
-    def fetch():
-        calls.append(1)
-        if isinstance(rel, Exception):
-            raise rel
-        return dict(rel)
-    state = os.path.join(tempfile.mkdtemp(), 'update_check.json')
+    def download(url, path):
+        got.append(url)
+        if url == 'broken':
+            raise IOError('no connection')
+        real_copy(new_zip, path)
 
-    def checker():
-        ui = Ui()
-        c = U.Checker(app, ui, '1.4', state, fetch=fetch, open_url=opened.append,
-                      spawn=spawned.append, now=lambda: clock[0])
-        return c, ui
+    def updater(version='1.4', rel=latest):
+        app, ui = App(), Ui()
+        d = _installed(version + '.0')
+        up = U.Updater(app, ui, version, d, 'no_such_package', fetch=lambda: dict(rel),
+                       download=download, open_url=opened.append, spawn=spawned.append)
+        return up, app, ui, d
 
-    def start(c):
-        c.start()
-        for fn in spawned:
-            fn()
-        del spawned[:]
-        app.pump()
-    # a newer version: told once Fusion is idle; Yes opens the page
-    c, ui = checker()
-    c.start()
-    assert len(spawned) == 1 and not calls and not ui.shown
+    def run_all(app):
+        while spawned or app.queue:
+            while spawned:
+                spawned.pop(0)()
+            app.pump()
+    # a newer version: asked once Fusion is idle; Yes updates the files
+    up, app, ui, d = updater()
+    up.start()
+    assert len(spawned) == 1 and not ui.shown
     spawned.pop()()
-    assert not ui.shown            # not from the background thread
+    assert not ui.shown                         # not from the background thread
     ui.answers = ['yes']
-    app.pump()
-    assert len(ui.shown) == 1 and 'v1.5 is out (you have v1.4)' in ui.shown[0][0]
-    assert 'This fixes open pockets.' in ui.shown[0][0] and ui.shown[0][1] == 'ync'
-    assert opened == ['https://github.com/x/releases/tag/v1.5']
-    c.stop()
-    assert U.EVENT_ID not in app.events
-    # the same day: no second check
-    c, ui = checker()
-    start(c)
-    assert len(calls) == 1 and not ui.shown
-    c.stop()
-    # the next day: No (remind me later), then Cancel (skip v1.5)
-    for answer in ('no', 'cancel'):
-        clock[0] += 21 * 3600
-        c, ui = checker()
-        ui.answers = [answer]
-        start(c)
-        assert len(ui.shown) == 1, answer
-        c.stop()
-    clock[0] += 21 * 3600
-    c, ui = checker()
-    start(c)
-    assert not ui.shown and len(calls) == 4         # checked, v1.5 skipped
-    c.stop()
-    # v1.6 is told again; no network: nothing at all
-    rel = dict(rel, tag='v1.6')
-    clock[0] += 21 * 3600
-    c, ui = checker()
+    run_all(app)
+    assert 'new version of the FTC Toolkit is available: v1.5 (you have v1.4)' in ui.shown[0][0]
+    assert 'This fixes open pockets.' in ui.shown[0][0] and ui.shown[0][1] == 'yn'
+    assert got == ['https://a/z.zip'] and _read(d, 'FTCToolkit.py') == "VERSION = '1.5.0'\n"
+    assert 'updated to v1.5' in ui.shown[1][0] and 'Restart Fusion' in ui.shown[1][0]
+    assert not opened
+    up.stop()
+    assert not app.events
+    # No: nothing changes (asked again at the next start)
+    up, app, ui, d = updater()
     ui.answers = ['no']
-    start(c)
-    assert 'v1.6 is out' in ui.shown[0][0]
-    c.stop()
-    saved = rel
-    rel = RuntimeError('offline')
-    clock[0] += 21 * 3600
-    c, ui = checker()
-    start(c)
-    assert not ui.shown
-    c.stop()
-    # Check for Updates: up to date -> turn the check at start off
-    rel = dict(saved, tag='v1.4')
-    c, ui = checker()
-    ui.answers = ['no']
-    c.check_now()
-    assert 'You have the latest version of the FTC Toolkit (v1.4)' in ui.shown[0][0]
-    assert 'It is on now' in ui.shown[0][0]
-    clock[0] += 21 * 3600
-    c, ui = checker()
-    n = len(calls)
-    start(c)
-    assert len(calls) == n and not ui.shown            # off: no check at start
-    # ... and a newer version, even one skipped before, is offered when asked
-    rel = dict(saved, tag='v1.5')
-    ui.answers = ['yes']
-    c.check_now()
-    assert 'v1.5 is out' in ui.shown[0][0] and opened[-1] == saved['url']
-    rel = RuntimeError('offline')
-    ui.answers = ['yes']
-    c.check_now()
-    assert 'could not be reached' in ui.shown[-1][0] and 'It is off now' in ui.shown[-1][0]
-    c.stop()
-    assert json.load(open(state))['auto'] is True       # turned back on
+    up.start()
+    run_all(app)
+    assert len(ui.shown) == 1 and _read(d, 'FTCToolkit.py') == "VERSION = '1.4.0'\n"
+    # the download fails: nothing changed, the page offered
+    up, app, ui, d = updater(rel=dict(latest, zip='broken'))
+    ui.answers = ['yes', 'yes']
+    up.start()
+    run_all(app)
+    assert 'could not update itself (no connection)' in ui.shown[1][0]
+    assert opened == [latest['url']] and _read(d, 'FTCToolkit.py') == "VERSION = '1.4.0'\n"
+    # up to date, or no network: nothing shown at all
+    for up, app, ui, d in (updater('1.5'), updater()):
+        if up.version == '1.4':
+            up.fetch = lambda: (_ for _ in ()).throw(IOError('offline'))
+        up.start()
+        run_all(app)
+        assert not ui.shown
 
 
 if __name__ == '__main__':

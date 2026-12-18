@@ -38,8 +38,8 @@ SHARED = {'FTCBuyList': [('FTCPartImport/partfetch.py', 'partfetch.py')]}
 TOOLS = ['AutoPocket'] + GENERATORS
 ADDINS = ['FTCToolkit'] + TOOLS
 # written next to the add-in while it runs in Fusion; never shipped
-SKIP_FILES = {'settings.json', 'toolkit_settings.json', 'update_check.json', 'last_run.log',
-              'last_plate.json', 'README.md'}       # the folders' notes for GitHub, not for Fusion
+SKIP_FILES = {'settings.json', 'toolkit_settings.json', 'last_run.log', 'last_plate.json',
+              'README.md'}       # the folders' notes for GitHub, not for Fusion
 
 
 def _copy_tree(src, dst, skip=()):

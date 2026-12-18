@@ -70,21 +70,22 @@ their **Run on Startup**.
 
 ## Updating to a new version
 
-**You are told when there is one.** When Fusion starts, the toolkit looks on
-GitHub for a newer release, quietly in the background and at most once a
-day. If there is one, a message shows what is new:
+**The toolkit updates itself.** Each time Fusion starts, the toolkit looks
+on GitHub for a newer release, quietly in the background. If there is one,
+a message shows what is new and asks **Update now?**
 
-* **Yes** opens the download page,
-* **No** reminds you again the next day,
-* **Cancel** skips that version (you are told again about the one after it).
+* **Yes:** the new version is downloaded, checked and put in place of the
+  old one, in a few seconds. Your settings and pinned tools are kept. Restart
+  Fusion to start using it, just like a Fusion update. If anything goes
+  wrong, nothing is changed and you are offered the download page.
+* **No:** you are asked again the next time Fusion starts.
 
 Only the public release page on GitHub is read: nothing about you or your
 designs is sent. With no internet nothing happens, and Fusion is never held
-up. To check right away, or to turn the check off (or on again), use
-**FTC ToolKit → (drop-down) → Check for Updates**. This works from v1.5 on;
-the single add-ins don't check, only the toolkit does.
+up. This works from v1.5 on, and only in the toolkit (the single add-ins
+don't update themselves).
 
-Then:
+To update by hand instead (or the single add-ins):
 
 1. In **Shift + S** → **Add-Ins**, select **FTCToolkit** and click **Stop**.
 2. Download the new `FTCToolkit.zip`, unzip it, and replace the contents of
@@ -122,4 +123,4 @@ Outside the `FTCToolkit` folder, so they survive an update:
 | Where | What it is |
 |---|---|
 | *Documents/FTC Parts* | Part Import's parts library: every part downloaded, one folder per maker and SKU. Change it in **Save parts in**. |
-| Your user folder: *%APPDATA%\\FTC Toolkit* (Windows), *~/Library/Application Support/FTC Toolkit* (Mac) | Part Import's Offset Robotics sign-in (never the password), and the Buy List's remembered product pages and names, and the update check's choices (`update_check.json`) |
+| Your user folder: *%APPDATA%\\FTC Toolkit* (Windows), *~/Library/Application Support/FTC Toolkit* (Mac) | Part Import's Offset Robotics sign-in (never the password), and the Buy List's remembered product pages and names |
