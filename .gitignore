@@ -7,5 +7,6 @@ build/
 # written next to an add-in while it runs in Fusion
 settings.json
 toolkit_settings.json
+update_check.json
 last_run.log
 last_plate.json

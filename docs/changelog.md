@@ -4,6 +4,13 @@
 
 ## Next version (not released yet)
 
+* **New version notice:** when Fusion starts, the toolkit looks on GitHub
+  for a newer release (in the background, at most once a day; only the
+  public release page is read). If there is one, a message shows what is
+  new and offers the download page; you can be reminded the next day or
+  skip that version. **Check for Updates**, in the FTC ToolKit panel's
+  drop-down, checks right away and turns the check at start on or off.
+
 ## v1.4 (important update)
 
 Fixes a bug that left some pockets **open**: on a plate cut by Auto Pocket,

@@ -70,6 +70,22 @@ their **Run on Startup**.
 
 ## Updating to a new version
 
+**You are told when there is one.** When Fusion starts, the toolkit looks on
+GitHub for a newer release, quietly in the background and at most once a
+day. If there is one, a message shows what is new:
+
+* **Yes** opens the download page,
+* **No** reminds you again the next day,
+* **Cancel** skips that version (you are told again about the one after it).
+
+Only the public release page on GitHub is read: nothing about you or your
+designs is sent. With no internet nothing happens, and Fusion is never held
+up. To check right away, or to turn the check off (or on again), use
+**FTC ToolKit → (drop-down) → Check for Updates**. This works from v1.5 on;
+the single add-ins don't check, only the toolkit does.
+
+Then:
+
 1. In **Shift + S** → **Add-Ins**, select **FTCToolkit** and click **Stop**.
 2. Download the new `FTCToolkit.zip`, unzip it, and replace the contents of
    your existing `FTCToolkit` folder with the new ones (same place on disk).
@@ -106,4 +122,4 @@ Outside the `FTCToolkit` folder, so they survive an update:
 | Where | What it is |
 |---|---|
 | *Documents/FTC Parts* | Part Import's parts library: every part downloaded, one folder per maker and SKU. Change it in **Save parts in**. |
-| Your user folder: *%APPDATA%\\FTC Toolkit* (Windows), *~/Library/Application Support/FTC Toolkit* (Mac) | Part Import's Offset Robotics sign-in (never the password), and the Buy List's remembered product pages and names |
+| Your user folder: *%APPDATA%\\FTC Toolkit* (Windows), *~/Library/Application Support/FTC Toolkit* (Mac) | Part Import's Offset Robotics sign-in (never the password), and the Buy List's remembered product pages and names, and the update check's choices (`update_check.json`) |

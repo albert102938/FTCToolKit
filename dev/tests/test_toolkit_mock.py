@@ -190,7 +190,13 @@ core = _module('adsk.core', Application=types.SimpleNamespace(get=lambda: APP),
                CustomEventHandler=_Handler, SelectionEventHandler=_Handler,
                HTMLEventHandler=_Handler,
                DropDownStyles=types.SimpleNamespace(TextListDropDownStyle=0,
-                                                    LabeledIconDropDownStyle=1))
+                                                    LabeledIconDropDownStyle=1),
+               MessageBoxButtonTypes=types.SimpleNamespace(YesNoCancelButtonType='ync',
+                                                           YesNoButtonType='yn'),
+               MessageBoxIconTypes=types.SimpleNamespace(InformationIconType='i',
+                                                         QuestionIconType='q'),
+               DialogResults=types.SimpleNamespace(DialogYes='yes', DialogNo='no',
+                                                   DialogCancel='cancel'))
 fusion = _module('adsk.fusion')
 adsk = _module('adsk', core=core, fusion=fusion)
 sys.modules.update({'adsk': adsk, 'adsk.core': core, 'adsk.fusion': fusion})
@@ -207,9 +213,18 @@ def test_toolkit():
     assert manifests == ['FTCToolkit.manifest'], manifests
     kit = importlib.import_module('FTCToolkit.FTCToolkit')
     kit.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), 'toolkit_settings.json')
+    kit.UPDATE_FILE = os.path.join(tempfile.mkdtemp(), 'update_check.json')
+    # the update check at start: in the background, never in the way
+    checks, spawned = [], []
+    kit.updates.fetch_latest = lambda: checks.append(1) or {'tag': 'v1.4', 'url': 'u', 'body': ''}
+    kit.updates._spawn = lambda fn: spawned.append(fn)
     ui = APP.userInterface
     kit.run(None)
-    tools = sorted(ui.defs)
+    assert len(spawned) == 1 and not checks      # started, not waited for
+    spawned.pop()()
+    assert checks and not APP.queue              # same version: nothing to say
+    upd = kit.updates.CMD_ID
+    tools = sorted(i for i in ui.defs if i != upd)
     assert len(tools) == 11 and all(i.startswith('FTCToolkit_') for i in tools), tools
     keys = [k for k, _f in kit.TOOLS]
     names = [ui.defs[kit._cmd_id(k)].name for k in keys]
@@ -225,7 +240,9 @@ def test_toolkit():
     assert not ui.panels['SolidModifyPanel'].ctrls
     ftc = _ftc(ui)
     assert ftc.name == 'FTC ToolKit'
-    assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys]
+    # (and Check for Updates, last, only in the drop-down)
+    assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys] + [upd]
+    assert ui.defs[upd].name == 'Check for Updates'
     assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in kit.DEFAULT_PINNED]
     assert [c.id for c in ftc.ctrls if c.isPromotedByDefault] == \
         [kit._cmd_id(k) for k in kit.DEFAULT_PINNED]
@@ -239,8 +256,9 @@ def test_toolkit():
     want = [k for k in keys if k != 'belts']
     assert json.load(open(kit.SETTINGS_FILE))['pins'] == want
 
-    # started again: the same tools pinned
+    # started again: the same tools pinned (no second check the same day)
     kit.run(None)
+    assert not spawned
     ftc = _ftc(ui)
     assert [c.id for c in ftc.ctrls if c.isPromoted] == [kit._cmd_id(k) for k in want]
     kit.stop(None)
@@ -264,13 +282,133 @@ def test_toolkit():
     tab.toolbarPanels.add = lambda *a: (_ for _ in ()).throw(RuntimeError('no'))
     kit.run(None)
     create = ui.panels['SolidCreatePanel']
-    assert [c.id for c in create.ctrls] == [kit._cmd_id(k) for k in keys]
+    assert [c.id for c in create.ctrls] == [kit._cmd_id(k) for k in keys] + [upd]
     assert not [c for c in create.ctrls if c.isPromoted]
     kit.stop(None)
     assert ui.defs == {} and not create.ctrls
     tab.toolbarPanels.add = add
 
 
+def test_updates():
+    U = importlib.import_module('FTCToolkit.updates')
+    assert U.version_tuple('v1.4') == (1, 4, 0) == U.version_tuple('1.4.0')
+    assert U.version_tuple('v1.10 (important update)') == (1, 10, 0)
+    assert U.is_newer('v1.5', '1.4') and U.is_newer('v1.4.1', '1.4') and U.is_newer('v1.10', '1.9')
+    assert not U.is_newer('v1.4', '1.4') and not U.is_newer('v1.3', '1.4')
+    assert not U.is_newer('nightly', '1.4')
+    notes = ('## \u26a0\ufe0f Important update\n\nThis fixes **open** pockets.\n\n'
+             '## Auto Pocket\n* **Faster:** see [the guide](https://x/y).\n* More [here](https://x).\n'
+             '```\ncode\n```\n')
+    text = U.summary(notes)
+    assert 'Important update' in text and 'This fixes open pockets.' in text
+    assert u'\u2022 Faster\n' in text and 'see the guide' not in text      # bullet titles only
+    assert '#' not in text and '**' not in text
+    assert u'\u2022 More here' in text and 'code' not in text
+
+    class Ui(object):
+        def __init__(self):
+            self.shown, self.answers = [], []
+
+        def messageBox(self, text, title, buttons, icon):
+            self.shown.append((text, buttons))
+            return self.answers.pop(0)
+    app = App()
+    clock = [1000000.0]
+    rel = {'tag': 'v1.5', 'url': 'https://github.com/x/releases/tag/v1.5', 'body': notes}
+    calls, opened, spawned = [], [], []
+
+    def fetch():
+        calls.append(1)
+        if isinstance(rel, Exception):
+            raise rel
+        return dict(rel)
+    state = os.path.join(tempfile.mkdtemp(), 'update_check.json')
+
+    def checker():
+        ui = Ui()
+        c = U.Checker(app, ui, '1.4', state, fetch=fetch, open_url=opened.append,
+                      spawn=spawned.append, now=lambda: clock[0])
+        return c, ui
+
+    def start(c):
+        c.start()
+        for fn in spawned:
+            fn()
+        del spawned[:]
+        app.pump()
+    # a newer version: told once Fusion is idle; Yes opens the page
+    c, ui = checker()
+    c.start()
+    assert len(spawned) == 1 and not calls and not ui.shown
+    spawned.pop()()
+    assert not ui.shown            # not from the background thread
+    ui.answers = ['yes']
+    app.pump()
+    assert len(ui.shown) == 1 and 'v1.5 is out (you have v1.4)' in ui.shown[0][0]
+    assert 'This fixes open pockets.' in ui.shown[0][0] and ui.shown[0][1] == 'ync'
+    assert opened == ['https://github.com/x/releases/tag/v1.5']
+    c.stop()
+    assert U.EVENT_ID not in app.events
+    # the same day: no second check
+    c, ui = checker()
+    start(c)
+    assert len(calls) == 1 and not ui.shown
+    c.stop()
+    # the next day: No (remind me later), then Cancel (skip v1.5)
+    for answer in ('no', 'cancel'):
+        clock[0] += 21 * 3600
+        c, ui = checker()
+        ui.answers = [answer]
+        start(c)
+        assert len(ui.shown) == 1, answer
+        c.stop()
+    clock[0] += 21 * 3600
+    c, ui = checker()
+    start(c)
+    assert not ui.shown and len(calls) == 4         # checked, v1.5 skipped
+    c.stop()
+    # v1.6 is told again; no network: nothing at all
+    rel = dict(rel, tag='v1.6')
+    clock[0] += 21 * 3600
+    c, ui = checker()
+    ui.answers = ['no']
+    start(c)
+    assert 'v1.6 is out' in ui.shown[0][0]
+    c.stop()
+    saved = rel
+    rel = RuntimeError('offline')
+    clock[0] += 21 * 3600
+    c, ui = checker()
+    start(c)
+    assert not ui.shown
+    c.stop()
+    # Check for Updates: up to date -> turn the check at start off
+    rel = dict(saved, tag='v1.4')
+    c, ui = checker()
+    ui.answers = ['no']
+    c.check_now()
+    assert 'You have the latest version of the FTC Toolkit (v1.4)' in ui.shown[0][0]
+    assert 'It is on now' in ui.shown[0][0]
+    clock[0] += 21 * 3600
+    c, ui = checker()
+    n = len(calls)
+    start(c)
+    assert len(calls) == n and not ui.shown            # off: no check at start
+    # ... and a newer version, even one skipped before, is offered when asked
+    rel = dict(saved, tag='v1.5')
+    ui.answers = ['yes']
+    c.check_now()
+    assert 'v1.5 is out' in ui.shown[0][0] and opened[-1] == saved['url']
+    rel = RuntimeError('offline')
+    ui.answers = ['yes']
+    c.check_now()
+    assert 'could not be reached' in ui.shown[-1][0] and 'It is off now' in ui.shown[-1][0]
+    c.stop()
+    assert json.load(open(state))['auto'] is True       # turned back on
+
+
 if __name__ == '__main__':
     test_toolkit()
     print('test_toolkit ok')
+    test_updates()
+    print('test_updates ok')

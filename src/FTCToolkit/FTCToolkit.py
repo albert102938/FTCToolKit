@@ -16,6 +16,10 @@ add-ins, put there by dev/tools/build.py); here they register their commands
 without toolbar buttons of their own, under ids of their own so the toolkit
 and the separate add-ins never clash, and with names without the "FTC "
 prefix (they are on the FTC ToolKit panel already).
+
+When Fusion starts, the toolkit looks for a newer release on GitHub in the
+background (at most once a day) and tells the user about it; see
+updates.py. **Check for Updates**, in the panel's drop-down, checks now.
 """
 
 import json
@@ -35,6 +39,7 @@ from .FTCStandoffs import FTCStandoffs as STANDOFFS
 from .FTCExportDXF import FTCExportDXF as EXPORT
 from .FTCPartImport import FTCPartImport as PARTIMPORT
 from .FTCBuyList import FTCBuyList as BUYLIST
+from . import updates
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = '1.4'
@@ -44,6 +49,8 @@ FTC_PANEL_ID = 'FTCToolkitPanel'
 FTC_PANEL_NAME = 'FTC ToolKit'
 PANEL_ID = 'SolidCreatePanel'          # where the tools go if no panel of their own can be made
 SETTINGS_FILE = os.path.join(HERE, 'toolkit_settings.json')
+UPDATE_FILE = updates.state_path()      # outside the add-in: kept across updates
+RESOURCES = os.path.join(HERE, 'resources')
 PREFIX = 'FTCToolkit_'
 
 # (key, folder with its icons), in the panel's order
@@ -74,6 +81,8 @@ _ui = None
 _panel = None          # the toolbar panel the tools are on
 _own_panel = False     # True if it is the FTC ToolKit panel made here
 _controls = {}         # tool key -> its control on the panel
+_updates = None        # the update check (updates.Checker)
+_update_ctrl = None
 _settings = {}
 
 
@@ -143,9 +152,22 @@ def run(context):
         _settings.clear()
         _settings.update(_load_settings())
         _add_buttons()
+        _start_updates()
     except Exception:
         if _ui:
             _ui.messageBox('FTC Toolkit failed to load:\n' + traceback.format_exc())
+
+
+def _start_updates():
+    """Check for Updates in the panel's drop-down, and the quiet check for a
+    new version (in the background, after everything else has loaded)."""
+    global _updates, _update_ctrl
+    try:
+        _updates = updates.Checker(_app, _ui, VERSION, UPDATE_FILE)
+        _update_ctrl = _updates.add_command(_panel, RESOURCES)
+        _updates.start()
+    except Exception:
+        pass        # never a reason for the tools not to load
 
 
 def _make_panel():
@@ -196,8 +218,14 @@ def _add_buttons():
 
 
 def _remove_buttons():
-    global _panel
+    global _panel, _update_ctrl
     panel = _panel
+    if _update_ctrl is not None:
+        try:
+            _update_ctrl.deleteMe()
+        except Exception:
+            pass
+        _update_ctrl = None
     if panel is None:
         return
     if _controls and _own_panel:
@@ -222,6 +250,8 @@ def _remove_buttons():
 def stop(context):
     try:
         _remove_buttons()
+        if _updates is not None:
+            _updates.stop()
         AP.stop(context)
         for mod in CLASS_TOOLS.values():
             mod.stop(context)
