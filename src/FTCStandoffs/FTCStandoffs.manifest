@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC Standoff Generator: goBILDA M4 standoffs (round 6 mm or 8 mm REX) standing on the holes you pick, square to the plate, in the lengths goBILDA sells. Made for FTC teams."
 	},
-	"version": "1.4.0",
+	"version": "1.5.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,

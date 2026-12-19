@@ -2,31 +2,33 @@
 
 [← Back to the overview](../README.md)
 
-## Next version (not released yet)
+## v1.5
 
-* **Export (DXF), identical plates in one file:** plates that are exactly the
-  same part (same thickness, outline and holes to 0.01 mm; moved, turned or
-  mirrored) are exported once, with how many to cut in the file name, e.g.
-  `Side plate - 4 mm - 2 pcs.dxf`. An option turns it off.
-* **Export (DXF), nesting on sheets:** tick *Nest on sheets*, give the
-  sheet size, and the plates are laid out on as few sheets as possible
-  (each thickness on its own sheets), one DXF per sheet in a folder of
-  their own; the dialog shows the number of sheets as you type.
-* **Export (DXF), a name of your own:** type a name, e.g. *Robot*, and the
-  files are numbered *Robot 1*, *Robot 2*... one number per different plate.
-* **New, 3D print files:** in Export, pick many parts and export them at once,
-  one STL or 3MF per part, into one folder for the slicer. Identical parts
-  (moved or turned) go in one file with how many to print, e.g.
-  `Spacer - 4 pcs.stl`; mirrored parts stay separate. STL files are always
-  in millimetres. Fast: Fusion calculates each mesh in one go and the tool
-  writes the file itself (seconds for a whole robot), every mesh checked
-  closed and whole first, with a progress bar and a Stop button.
-  See [Export: 3D print files](export-3d.md).
-* **One Export tool for DXF and 3D print:** DXF Export and the new 3D
-  print export are one tool, **Export**: choose *DXF* or *3D print* at the
-  top, then it works as before. Each kind remembers its own folder.
-* **Cleaner import and export icons:** Export is an arrow going up out of a
-  tray, Part Import an arrow going into it, both without text.
+One **Export** tool for the CNC and the 3D printer. If you have v1.4, the
+toolkit offers this update by itself the next time Fusion starts.
+
+* **One Export tool:** DXF Export is now **Export**. Choose *DXF* or
+  *3D print* at the top, then pick the parts. Each kind remembers its own
+  folder. See [DXF files](export-dxf.md) and [3D print files](export-3d.md).
+* **New, 3D print files (STL or 3MF):** pick many parts and export them at
+  once, one file per part, into one folder for the slicer. It is fast:
+  Fusion calculates each mesh in one go and the tool writes the file itself,
+  so a whole robot takes seconds. Every mesh is checked closed and whole
+  first. A progress bar with a Stop button shows how far it is. STL files
+  are always in millimetres. Choose High, Medium or Low mesh quality.
+* **Identical parts in one file:** parts that are exactly the same are
+  exported once, with how many to make in the file name, e.g.
+  `Side plate - 4 mm - 2 pcs.dxf` or `Spacer - 4 pcs.stl`. A mirrored plate
+  is the same DXF; a mirrored 3D part is a different print, so it gets its
+  own file. An option turns it off.
+* **DXF nesting on sheets:** tick *Nest on sheets*, give the sheet size, and
+  the plates are laid out on as few sheets as possible (each thickness on
+  its own sheets), one DXF per sheet in a folder of their own. The dialog
+  shows the number of sheets as you type.
+* **A file name of your own:** type a name, e.g. *Robot*, and the files are
+  numbered *Robot 1*, *Robot 2*... one number per different part.
+* **Cleaner icons:** Export is an arrow going up out of a tray, Part Import
+  an arrow going into it.
 
 ## v1.4 (important update)
 

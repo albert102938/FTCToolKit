@@ -41,7 +41,7 @@ from .FTCBuyList import FTCBuyList as BUYLIST
 from . import updates
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = '1.4'
+VERSION = '1.5'
 WORKSPACE_ID = 'FusionSolidEnvironment'
 TAB_ID = 'SolidTab'
 FTC_PANEL_ID = 'FTCToolkitPanel'

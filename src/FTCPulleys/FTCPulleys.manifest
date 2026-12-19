@@ -6,7 +6,7 @@
 	"description": {
 		"": "FTC Pulley Generator: GT2, GT3 and HTD 5M timing belt pulleys with flanges, shaft bores (hex, round, D) and hubs. Made for FTC teams."
 	},
-	"version": "1.4.0",
+	"version": "1.5.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true,
