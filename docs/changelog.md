@@ -2,6 +2,14 @@
 
 [← Back to the overview](../README.md)
 
+## Next version (not released yet)
+
+* **Export, hide the picked parts:** tick *Hide picked parts* and each part
+  disappears as you pick it, so the rest of the robot is easier to see and
+  click. Everything comes back when the dialog closes.
+* **Export, undo a pick:** *Undo last pick* (or Ctrl+Z, Cmd+Z on a Mac)
+  drops the part picked last, then the one before.
+
 ## v1.5
 
 **New: export 3D printed parts, many at once, as STL or 3MF.** If you have

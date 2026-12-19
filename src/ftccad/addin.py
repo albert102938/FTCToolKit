@@ -289,6 +289,18 @@ class Tool(object):
         The default: no, the preview builds the parts."""
         return False
 
+    def view(self, design, d):
+        """Change how the design looks while the dialog is open (at every
+        preview, whatever the inputs say). Fusion undoes it when the
+        dialog closes; ``unview`` makes sure. Default: nothing."""
+
+    def unview(self):
+        """Put back what ``view`` changed (the dialog is closing)."""
+
+    def on_key(self, inputs, key, modifiers):
+        """A key pressed in the dialog; True if the tool used it."""
+        return False
+
     def clear_graphics(self):
         """Take away what ``quick_preview`` drew."""
         g, self.graphics = getattr(self, 'graphics', None), None
@@ -321,18 +333,36 @@ class Tool(object):
                     box = inputs.addTextBoxCommandInput('info', '', '', 5, True)
                     box.isFullWidth = True
                     tool._refresh(inputs)
-                    for event, h in ((cmd.execute, Execute()), (cmd.executePreview, Preview()),
-                                     (cmd.inputChanged, Changed()), (cmd.validateInputs, Validate()),
-                                     (cmd.destroy, Destroy())):
+                    events = [(cmd.execute, Execute()), (cmd.executePreview, Preview()),
+                              (cmd.inputChanged, Changed()), (cmd.validateInputs, Validate()),
+                              (cmd.destroy, Destroy())]
+                    if type(tool).on_key is not Tool.on_key:
+                        try:
+                            events.append((cmd.keyDown, Key()))
+                        except Exception:
+                            pass
+                    for event, h in events:
                         event.add(h)
                         tool.handlers.append(h)
                 except Exception:
                     tool.ui.messageBox('%s failed to start:\n%s' % (tool.NAME, traceback.format_exc()))
 
+        key_base = getattr(adsk.core, 'KeyboardEventHandler', None)
+
+        class Key(key_base if isinstance(key_base, type) else object):
+            def notify(self, args):
+                try:
+                    inputs = args.firingEvent.sender.commandInputs
+                    if tool.on_key(inputs, args.keyCode, args.modifierMask):
+                        tool._refresh(inputs)
+                except Exception:
+                    tool._log()
+
         class Execute(adsk.core.CommandEventHandler):
             def notify(self, args):
                 try:
                     tool.clear_graphics()
+                    tool.unview()
                     d = tool.read(args.command.commandInputs)
                     tool.make(adsk.fusion.Design.cast(tool.app.activeProduct), d)
                     tool.save(d)
@@ -347,6 +377,10 @@ class Tool(object):
                 try:
                     tool.clear_graphics()
                     d = tool.read(inputs)
+                    try:
+                        tool.view(adsk.fusion.Design.cast(tool.app.activeProduct), d)
+                    except Exception:
+                        tool._log()
                     if not d.get('preview', True) or tool.validate(d):
                         return
                     if tool.quick_preview(adsk.fusion.Design.cast(tool.app.activeProduct), d):
@@ -387,6 +421,10 @@ class Tool(object):
         class Destroy(adsk.core.CommandEventHandler):
             def notify(self, args):
                 tool.clear_graphics()
+                try:
+                    tool.unview()
+                except Exception:
+                    tool._log()
                 try:
                     tool.app.activeViewport.refresh()
                 except Exception:

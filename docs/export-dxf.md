@@ -19,6 +19,10 @@ The same tool also exports parts for 3D printing: see
 1. Open **Export** and choose **DXF: plates for the CNC** at the top.
 2. Click every plate you want to cut. You can also drag a box around several
    of them. Plates inside sub-components work too.
+   Tick **Hide picked parts** to hide each one as you pick it, so the rest
+   is easier to see and click (they all come back when the dialog closes).
+   Picked the wrong one? **Undo last pick** (or **Ctrl+Z**, **Cmd+Z** on a
+   Mac) drops the last part you picked, again for the one before.
 3. Check the **Folder**, or press **Choose folder...** to pick another one.
    The first time it is a folder called *FTC DXF* on your desktop. It is
    made if it doesn't exist yet.
@@ -118,6 +122,8 @@ Set the **space between plates** to at least your cutter's diameter (a
 | Setting | Default | What it does |
 |---|---|---|
 | **Plates** | none | The bodies to export, as many as you like. |
+| **Hide picked parts** | Off | Hides each part as you pick it, until the dialog closes. |
+| **Undo last pick** | | Drops the part picked last (also **Ctrl+Z** / **Cmd+Z**). |
 | **Folder** | *FTC DXF* on the desktop | Where the files go. The tool remembers the last one. |
 | **Choose folder...** | | Opens a window to pick the folder. |
 | **File name** | empty | A name for the files, numbered: *Robot 1*, *Robot 2*... Empty: the plates' names. |

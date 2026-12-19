@@ -162,6 +162,14 @@ class Selection(Input):
     def selection(self, i):
         return types.SimpleNamespace(entity=self.picked[i])
 
+    def clearSelection(self):
+        self.picked = []
+        return True
+
+    def addSelection(self, e):
+        self.picked.append(e)
+        return True
+
 
 class Distance(Input):
     def setManipulator(self, origin, direction):
@@ -2291,6 +2299,60 @@ def test_export_one_tool():
     tool.on_input(inputs, 'kind')
     d = tool._refresh(inputs)
     assert d['kind'] == 'dxf' and d['folder'] == dxf_dir
+
+    # hide the picked parts while picking; undo a pick by mistake
+    core.KeyCodes = types.SimpleNamespace(ZKeyCode=90)
+    core.KeyboardModifiers = types.SimpleNamespace(CtrlKeyboardModifier=1 << 26,
+                                                   MetaKeyboardModifier=1 << 28)
+    for it in inputs.itemById('kind').listItems.items:
+        it.isSelected = it.name.startswith('3D')
+    tool.on_input(inputs, 'kind')
+    a, b, c = [MeshBody(n, Comp(n, design)) for n in ('A', 'B', 'C')]
+    for x in (a, b, c):
+        x.isLightBulbOn = True
+    occ = types.SimpleNamespace(isLightBulbOn=True,
+                                component=types.SimpleNamespace(bRepBodies=_coll([b])))
+    b.assemblyContext = occ               # a copy of a part: its occurrence is hidden
+    sel = inputs.itemById('bodies')
+    inputs.itemById('hide_picked').value = True
+    sel.picked = [a, b]
+    d = tool._refresh(inputs)
+    tool.view(design, d)
+    assert not a.isLightBulbOn and not occ.isLightBulbOn and b.isLightBulbOn and c.isLightBulbOn
+    # a hidden part dropped out of Fusion's selection is still picked
+    sel.picked = [c]
+    d = tool._refresh(inputs)
+    assert d['bodies'] == [a, b, c]
+    tool.view(design, d)
+    assert not c.isLightBulbOn
+    # Undo last pick: C goes, and shows again
+    inputs.itemById('unpick').value = True
+    tool.on_input(inputs, 'unpick')
+    d = tool._refresh(inputs)
+    assert d['bodies'] == [a, b] and sel.picked == [a, b] and not inputs.itemById('unpick').value
+    tool.view(design, d)
+    assert c.isLightBulbOn and not a.isLightBulbOn
+    # Ctrl+Z: B goes; a Z alone does nothing
+    assert not tool.on_key(inputs, 90, 0)
+    assert tool.on_key(inputs, 90, 1 << 26)
+    d = tool._refresh(inputs)
+    assert d['bodies'] == [a]
+    tool.view(design, d)
+    assert occ.isLightBulbOn
+    # hiding turned off: every pick selected again; closing shows everything
+    sel.picked = []
+    inputs.itemById('hide_picked').value = False
+    tool.on_input(inputs, 'hide_picked')
+    d = tool._refresh(inputs)
+    assert d['bodies'] == [a] and sel.picked == [a]
+    tool.view(design, d)
+    assert a.isLightBulbOn
+    inputs.itemById('hide_picked').value = True
+    d = tool._refresh(inputs)
+    tool.view(design, d)
+    assert not a.isLightBulbOn
+    tool.unview()
+    assert a.isLightBulbOn and tool.hidden == []
 
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):

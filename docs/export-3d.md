@@ -18,6 +18,10 @@ The same tool also exports plates as DXF files for the CNC: see
 1. Open **Export** and choose **3D print: STL or 3MF** at the top.
 2. Click every part you want to print. You can also drag a box around
    several of them. Parts inside sub-components work too.
+   Tick **Hide picked parts** to hide each one as you pick it, so the rest
+   is easier to see and click (they all come back when the dialog closes).
+   Picked the wrong one? **Undo last pick** (or **Ctrl+Z**, **Cmd+Z** on a
+   Mac) drops the last part you picked, again for the one before.
 3. Check the **Folder**, or press **Choose folder...** to pick another one.
    The first time it is a folder called *FTC 3D print* on your desktop. It
    is made if it doesn't exist yet.
@@ -100,6 +104,8 @@ build plate in the slicer.
 | Setting | What it does | Default |
 |---|---|---|
 | Parts | The bodies to export | — |
+| Hide picked parts | Hides each part as you pick it, until the dialog closes | off |
+| Undo last pick | Drops the part picked last (also Ctrl+Z / Cmd+Z) | — |
 | Folder | Where the files go | *FTC 3D print* on the desktop |
 | File name | Your own name, numbered per different part | empty: the parts' names |
 | Format | STL or 3MF | STL |
