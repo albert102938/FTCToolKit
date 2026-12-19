@@ -31,6 +31,7 @@ TOOLS = {
     'FTCSpacers': 'Spacer generator',
     'FTCStandoffs': 'Standoff generator',
     'FTCExportDXF': 'DXF Export',
+    'FTCExport3D': '3D Print Export',
     'FTCPartImport': 'Part Import',
     'FTCBuyList': 'Buy List',
     'FTCToolkit': 'FTC Toolkit',
@@ -62,6 +63,7 @@ _WHAT = {
     'FTCSpacers': 'a spacer between two faces on a shaft',
     'FTCStandoffs': 'goBILDA standoffs on picked holes',
     'FTCExportDXF': 'plates to DXF files for the CNC',
+    'FTCExport3D': 'parts to STL or 3MF files for the 3D printer',
     'FTCPartImport': 'makers\' parts from a link or SKU',
     'FTCBuyList': 'the parts to order, grouped by maker',
 }

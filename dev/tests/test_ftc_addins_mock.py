@@ -2023,6 +2023,132 @@ def test_build_gives_each_generator_ftccad():
         assert have == want, name
 
 
+class Part3D(object):
+    """A solid to print: its corners and edge middles (cm), volume, area,
+    box. Made from a point cloud, turned, moved or mirrored."""
+
+    def __init__(self, name, comp, cloud, turn=0.0, move=(0.0, 0.0, 0.0), mirror=False):
+        c, s = math.cos(turn), math.sin(turn)
+        pts = []
+        for x, y, z in cloud:
+            x = -x if mirror else x
+            pts.append(P3(c * x - s * y + move[0], s * x + c * y + move[1], z + move[2]))
+        corners, mids = pts[:len(pts) // 2], pts[len(pts) // 2:]
+        self.name, self.parentComponent = name, comp
+        self.volume, self.area = 12.5, 40.0
+        self.faces = _coll([object()] * 6)
+        self.vertices = _coll([types.SimpleNamespace(geometry=p) for p in corners])
+        self.edges = _coll([types.SimpleNamespace(evaluator=types.SimpleNamespace(
+            getParameterExtents=lambda: (True, 0.0, 2.0),
+            getPointAtParameter=lambda t, p=p: (True, p) if t == 1.0 else (False, None)))
+            for p in mids])
+        self.boundingBox = types.SimpleNamespace(
+            minPoint=P3(min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)),
+            maxPoint=P3(max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        self.pts = pts
+        comp.bodies.append(self)
+
+
+class ExportManager3D(object):
+    """Writes what Fusion would: a binary STL in the design's units (here
+    cm, to see it scaled to mm), or a 3MF."""
+
+    def __init__(self):
+        self.done = []
+
+    def createSTLExportOptions(self, body, path):
+        return types.SimpleNamespace(kind='stl', body=body, filename=path, isBinaryFormat=False,
+                                     meshRefinement=None)
+
+    def createC3MFExportOptions(self, body, path):
+        return types.SimpleNamespace(kind='3mf', body=body, filename=path, meshRefinement=None)
+
+    def execute(self, o):
+        import struct
+        self.done.append((o.kind, o.body, o.meshRefinement))
+        if o.kind == '3mf':
+            open(o.filename, 'wb').write(b'PK 3mf')
+            return True
+        assert o.isBinaryFormat
+        tris = [o.body.pts[i:i + 3] for i in range(0, len(o.body.pts) - 2, 3)]
+        out = bytearray(80) + struct.pack('<I', len(tris))
+        for t in tris:
+            out += struct.pack('<12fH', 0, 0, 0, *[c for p in t for c in (p.x, p.y, p.z)], 0)
+        open(o.filename, 'wb').write(bytes(out))
+        return True
+
+
+def _stl_box(path):
+    import struct
+    data = open(path, 'rb').read()
+    n = struct.unpack_from('<I', data, 80)[0]
+    vs = [struct.unpack_from('<9f', data, 84 + 50 * i + 12) for i in range(n)]
+    return [max(max(t[k::3]) for t in vs) - min(min(t[k::3]) for t in vs) for k in range(3)]
+
+
+def test_export_3d():
+    mod = load('FTCExport3D')
+    tool = mod.tool
+    fusion.MeshRefinementSettings = types.SimpleNamespace(
+        MeshRefinementHigh='high', MeshRefinementMedium='medium', MeshRefinementLow='low')
+    messages = []
+    tool.ui = types.SimpleNamespace(messageBox=lambda *a: messages.append(a[0]))
+    design = ExportDesign()
+    em = ExportManager3D()
+    design.exportManager = em
+    rnd = __import__('random').Random(7)
+    cloud = [(rnd.uniform(-2, 2), rnd.uniform(-1, 1), rnd.uniform(0, 1.5)) for _ in range(40)]
+    other = [(rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(0, 2)) for _ in range(40)]
+    bracket, mirrored, spacer = (Comp('Bracket', design), Comp('Bracket mirrored', design),
+                                 Comp('Spacer', design))
+    parts = [Part3D('Body1', bracket, cloud), Part3D('Body1', spacer, other),
+             Part3D('Body1', mirrored, cloud, mirror=True),
+             Part3D('Body1', bracket, cloud, turn=2.0, move=(30.0, 5.0, 1.0)),
+             Part3D('Body1', spacer, other, turn=0.4, move=(-9.0, 0.0, 0.0)),
+             Part3D('Body1', spacer, other, turn=4.0, move=(0.0, 12.0, 3.0))]
+    bracket.bodies, mirrored.bodies, spacer.bodies = parts[:1], parts[2:3], parts[1:2]
+    out = tempfile.mkdtemp(prefix='print_')
+    d, inputs = dialog(tool, {'folder': out, 'open_folder': False})
+    assert 'Pick at least one part' in tool.validate(d)
+    inputs.itemById('bodies').picked = list(parts)
+    d = tool._refresh(inputs)
+    assert tool.validate(d) == '' and d['format'] == 'stl' and d['quality'] == 'high'
+    # identical parts once, how many in the name; the mirrored one apart
+    assert '3 STL files</b> for 6 parts' in tool.info(d), tool.info(d)
+    tool.make(design, d)
+    names = ['Bracket - 2 pcs.stl', 'Spacer - 3 pcs.stl', 'Bracket mirrored.stl']
+    assert sorted(os.listdir(out)) == sorted(names), os.listdir(out)
+    assert [b for _k, b, _q in em.done] == [parts[0], parts[1], parts[2]]
+    assert all(q == 'high' for _k, _b, q in em.done)
+    assert 'Exported 3 STL files' in messages[-1] and '3 parts are identical' in messages[-1]
+    # the STL in millimetres, whatever the units Fusion wrote it in
+    got = _stl_box(os.path.join(out, 'Bracket - 2 pcs.stl'))
+    bb = parts[0].boundingBox
+    want = [(getattr(bb.maxPoint, c) - getattr(bb.minPoint, c)) * 10 for c in 'xyz']
+    assert all(abs(g - w) < 0.05 * w for g, w in zip(got, want)), (got, want)
+    # a name of your own, numbered; 3MF; one file per part
+    inputs.itemById('name').value = 'Robot'
+    for it in inputs.itemById('format').listItems.items:
+        it.isSelected = it.name == '3MF'
+    inputs.itemById('merge_same').value = False
+    d = tool._refresh(inputs)
+    assert d['format'] == '3mf'
+    out2 = tempfile.mkdtemp(prefix='print_')
+    tool.make(design, dict(d, folder=out2))
+    assert sorted(os.listdir(out2)) == ['Robot %d.3mf' % i for i in range(1, 7)]
+    # settings: never the parts or the name
+    tool.save(d)
+    saved = json.load(open(tool.settings_file))
+    assert 'bodies' not in saved and 'name' not in saved and saved['format'] == '3mf'
+    # STL units: inches are found and scaled, millimetres are left alone
+    import struct
+    p = os.path.join(out2, 'unit.stl')
+    open(p, 'wb').write(bytes(bytearray(80) + struct.pack('<I', 1) +
+                              struct.pack('<12fH', 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0)))
+    assert abs(mod.stl_to_mm(p, [0.0, 25.4, 50.8]) - 25.4) < 1e-9
+    assert mod.stl_to_mm(p, [0.0, 25.4, 50.8]) == 1.0          # now in mm: left alone
+
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_'):

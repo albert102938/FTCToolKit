@@ -151,6 +151,8 @@ def heroes():
               ('standoffs', 'Standoffs', TC.standoff_scene(False)),
               ('exportdxf', 'DXF Export',
                [[TC.rot_solid(x, -0.5) for x in g] for g in TC.export_scene(False)]),
+              ('export3d', '3D Print Export',
+               [[TC.rot_solid(x, -0.5) for x in g] for g in TC.print_scene(False)]),
               ('partimport', 'Part Import', None),
               ('buylist', 'Buy List', None)]
     tiles = []
@@ -258,18 +260,18 @@ def install():
 
 def menu():
     """FTC ToolKit panel and its list of tools -> the tool's dialog."""
-    W, H = 1660, 850
+    W, H = 1660, 900
     img = Image.new('RGB', (W, H), 'white')
     d = ImageDraw.Draw(img)
     fb, fr, fs = font(22, True), font(20), font(17)
     GREY, LINE, BLUE = (90, 96, 110), (190, 196, 205), (31, 111, 235)
     # the panel at the end of the Solid toolbar
-    px, py, pw = 20, 30, 1080
+    px, py, pw = 20, 30, 1170
     d.rounded_rectangle([px, py, px + pw, py + 150], 10, fill=(240, 242, 245), outline=LINE, width=2)
     d.text((px + 16, py + 10), 'SOLID   …   CONSTRUCT ▾   INSPECT ▾   INSERT ▾', fill=(150, 156, 168),
            font=fs)
     d.line([(px + 8, py + 40), (px + pw - 8, py + 40)], fill=(205, 210, 218), width=2)
-    pins = ['AutoPocket', 'FTCExportDXF', 'FTCPartImport', 'FTCBuyList', 'FTCGears', 'FTCPulleys',
+    pins = ['AutoPocket', 'FTCExportDXF', 'FTCExport3D', 'FTCPartImport', 'FTCBuyList', 'FTCGears', 'FTCPulleys',
             'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers', 'FTCStandoffs']
     for k, nm in enumerate(pins):
         im = icon(nm, 64)
@@ -284,6 +286,7 @@ def menu():
     d.text((px + 16, py + 92), 'panels', fill=(170, 176, 188), font=fs)
     # its drop-down: every tool
     rows = [('AutoPocket', 'Auto Pocket'), ('FTCExportDXF', 'DXF Export'),
+            ('FTCExport3D', '3D Print Export'),
             ('FTCPartImport', 'Part Import'), ('FTCBuyList', 'Buy List'),
             ('FTCGears', 'Gear Generator'), ('FTCPulleys', 'Pulley Generator'),
             ('FTCBelts', 'Belt Generator'), ('FTCSprockets', 'Sprocket Generator'),

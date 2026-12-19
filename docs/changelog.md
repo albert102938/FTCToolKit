@@ -14,6 +14,11 @@
   their own; the dialog shows the number of sheets as you type.
 * **DXF Export, a name of your own:** type a name, e.g. *Robot*, and the
   files are numbered *Robot 1*, *Robot 2*... one number per different plate.
+* **New tool, 3D Print Export:** pick many parts and export them at once,
+  one STL or 3MF per part, into one folder for the slicer. Identical parts
+  (moved or turned) go in one file with how many to print, e.g.
+  `Spacer - 4 pcs.stl`; mirrored parts stay separate. STL files are always
+  in millimetres. See [3D Print Export](export-3d.md).
 
 ## v1.4 (important update)
 

@@ -308,6 +308,21 @@ def export_scene(icon=True):
     return out
 
 
+def print_scene(icon=True):
+    """3D Print Export: a printed part on the print bed, the nozzle above."""
+    bed = Solid(_rounded_rect(-2.6, -2.6, 2.6, 2.6, 0.25), [], -0.25, 0.0, GREY_TOP, GREY_WALL)
+    # an L-bracket with two holes, printed standing on the bed
+    outer = [(-1.6, -1.2), (1.6, -1.2), (1.6, -0.3), (-0.7, -0.3), (-0.7, 1.4), (-1.6, 1.4)]
+    holes = [circle((0.85, -0.75), 0.22, 0.01), circle((-1.15, 0.75), 0.22, 0.01)]
+    part = Solid(outer, holes, 0.0, 0.75, BLUE_TOP, BLUE_WALL)
+    groups = [[bed], [part]]
+    # the nozzle: a block and a thin tip, clear above the part's end
+    groups.append([Solid(_rounded_rect(0.95, -1.15, 1.75, -0.35, 0.08), [], 1.75, 2.25,
+                         GREY_TOP, GREY_WALL)])
+    groups.append([Solid(circle((1.35, -0.75), 0.12, 0.01), [], 1.2, 1.75, GREY_TOP, GREY_WALL)])
+    return groups
+
+
 def _edge_width(size, ss):
     """The outline of the flat icons: in Fusion (toolbar icons and tooltip
     pictures, up to 140 px) as drawn for it; in the docs' big pictures as
@@ -527,6 +542,8 @@ standoffs_clip = lambda: render(standoff_scene(False), W, H, (50, 6, 250, 164)) 
 export_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in export_scene(False)],  # noqa: E731
                              W, H, (40, 8, 260, 162))
 
+print_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in print_scene(False)],  # noqa: E731
+                            W, H, (40, 6, 260, 164))
 
 
 def import_clip():
@@ -547,6 +564,7 @@ CLIPS = {
     'FTCSpacers': spacers_clip,
     'FTCStandoffs': standoffs_clip,
     'FTCExportDXF': export_clip,
+    'FTCExport3D': print_clip,
     'FTCPartImport': import_clip,
     'FTCBuyList': buylist_clip,
 }

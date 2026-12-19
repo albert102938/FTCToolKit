@@ -17,9 +17,9 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 SRC = os.path.join(ROOT, 'src')
 KIT = os.path.join(SRC, 'FTCToolkit')
 PARTS = ['AutoPocket', 'FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains',
-         'FTCSpacers', 'FTCStandoffs', 'FTCExportDXF', 'FTCPartImport', 'FTCBuyList']
+         'FTCSpacers', 'FTCStandoffs', 'FTCExportDXF', 'FTCExport3D', 'FTCPartImport', 'FTCBuyList']
 LABELS = ['Auto Pocket', 'Gears', 'Pulleys', 'Belts', 'Sprockets', 'Chains', 'Spacers',
-          'Standoffs', 'DXF Export', 'Part Import', 'Buy List']
+          'Standoffs', 'DXF Export', '3D Print', 'Part Import', 'Buy List']
 
 
 def _toolbox_scene():
