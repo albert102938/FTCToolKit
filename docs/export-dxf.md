@@ -4,7 +4,8 @@
 
 Exports many plates at once, **one DXF file per plate**, all into one
 folder, ready for the CNC router or laser cutter. Each file holds the
-plate's outline with every hole and pocket in it.
+plate's outline with every hole and pocket in it. Plates that are exactly
+the same go in **one file, with how many to cut in its name**.
 
 ![Plates ready to be exported](img/hero_exportdxf.png)
 
@@ -18,8 +19,11 @@ plate's outline with every hole and pocket in it.
 3. Check the **Folder**, or press **Choose folder...** to pick another one.
    The first time it is a folder called *FTC DXF* on your desktop. It is
    made if it doesn't exist yet.
-4. The box at the bottom lists the file each plate will get.
-5. Press **Export**. A message says how many files were written, and the
+4. Optional: type a **File name**, e.g. *Robot*, to get *Robot 1*,
+   *Robot 2*... instead of the plates' names (see below).
+5. The box at the bottom lists the files that will be written, e.g.
+   *3 DXF files for 5 plates*.
+6. Press **Export**. A message says how many files were written, and the
    folder opens.
 
 ## What goes in each file
@@ -56,6 +60,25 @@ plate's outline with every hole and pocket in it.
 The thickness at the end lets you group the files by the sheet they are cut
 from. Turn off **Thickness in file name** if you don't want it.
 
+**A name of your own.** Type a name in **File name**, e.g. *Robot*, and the
+files are called *Robot 1*, *Robot 2*, *Robot 3*... one number for each
+different plate, in the order you picked them (*Robot 01*, *Robot 02*...
+from ten files on, so they sort right). The thickness and the number of
+pieces are added as usual: `Robot 2 - 4 mm - 2 pcs.dxf`. Leave it empty to
+use the plates' names. The name is not remembered for the next export.
+
+### Identical plates: one file, how many to cut
+
+With **One file for identical plates** on (the default), plates that are
+exactly the same part get one file, with the count at the end of its name:
+`Side plate - 4 mm - 2 pcs.dxf`. The same part means the same thickness and
+the same outline and holes, to 0.01 mm, wherever the plate is in the robot:
+moved, turned, flipped over or **mirrored** (a left and a right side plate
+that are mirror images of each other count as the same part, since a flat
+plate cut from a sheet is just turned over). A single hole that is
+different, even by 0.05 mm, makes it a different part, with a file of its
+own. Turn the option off to get one file per plate, as before.
+
 ## The settings
 
 | Setting | Default | What it does |
@@ -63,6 +86,8 @@ from. Turn off **Thickness in file name** if you don't want it.
 | **Plates** | none | The bodies to export, as many as you like. |
 | **Folder** | *FTC DXF* on the desktop | Where the files go. The tool remembers the last one. |
 | **Choose folder...** | | Opens a window to pick the folder. |
+| **File name** | empty | A name for the files, numbered: *Robot 1*, *Robot 2*... Empty: the plates' names. |
+| **One file for identical plates** | On | Plates that are exactly the same (moved, turned or mirrored) share one file, with `- 2 pcs` in its name. |
 | **Thickness in file name** | On | Adds the plate thickness, e.g. ` - 4 mm`. |
 | **Open the folder when done** | On | Opens the folder after the export. |
 

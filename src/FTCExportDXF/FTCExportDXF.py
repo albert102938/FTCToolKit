@@ -3,8 +3,10 @@
 Pick any number of plates (bodies) and export the outline of each, its
 biggest flat face with every hole in it, as its own DXF file, all into one
 folder: ready for the CNC router or laser. File names come from the bodies
-(or their components), with the plate thickness added so the files can be
-sorted by sheet.
+(or their components), or from a name you type with a number added, with
+the plate thickness so the files can be sorted by sheet. Plates that are
+exactly the same (moved, turned or mirrored) go in one file, with how many
+to cut in its name.
 
 The files are written straight from the plate's edges: nothing is made in
 the design (no sketch, no change of units), so Fusion has nothing to
@@ -38,7 +40,11 @@ class ExportTool(addin.Tool):
     TIP = ('Export many plates at once: one DXF per plate (its flat face with all its holes), all '
            'in one folder, ready for CNC.')
     OK_TEXT = 'Export'
-    DEFAULTS = {'folder': '', 'thickness_in_name': True, 'open_folder': True}
+    DEFAULTS = {'folder': '', 'thickness_in_name': True, 'merge_same': True, 'open_folder': True}
+
+    def __init__(self, here):
+        addin.Tool.__init__(self, here)
+        self.plates = {}          # read plates, for this dialog: entity token -> plate
 
     def build_inputs(self, inputs, d):
         sel = inputs.addSelectionInput('bodies', 'Plates', 'Pick the plates to export')
@@ -49,6 +55,13 @@ class ExportTool(addin.Tool):
         folder = inputs.addStringValueInput('folder', 'Folder', d['folder'] or _default_folder())
         folder.tooltip = 'Where the DXF files go. Made if it does not exist.'
         inputs.addBoolValueInput('browse', 'Choose folder...', False, '', False)
+        self.plates = {}
+        name = inputs.addStringValueInput('name', 'File name', d.get('name', ''))
+        name.tooltip = ('Leave empty to name the files after the plates. Type a name, e.g. '
+                        '"Robot", to get "Robot 1", "Robot 2"... one number per different plate.')
+        self.check(inputs, 'merge_same', 'One file for identical plates', d['merge_same'],
+                   'Plates that are exactly the same (moved, turned or mirrored) go in one file, '
+                   'with how many to cut in its name, e.g. "Side plate - 4 mm - 2 pcs.dxf".')
         self.check(inputs, 'thickness_in_name', 'Thickness in file name', d['thickness_in_name'],
                    'Adds the plate thickness, e.g. "Side plate - 4 mm.dxf", so the files can be '
                    'grouped by sheet.')
@@ -58,6 +71,8 @@ class ExportTool(addin.Tool):
         sel = inputs.itemById('bodies')
         d = {'bodies': [sel.selection(i).entity for i in range(sel.selectionCount)],
              'folder': inputs.itemById('folder').value.strip(),
+             'name': inputs.itemById('name').value.strip(),
+             'merge_same': inputs.itemById('merge_same').value,
              'thickness_in_name': inputs.itemById('thickness_in_name').value,
              'open_folder': inputs.itemById('open_folder').value,
              'preview': False}            # nothing to preview: OK does the export
@@ -85,12 +100,37 @@ class ExportTool(addin.Tool):
                 return '"%s" has no flat face to export.' % b.name
         return ''
 
+    def plate(self, body):
+        """The plate read from the body (once per dialog: picking more plates
+        or typing a name doesn't read them again)."""
+        try:
+            key = body.entityToken
+        except Exception:
+            key = id(body)
+        if key not in self.plates:
+            self.plates[key] = read_plate(body)
+        return self.plates[key]
+
+    def files(self, d):
+        """[(file name, plate, how many)], one per file to write."""
+        plates = [self.plate(b) for b in d['bodies']]
+        groups = group_plates(plates) if d['merge_same'] else [[i] for i in range(len(plates))]
+        names = group_names([[plates[i] for i in g] for g in groups], d.get('name', ''),
+                            d['thickness_in_name'])
+        return [(n, plates[g[0]], len(g)) for n, g in zip(names, groups)]
+
     def info(self, d):
         if not d['bodies']:
             return 'Pick the plates to export.'
-        names = file_names(d['bodies'], d['thickness_in_name'])
-        lines = ['<b>%d DXF file%s</b> into %s:' % (len(names), '' if len(names) == 1 else 's',
-                                                   d['folder'] or '(no folder)')]
+        try:
+            names = [f[0] for f in self.files(d)]
+        except Exception:
+            names = file_names(d['bodies'], d['thickness_in_name'])
+        n = len(d['bodies'])
+        head = '<b>%d DXF file%s</b>' % (len(names), '' if len(names) == 1 else 's')
+        if len(names) != n:
+            head += ' for %d plates' % n
+        lines = [head + ' into %s:' % (d['folder'] or '(no folder)')]
         shown = names[:12]
         lines.extend(shown)
         if len(names) > len(shown):
@@ -100,17 +140,30 @@ class ExportTool(addin.Tool):
     def make(self, design, d):
         folder = d['folder']
         os.makedirs(folder, exist_ok=True)
-        names = file_names(d['bodies'], d['thickness_in_name'])
-        done, failed, open_ends = [], [], []
-        for body, name in zip(d['bodies'], names):
+        self.plates = {}             # read them afresh: the design may have changed
+        done, failed, open_ends, files = [], [], [], []
+        try:
+            files = self.files(d)
+        except Exception:
+            # a plate that can't be read: each on its own, to say which one
+            for body, name in zip(d['bodies'], file_names(d['bodies'], d['thickness_in_name'])):
+                try:
+                    files.append((name, read_plate(body), 1))
+                except Exception:
+                    failed.append('%s: %s' % (name, traceback.format_exc().strip().splitlines()[-1]))
+        for name, plate, _count in files:
             try:
-                n_open = export_body(body, os.path.join(folder, name))
+                n_open = write_plate(plate, os.path.join(folder, name))
                 done.append(name)
                 if n_open:
                     open_ends.append(name)
             except Exception:
                 failed.append('%s: %s' % (name, traceback.format_exc().strip().splitlines()[-1]))
         msg = 'Exported %d DXF file%s to\n%s' % (len(done), '' if len(done) == 1 else 's', folder)
+        same = sum(c for _n, _p, c in files) - len(files)
+        if same:
+            msg += ('\n\n%d plate%s identical to another one: in the same file, with how many '
+                    'to cut in its name.' % (same, ' is' if same == 1 else 's are'))
         if open_ends:
             msg += ('\n\nSome outlines do not close (gaps over 0.02 mm), check:\n' +
                     '\n'.join(open_ends))
@@ -206,20 +259,49 @@ def label(body):
     return '%s - %s' % (comp.name, body.name)
 
 
-def file_names(bodies, with_thickness=True):
-    """One file name per body, all different."""
+def _mm(t):
+    # (+ a hair: 1/8 in = 3.175 mm reads 3.18, not 3.17)
+    return '%s mm' % ('%.2f' % (t + 1e-6)).rstrip('0').rstrip('.')
+
+
+def _unique(bases):
     out, seen = [], {}
-    for b in bodies:
-        base = label(b)
-        t = thickness_mm(b) if with_thickness else None
-        if t:
-            # (+ a hair: 1/8 in = 3.175 mm reads 3.18, not 3.17)
-            base += ' - %s mm' % ('%.2f' % (t + 1e-6)).rstrip('0').rstrip('.')
+    for base in bases:
         base = safe(base)
         n = seen.get(base.lower(), 0) + 1
         seen[base.lower()] = n
         out.append('%s%s.dxf' % (base, '' if n == 1 else ' (%d)' % n))
     return out
+
+
+def file_names(bodies, with_thickness=True):
+    """One file name per body, all different."""
+    bases = []
+    for b in bodies:
+        base = label(b)
+        t = thickness_mm(b) if with_thickness else None
+        if t:
+            base += ' - ' + _mm(t)
+        bases.append(base)
+    return _unique(bases)
+
+
+def group_names(groups, name='', with_thickness=True):
+    """One file name per group of identical plates (each a list of plates,
+    as read_plate gives them): the first plate's label, or ``name`` and the
+    group's number ("Robot 1", "Robot 2"... "Robot 01" from ten files on, so
+    they sort right); then the thickness and, for a group of more than one,
+    how many to cut ("- 2 pcs")."""
+    width = len(str(len(groups))) if len(groups) >= 10 else 1
+    bases = []
+    for k, g in enumerate(groups):
+        base = '%s %0*d' % (name, width, k + 1) if name else g[0]['label']
+        if with_thickness and g[0]['t']:
+            base += ' - ' + _mm(g[0]['t'])
+        if len(g) > 1:
+            base += ' - %d pcs' % len(g)
+        bases.append(base)
+    return _unique(bases)
 
 
 def safe(name):
@@ -468,9 +550,9 @@ def dxf_text(outlines, circles):
     return '\n'.join(out) + '\n'
 
 
-def export_body(body, path):
-    """Write the DXF of the plate's side. Returns how many outlines could
-    not be closed (0 for a sound plate)."""
+def read_plate(body):
+    """The plate's side in 2D (mm): {'outlines', 'circles', 't' (thickness,
+    mm), 'label'}. Only reads the body."""
     faces = plate_faces(body)
     if not faces:
         raise RuntimeError('no flat face')
@@ -482,10 +564,111 @@ def export_body(body, path):
             circles.append((piece[1], piece[2]))
         else:
             paths.append(piece[1])
-    outlines = chain(paths)
+    return {'outlines': chain(paths), 'circles': circles, 't': thickness_mm(body),
+            'label': label(body)}
+
+
+def write_plate(plate, path):
+    """Write the plate's DXF. Returns how many outlines could not be closed
+    (0 for a sound plate)."""
     with open(path, 'w', newline='\r\n') as f:
-        f.write(dxf_text(outlines, circles))
-    return sum(1 for _v2, closed in outlines if not closed)
+        f.write(dxf_text(plate['outlines'], plate['circles']))
+    return sum(1 for _v2, closed in plate['outlines'] if not closed)
+
+
+def export_body(body, path):
+    """Write the DXF of the plate's side; see write_plate."""
+    return write_plate(read_plate(body), path)
+
+
+# -- identical plates -------------------------------------------------------------
+SAME = 0.01       # mm: two plates are the same if every point matches this closely
+
+
+def shape_points(plate):
+    """The plate as points (x, y, r): every outline corner and the middle of
+    every arc (r = 0), every round hole's centre (r = its radius). Two plates
+    are the same exactly when these match after a move, turn or mirror."""
+    pts = []
+    for verts, closed in plate['outlines']:
+        n = len(verts)
+        for i, v in enumerate(verts):
+            pts.append((v[0], v[1], 0.0))
+            if v[2] and (closed or i < n - 1):
+                q = verts[(i + 1) % n]
+                cx, cy = q[0] - v[0], q[1] - v[1]
+                pts.append(((v[0] + q[0]) / 2 + v[2] / 2 * cy,
+                            (v[1] + q[1]) / 2 - v[2] / 2 * cx, 0.0))
+    for (c, r) in plate['circles']:
+        pts.append((c[0], c[1], r))
+    return pts
+
+
+def _centred(pts):
+    n = float(len(pts))
+    cx = sum(p[0] for p in pts) / n
+    cy = sum(p[1] for p in pts) / n
+    return [(p[0] - cx, p[1] - cy, p[2]) for p in pts]
+
+
+def _fits(a, b, tol):
+    """Is point set ``a`` (centred) ``b`` (centred) turned about the centre?"""
+    cell = 4 * tol
+    grid = {}
+    for p in b:
+        grid.setdefault((int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell))), []).append(p)
+
+    def found(x, y, r):
+        i, j = int(math.floor(x / cell)), int(math.floor(y / cell))
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for q in grid.get((i + di, j + dj), ()):
+                    if abs(q[0] - x) <= tol and abs(q[1] - y) <= tol and abs(q[2] - r) <= tol:
+                        return True
+        return False
+
+    ref = max(a, key=lambda p: p[0] * p[0] + p[1] * p[1])
+    ra = math.hypot(ref[0], ref[1])
+    if ra <= tol:                   # every point at the centre
+        turns = [0.0]
+    else:
+        turns = [math.atan2(q[1], q[0]) - math.atan2(ref[1], ref[0]) for q in b
+                 if abs(math.hypot(q[0], q[1]) - ra) <= tol and abs(q[2] - ref[2]) <= tol]
+    for t in turns:
+        c, s = math.cos(t), math.sin(t)
+        if all(found(c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]) for p in a):
+            return True
+    return False
+
+
+def same_plate(a, b, tol=SAME):
+    """Are two plates (as read_plate gives them) the same part: same
+    thickness and the same outline and holes, moved, turned or mirrored?"""
+    if (a['t'] is None) != (b['t'] is None) or (a['t'] and abs(a['t'] - b['t']) > tol):
+        return False
+    pa, pb = shape_points(a), shape_points(b)
+    if len(pa) != len(pb) or not pa:
+        return False
+    pa, pb = _centred(pa), _centred(pb)
+    # quick no: the distances from the centre must be the same
+    da = sorted(math.hypot(p[0], p[1]) for p in pa)
+    db = sorted(math.hypot(p[0], p[1]) for p in pb)
+    if any(abs(x - y) > 2 * tol for x, y in zip(da, db)):
+        return False
+    return _fits(pa, pb, tol) or _fits(pa, [(-p[0], p[1], p[2]) for p in pb], tol)
+
+
+def group_plates(plates):
+    """Indices of the plates, grouped by identical plates, in pick order."""
+    groups = []
+    for i, p in enumerate(plates):
+        for g in groups:
+            if same_plate(plates[g[0]], p):
+                g.append(i)
+                break
+        else:
+            groups.append([i])
+    return groups
 
 
 def open_folder(folder):

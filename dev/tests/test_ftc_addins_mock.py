@@ -1497,7 +1497,7 @@ def test_dxf_export():
               Body('Right', two, 10.0, 2.0)]
     side.bodies = side.bodies[:1]       # the same component used twice
     out = tempfile.mkdtemp(prefix='dxf_')
-    d, inputs = dialog(tool, {'folder': out, 'open_folder': False})
+    d, inputs = dialog(tool, {'folder': out, 'open_folder': False, 'merge_same': False})
     assert 'Pick at least one plate' in tool.validate(d)
     inputs.itemById('bodies').picked = list(bodies)
     d = tool._refresh(inputs)
@@ -1548,10 +1548,63 @@ def test_dxf_export():
     assert load('FTCExportDXF').file_names(bodies[:1], False) == ['Base plate.dxf']
     inputs.itemById('bodies').picked.append(Body('Tube', root, 5.0, 1.0, flat=False))
     assert 'no flat face' in tool.validate(tool.read(inputs))
-    # the picked bodies are never saved with the settings
-    tool.save(d)
+    # the picked bodies are never saved with the settings (nor the name)
+    tool.save(dict(d, name='Robot'))
     saved = json.load(open(tool.settings_file))
-    assert 'bodies' not in saved and saved['folder'] == out
+    assert 'bodies' not in saved and 'name' not in saved and saved['folder'] == out
+
+    # identical plates: one file, how many to cut in its name
+    inputs.itemById('bodies').picked = list(bodies)
+    inputs.itemById('merge_same').value = True
+    d = tool._refresh(inputs)
+    assert '3 DXF files</b> for 5 plates' in tool.info(d), tool.info(d)
+    out2 = tempfile.mkdtemp(prefix='dxf_')
+    del messages[:]
+    tool.make(design, dict(d, folder=out2))
+    assert sorted(os.listdir(out2)) == sorted(['Base plate - 4 mm.dxf',
+                                               'Side plate - 3.18 mm - 2 pcs.dxf',
+                                               'Bracket - Left - 2 mm - 2 pcs.dxf'])
+    assert 'Exported 3 DXF files' in messages[-1] and '2 plates are identical' in messages[-1]
+    # a name of your own: numbered, one number per different plate
+    inputs.itemById('name').value = ' Robot '
+    d = tool._refresh(inputs)
+    out3 = tempfile.mkdtemp(prefix='dxf_')
+    tool.make(design, dict(d, folder=out3))
+    assert sorted(os.listdir(out3)) == ['Robot 1 - 4 mm.dxf', 'Robot 2 - 3.18 mm - 2 pcs.dxf',
+                                        'Robot 3 - 2 mm - 2 pcs.dxf']
+    plates = [{'label': 'P', 't': 3.0, 'outlines': [], 'circles': [((0, 0), 1)]}] * 12
+    names = mod.group_names([[p] for p in plates], 'Robot', False)
+    assert names[0] == 'Robot 01.dxf' and names[-1] == 'Robot 12.dxf'      # they sort right
+    assert mod.group_names([plates[:2]], '', True) == ['P - 3 mm - 2 pcs.dxf']
+
+    # what counts as identical: moved, turned, mirrored yes; anything else no
+    def plate(move=(0.0, 0.0), turn=0.0, mirror=False, hole=(30.0, 20.0), t=4.0, r=2.15):
+        outline = [(0, 0, 0.0), (80, 0, 0.0), (80, 20, 0.0), (60, 40, 0.4142), (40, 40, 0.0),
+                   (0, 40, 0.0)]
+        c, sn = math.cos(turn), math.sin(turn)
+
+        def tr(x, y):
+            x = -x if mirror else x
+            return (c * x - sn * y + move[0], sn * x + c * y + move[1])
+        # (mirrored: the outline runs the other way, its arcs' bulges change sign)
+        verts = [tr(x, y) + (-b if mirror else b,) for x, y, b in outline]
+        return {'label': 'P', 't': t, 'outlines': [(verts, True)],
+                'circles': [(tr(*hole), r), (tr(10.0, 10.0), 2.15)]}
+    a = plate()
+    for other in (plate(move=(500.0, -30.0)), plate(turn=math.radians(37), move=(5.0, 9.0)),
+                  plate(mirror=True), plate(mirror=True, turn=2.0, move=(-40.0, 3.0)),
+                  plate(turn=math.pi)):
+        assert mod.same_plate(a, other)
+    for other in (plate(hole=(30.05, 20.0)), plate(t=3.0), plate(r=2.5),
+                  dict(a, circles=a['circles'][:1])):
+        assert not mod.same_plate(a, other)
+    assert mod.group_plates([a, plate(t=3.0), plate(mirror=True), plate(turn=1.0)]) == \
+        [[0, 2, 3], [1]]
+    # round plates (no corners): the same disc anywhere; a hole moved round it too
+    disc = {'label': 'D', 't': 2.0, 'outlines': [], 'circles': [((0, 0), 50.0), ((20, 0), 3.0)]}
+    moved = dict(disc, circles=[((7, 7), 50.0), ((7, 27), 3.0)])
+    assert mod.same_plate(disc, moved)
+    assert not mod.same_plate(disc, dict(disc, circles=[((0, 0), 50.0), ((25, 0), 3.0)]))
 
 
 def test_part_import():

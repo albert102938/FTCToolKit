@@ -2,6 +2,15 @@
 
 [← Back to the overview](../README.md)
 
+## Next version (not released yet)
+
+* **DXF Export, identical plates in one file:** plates that are exactly the
+  same part (same thickness, outline and holes to 0.01 mm; moved, turned or
+  mirrored) are exported once, with how many to cut in the file name, e.g.
+  `Side plate - 4 mm - 2 pcs.dxf`. An option turns it off.
+* **DXF Export, a name of your own:** type a name, e.g. *Robot*, and the
+  files are numbered *Robot 1*, *Robot 2*... one number per different plate.
+
 ## v1.4 (important update)
 
 Fixes a bug that left some pockets **open**: on a plate cut by Auto Pocket,
