@@ -299,11 +299,24 @@ def _edge_width(size, ss):
     return ss
 
 
-def import_symbol(w, h, size=None, at=None):
-    """Part Import: a generic import sign, a down arrow going into a tray,
-    flat, in the blue and dark edge of the other icons. size is the side of
-    the 32-unit square it is drawn in (default: fits w x h), at its top-left
-    corner (default: centred)."""
+def _bold_font(px):
+    from PIL import ImageFont
+    for path in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+                 '/Library/Fonts/Arial Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf'):
+        try:
+            return ImageFont.truetype(path, px)
+        except (IOError, OSError):
+            pass
+    return ImageFont.load_default()
+
+
+def tray_symbol(w, h, text, up=False, size=None, at=None):
+    """The flat import / export sign, in the blue and dark edge of the
+    other icons: an arrow going down into a tray (Part Import) or up out of
+    it (the exports), with what the tool reads or writes (``text``, e.g.
+    "STEP") in white on the tray's front. size is the side of the 32-unit
+    square it is drawn in (default: fits w x h), at its top-left corner
+    (default: centred)."""
     from PIL import Image, ImageDraw
     ss = 8
     size = size or min(w, h)
@@ -322,68 +335,41 @@ def import_symbol(w, h, size=None, at=None):
                  (29.5, 17.0), (29.5, 19.0), (24.5, 19.0), (24.5, 24.5), (7.5, 24.5),
                  (7.5, 19.0), (2.5, 19.0)]), fill=BLUE_TOP + (255,))     # the lit top edges
     d.line(P(tray + [tray[0]]), fill=edge, width=lw, joint='curve')
-    # the arrow, coming down into it
-    arrow = [(13.0, 1.5), (19.0, 1.5), (19.0, 10.5), (25.0, 10.5), (16.0, 20.5), (7.0, 10.5),
-             (13.0, 10.5)]
+    # the arrow, down into the tray or up out of it
+    if up:
+        arrow = [(16.0, 1.5), (25.0, 11.5), (19.0, 11.5), (19.0, 20.5), (13.0, 20.5),
+                 (13.0, 11.5), (7.0, 11.5)]
+        shade = [(16.0, 1.5), (25.0, 11.5), (19.0, 11.5), (19.0, 20.5), (16.0, 20.5)]
+    else:
+        arrow = [(13.0, 1.5), (19.0, 1.5), (19.0, 10.5), (25.0, 10.5), (16.0, 20.5),
+                 (7.0, 10.5), (13.0, 10.5)]
+        shade = [(19.0, 1.5), (19.0, 10.5), (25.0, 10.5), (16.0, 20.5), (16.0, 1.5)]
     d.polygon(P(arrow), fill=BLUE_TOP + (255,))
-    d.polygon(P([(19.0, 1.5), (19.0, 10.5), (25.0, 10.5), (16.0, 20.5), (16.0, 1.5)]),
-              fill=BLUE_WALL + (255,))                                    # the shaded half
+    d.polygon(P(shade), fill=BLUE_WALL + (255,))                         # the shaded half
     d.line(P(arrow + [arrow[0]]), fill=edge, width=lw, joint='curve')
+    # the text on the tray's front, the same size on every icon ("STEP" fits)
+    px = int(12 * k)
+    while px > 4:
+        f = _bold_font(px)
+        l, t, r, b = d.textbbox((0, 0), 'STEP', font=f)
+        if r - l <= 21.0 * k and b - t <= 3.9 * k:
+            break
+        px -= 1
+    l, t, r, b = d.textbbox((0, 0), text, font=f)
+    cx, cy = P([(16.0, 26.75)])[0]
+    d.text((cx - (l + r) / 2.0, cy - (t + b) / 2.0), text, font=f, fill=(255, 255, 255, 255))
     return img.resize((w, h), Image.LANCZOS)
 
 
-def _bold_font(px):
-    from PIL import ImageFont
-    for path in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-                 '/Library/Fonts/Arial Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf'):
-        try:
-            return ImageFont.truetype(path, px)
-        except (IOError, OSError):
-            pass
-    return ImageFont.load_default()
+def import_symbol(w, h, size=None, at=None):
+    """Part Import: an arrow going down into a tray, STEP on it."""
+    return tray_symbol(w, h, 'STEP', False, size, at)
 
 
 def export_symbol(w, h, text, size=None, at=None):
-    """DXF Export and 3D Print Export: the import sign turned round, an
-    arrow going up out of the tray, with what it writes (``text``, e.g.
-    "DXF") under it. Same blue and edge as ``import_symbol``."""
-    from PIL import Image, ImageDraw
-    ss = 8
-    size = size or min(w, h)
-    ox, oy = at if at is not None else ((w - size) / 2.0, (h - size) / 2.0)
-    k = size * ss / 32.0
-    img = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    P = lambda pts_: [((ox * ss) + x * k, (oy * ss) + y * k) for x, y in pts_]  # noqa: E731
-    lw = _edge_width(size, ss)
-    edge = EDGE + (255,)
-    # the tray, as in the import sign but higher, to leave room for the text
-    tray = [(2.5, 10.0), (9.5, 10.0), (9.5, 15.0), (22.5, 15.0), (22.5, 10.0), (29.5, 10.0),
-            (29.5, 18.0), (28.0, 20.5), (4.0, 20.5), (2.5, 18.0)]
-    d.polygon(P(tray), fill=BLUE_WALL + (255,))
-    d.polygon(P([(2.5, 10.0), (9.5, 10.0), (9.5, 15.0), (22.5, 15.0), (22.5, 10.0),
-                 (29.5, 10.0), (29.5, 11.8), (24.5, 11.8), (24.5, 16.8), (7.5, 16.8),
-                 (7.5, 11.8), (2.5, 11.8)]), fill=BLUE_TOP + (255,))     # the lit top edges
-    d.line(P(tray + [tray[0]]), fill=edge, width=lw, joint='curve')
-    # the arrow, going up out of it
-    arrow = [(16.0, 0.8), (24.5, 8.6), (19.0, 8.6), (19.0, 14.0), (13.0, 14.0), (13.0, 8.6),
-             (7.5, 8.6)]
-    d.polygon(P(arrow), fill=BLUE_TOP + (255,))
-    d.polygon(P([(16.0, 0.8), (24.5, 8.6), (19.0, 8.6), (19.0, 14.0), (16.0, 14.0)]),
-              fill=BLUE_WALL + (255,))                                    # the shaded half
-    d.line(P(arrow + [arrow[0]]), fill=edge, width=lw, joint='curve')
-    # the text, the same size for every tool (sized so "DXF" fills the width)
-    px = int(16 * k)
-    while px > 4:
-        f = _bold_font(px)
-        l, t, r, b = d.textbbox((0, 0), 'DXF', font=f)
-        if r - l <= 25.0 * k and b - t <= 8.6 * k:
-            break
-        px -= 2
-    l, t, r, b = d.textbbox((0, 0), text, font=f)
-    cx, cy = P([(16.0, 26.6)])[0]
-    d.text((cx - (l + r) / 2.0, cy - (t + b) / 2.0), text, font=f, fill=edge)
-    return img.resize((w, h), Image.LANCZOS)
+    """DXF Export and 3D Print Export: an arrow going up out of the tray,
+    what it writes (``text``) on it."""
+    return tray_symbol(w, h, text, True, size, at)
 
 
 def _symbol_clip(sym):
