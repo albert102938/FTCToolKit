@@ -262,8 +262,8 @@ ICONS = {'FTCGears': iso_icon(TC.gear_scene), 'FTCPulleys': iso_icon(TC.pulley_s
          'AutoPocket': iso_icon(TC.autopocket_scene, turn=0.0),
          'FTCSpacers': iso_icon(TC.spacer_scene, turn=0.0),
          'FTCStandoffs': iso_icon(TC.standoff_scene, turn=0.0),
-         'FTCExportDXF': iso_icon(TC.export_scene, turn=-0.5),
-         'FTCExport3D': iso_icon(TC.print_scene, turn=-0.5),
+         'FTCExportDXF': lambda px: TC.export_symbol(px, px, 'DXF'),
+         'FTCExport3D': lambda px: TC.export_symbol(px, px, '3D'),
          'FTCPartImport': lambda px: TC.import_symbol(px, px),
          'FTCBuyList': lambda px: TC.buylist_symbol(px, px)}
 

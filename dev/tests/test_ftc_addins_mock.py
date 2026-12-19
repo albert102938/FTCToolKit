@@ -2122,10 +2122,17 @@ def test_export_3d():
     assert all(q == 'high' for _k, _b, q in em.done)
     assert 'Exported 3 STL files' in messages[-1] and '3 parts are identical' in messages[-1]
     # the STL in millimetres, whatever the units Fusion wrote it in
-    got = _stl_box(os.path.join(out, 'Bracket - 2 pcs.stl'))
-    bb = parts[0].boundingBox
-    want = [(getattr(bb.maxPoint, c) - getattr(bb.minPoint, c)) * 10 for c in 'xyz']
-    assert all(abs(g - w) < 0.05 * w for g, w in zip(got, want)), (got, want)
+    # (the units found on the first file, and the later ones scaled the same)
+    for name, part in (('Bracket - 2 pcs.stl', parts[0]), ('Spacer - 3 pcs.stl', parts[1])):
+        got = _stl_box(os.path.join(out, name))
+        bb = part.boundingBox
+        want = [(getattr(bb.maxPoint, c) - getattr(bb.minPoint, c)) * 10 for c in 'xyz']
+        assert all(abs(g - w) < 0.05 * w for g, w in zip(got, want)), (name, got, want)
+    # copies of one component are the same part without reading their shape
+    a, b = mod.Part(parts[1]), mod.Part(parts[0])
+    native = object()
+    a.native = b.native = native
+    assert mod.same_part(a, b) and a._props is None and a._points is None
     # a name of your own, numbered; 3MF; one file per part
     inputs.itemById('name').value = 'Robot'
     for it in inputs.itemById('format').listItems.items:

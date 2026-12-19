@@ -11,12 +11,14 @@ Fusion makes the mesh (the export itself); finding identical parts only
 reads the bodies.
 """
 
+import array
 import math
 import os
 import re
 import struct
 import subprocess
 import sys
+import time
 import traceback
 
 import adsk.core
@@ -141,19 +143,22 @@ class Export3DTool(addin.Tool):
     def make(self, design, d):
         folder = d['folder']
         os.makedirs(folder, exist_ok=True)
-        self.parts = {}               # read them afresh: the design may have changed
+        start = time.time()
+        # the parts read for the preview are kept: nothing changed since
         files = self.files(d)
         em = design.exportManager
         done, failed = [], []
+        scale = None                  # the STL units, found on the first file
         for name, body, _count in files:
             path = os.path.join(folder, name)
             try:
-                export_part(em, body, path, d['format'], d['quality'])
+                scale = export_part(em, body, path, d['format'], d['quality'], scale)
                 done.append(name)
             except Exception:
                 failed.append('%s: %s' % (name, traceback.format_exc().strip().splitlines()[-1]))
-        msg = 'Exported %d %s file%s to\n%s' % (len(done), d['format'].upper(),
-                                               '' if len(done) == 1 else 's', folder)
+        msg = 'Exported %d %s file%s in %.1f s to\n%s' % (
+            len(done), d['format'].upper(), '' if len(done) == 1 else 's',
+            time.time() - start, folder)
         same = sum(c for _n, _b, c in files) - len(files)
         if same:
             msg += ('\n\n%d part%s identical to another one: in the same file, with how many '
@@ -206,19 +211,33 @@ SAME = 0.01       # mm
 
 
 class Part(object):
-    """What the comparison needs of a body: volume, area and counts at
-    once (cheap), its points only when two parts could be the same."""
+    """What the comparison needs of a body, each read from Fusion only when
+    asked: the body it is a copy of (cheapest), then counts, volume and
+    area, then its points (dearest)."""
 
     def __init__(self, body):
         self.body = body
         self.label = label(body)
-        self.volume = body.volume * 1000.0          # mm3
-        self.area = body.area * 100.0               # mm2
         try:
-            self.counts = (body.faces.count, body.edges.count, body.vertices.count)
+            native = body.nativeObject
         except Exception:
-            self.counts = None
-        self._points = None
+            native = None
+        self.native = native if native is not None else body
+        self._props = self._points = None
+
+    def _read(self):
+        if self._props is None:
+            b = self.body
+            try:
+                counts = (b.faces.count, b.edges.count, b.vertices.count)
+            except Exception:
+                counts = None
+            self._props = (counts, b.volume * 1000.0, b.area * 100.0)    # mm3, mm2
+        return self._props
+
+    counts = property(lambda self: self._read()[0])
+    volume = property(lambda self: self._read()[1])
+    area = property(lambda self: self._read()[2])
 
     @property
     def points(self):
@@ -339,6 +358,11 @@ def same_points(a, b, tol=SAME):
 def same_part(a, b, tol=SAME):
     """Are two parts (Part) the same print: same volume, area and shape,
     moved or turned? A mirrored part is not the same."""
+    try:
+        if a.native == b.native:
+            return True               # copies of one component: the same body
+    except Exception:
+        pass
     if a.counts and b.counts and a.counts != b.counts:
         return False
     if abs(a.volume - b.volume) > 1e-4 * max(a.volume, 1.0) or \
@@ -361,7 +385,11 @@ def group_parts(parts):
 
 
 # -- export -----------------------------------------------------------------------
-def export_part(em, body, path, fmt, quality):
+def export_part(em, body, path, fmt, quality, scale=None):
+    """Write one part with Fusion's own mesher (its quality, its watertight
+    meshes). For STL, returns the scale to millimetres: found on the first
+    file (``scale`` None) and then only applied, as every file of a design
+    comes out in the same units."""
     F = adsk.fusion
     refine = {'high': F.MeshRefinementSettings.MeshRefinementHigh,
               'medium': F.MeshRefinementSettings.MeshRefinementMedium,
@@ -374,36 +402,62 @@ def export_part(em, body, path, fmt, quality):
     opts.meshRefinement = refine
     if not em.execute(opts):
         raise RuntimeError('Fusion could not export it')
-    if fmt == 'stl':
+    if fmt != 'stl':
+        return scale
+    if scale is None:
         bb = body.boundingBox
         size = sorted(abs(getattr(bb.maxPoint, c) - getattr(bb.minPoint, c)) * 10.0
                       for c in 'xyz')
-        stl_to_mm(path, size)
+        return stl_to_mm(path, size)
+    if scale != 1.0:
+        scale_stl(path, scale)
+    return scale
 
 
 # STL has no units: slicers read millimetres. Fusion writes the design's
 # units, so a design in inches would print 25.4 times too small.
 UNIT_STEPS = (10.0, 25.4, 304.8, 1000.0, 0.1, 1 / 25.4, 1 / 304.8, 0.001)
+RECORD = struct.Struct('<12fH')          # one triangle of a binary STL: 50 bytes
+
+
+def _records(data):
+    """The triangles of a binary STL (bytes), or None if it is not one."""
+    if len(data) < 84:
+        return None
+    n = struct.unpack_from('<I', data, 80)[0]
+    if n == 0 or len(data) < 84 + RECORD.size * n:
+        return None
+    return n, memoryview(data)[84:84 + RECORD.size * n]
+
+
+def _column(body, n, off):
+    """One float of every triangle (at byte ``off`` of its record), read
+    without a Python loop: four strided byte slices put side by side."""
+    raw = bytearray(4 * n)
+    for j in range(4):
+        raw[j::4] = body[off + j::RECORD.size]
+    vals = array.array('f')
+    vals.frombytes(bytes(raw))
+    if sys.byteorder != 'little':
+        vals.byteswap()
+    return vals
 
 
 def stl_to_mm(path, size_mm):
     """Scale a binary STL to millimetres if it is in other units, comparing
     its size with the body's (``size_mm``, sorted). Returns the scale."""
     with open(path, 'rb') as f:
-        data = bytearray(f.read())
-    if len(data) < 84:
-        return 1.0
-    n = struct.unpack_from('<I', data, 80)[0]
-    if len(data) < 84 + 50 * n or n == 0:
+        data = f.read()
+    rec = _records(data)
+    if rec is None:
         return 1.0                   # not binary: leave it
-    lo, hi = [float('inf')] * 3, [float('-inf')] * 3
-    for i in range(n):
-        v = struct.unpack_from('<9f', data, 84 + 50 * i + 12)
-        for k in range(9):
-            c = k % 3
-            lo[c] = min(lo[c], v[k])
-            hi[c] = max(hi[c], v[k])
-    got = sorted(hi[c] - lo[c] for c in range(3))
+    n, body = rec
+    lo, hi = [], []
+    for c in range(3):
+        vals = [_column(body, n, 12 + 4 * (3 * k + c)) for k in range(3)]
+        lo.append(min(min(v) for v in vals))
+        hi.append(max(max(v) for v in vals))
+    got = sorted(h - l for h, l in zip(hi, lo))
     big = max(size_mm)
     if big <= 0 or got[-1] <= 0:
         return 1.0
@@ -413,13 +467,25 @@ def stl_to_mm(path, size_mm):
     scale = min(UNIT_STEPS, key=lambda s: abs(math.log(s / ratio)))
     if abs(math.log(scale / ratio)) > 0.2:
         return 1.0                   # not a units mix-up: leave it
-    for i in range(n):
-        off = 84 + 50 * i + 12
-        v = struct.unpack_from('<9f', data, off)
-        struct.pack_into('<9f', data, off, *[c * scale for c in v])
-    with open(path, 'wb') as f:
-        f.write(bytes(data))
+    scale_stl(path, scale, data)
     return scale
+
+
+def scale_stl(path, scale, data=None):
+    """Multiply every corner of a binary STL by ``scale``."""
+    if data is None:
+        with open(path, 'rb') as f:
+            data = f.read()
+    rec = _records(data)
+    if rec is None:
+        return
+    out = [bytes(data[:84])]
+    for t in RECORD.iter_unpack(rec[1]):
+        out.append(RECORD.pack(t[0], t[1], t[2], t[3] * scale, t[4] * scale, t[5] * scale,
+                               t[6] * scale, t[7] * scale, t[8] * scale, t[9] * scale,
+                               t[10] * scale, t[11] * scale, t[12]))
+    with open(path, 'wb') as f:
+        f.write(b''.join(out))
 
 
 def open_folder(folder):

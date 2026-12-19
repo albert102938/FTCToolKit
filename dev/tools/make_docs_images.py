@@ -149,18 +149,18 @@ def heroes():
               ('chains', 'Chains', TC.chain_scene(False)),
               ('spacers', 'Spacers', TC.spacer_scene(False)),
               ('standoffs', 'Standoffs', TC.standoff_scene(False)),
-              ('exportdxf', 'DXF Export',
-               [[TC.rot_solid(x, -0.5) for x in g] for g in TC.export_scene(False)]),
-              ('export3d', '3D Print Export',
-               [[TC.rot_solid(x, -0.5) for x in g] for g in TC.print_scene(False)]),
+              ('exportdxf', 'DXF Export', None),
+              ('export3d', '3D Print Export', None),
               ('partimport', 'Part Import', None),
               ('buylist', 'Buy List', None)]
     tiles = []
     for key, label, groups in scenes:
         if groups:
             im = iso(groups, 720, 420)
-        else:                          # Part Import, Buy List: their toolbar icons
-            sym = TC.buylist_symbol if key == 'buylist' else TC.import_symbol
+        else:                          # the flat ones: their toolbar icons
+            sym = {'buylist': TC.buylist_symbol, 'partimport': TC.import_symbol,
+                   'exportdxf': lambda w, h, size: TC.export_symbol(w, h, 'DXF', size),
+                   'export3d': lambda w, h, size: TC.export_symbol(w, h, '3D', size)}[key]
             im = sym(720, 420, size=330)
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.paste(im, (0, 0), im)

@@ -290,39 +290,6 @@ def _rounded_rect(x0, y0, x1, y1, r, n=8):
     return pts_
 
 
-def export_scene(icon=True):
-    """DXF Export: a stack of plates with their holes, spread apart like
-    sheets ready to be cut."""
-    w, h, t, gap = 4.0, 2.6, 0.22, 0.75
-    out = []
-    for k in range(3):
-        dx, dy, z = -0.35 * k, 0.35 * k, k * gap
-        outer = moved(_rounded_rect(0, 0, w, h, 0.35), dx, dy)
-        holes = [moved(circle((x, y), r, 0.01), dx, dy)
-                 for x, y, r in ((0.55, 0.55, 0.2), (w - 0.55, 0.55, 0.2), (0.55, h - 0.55, 0.2),
-                                 (w - 0.55, h - 0.55, 0.2), (w / 2, h / 2, 0.55))]
-        if not icon:
-            holes += [moved(_rounded_rect(x0, 0.95, x0 + 0.5, h - 0.95, 0.15), dx, dy)
-                      for x0 in (0.75, w - 1.25)]
-        out.append([Solid(outer, holes, z, z + t, BLUE_TOP, BLUE_WALL)])
-    return out
-
-
-def print_scene(icon=True):
-    """3D Print Export: a printed part on the print bed, the nozzle above."""
-    bed = Solid(_rounded_rect(-2.6, -2.6, 2.6, 2.6, 0.25), [], -0.25, 0.0, GREY_TOP, GREY_WALL)
-    # an L-bracket with two holes, printed standing on the bed
-    outer = [(-1.6, -1.2), (1.6, -1.2), (1.6, -0.3), (-0.7, -0.3), (-0.7, 1.4), (-1.6, 1.4)]
-    holes = [circle((0.85, -0.75), 0.22, 0.01), circle((-1.15, 0.75), 0.22, 0.01)]
-    part = Solid(outer, holes, 0.0, 0.75, BLUE_TOP, BLUE_WALL)
-    groups = [[bed], [part]]
-    # the nozzle: a block and a thin tip, clear above the part's end
-    groups.append([Solid(_rounded_rect(0.95, -1.15, 1.75, -0.35, 0.08), [], 1.75, 2.25,
-                         GREY_TOP, GREY_WALL)])
-    groups.append([Solid(circle((1.35, -0.75), 0.12, 0.01), [], 1.2, 1.75, GREY_TOP, GREY_WALL)])
-    return groups
-
-
 def _edge_width(size, ss):
     """The outline of the flat icons: in Fusion (toolbar icons and tooltip
     pictures, up to 140 px) as drawn for it; in the docs' big pictures as
@@ -363,6 +330,68 @@ def import_symbol(w, h, size=None, at=None):
               fill=BLUE_WALL + (255,))                                    # the shaded half
     d.line(P(arrow + [arrow[0]]), fill=edge, width=lw, joint='curve')
     return img.resize((w, h), Image.LANCZOS)
+
+
+def _bold_font(px):
+    from PIL import ImageFont
+    for path in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+                 '/Library/Fonts/Arial Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf'):
+        try:
+            return ImageFont.truetype(path, px)
+        except (IOError, OSError):
+            pass
+    return ImageFont.load_default()
+
+
+def export_symbol(w, h, text, size=None, at=None):
+    """DXF Export and 3D Print Export: the import sign turned round, an
+    arrow going up out of the tray, with what it writes (``text``, e.g.
+    "DXF") under it. Same blue and edge as ``import_symbol``."""
+    from PIL import Image, ImageDraw
+    ss = 8
+    size = size or min(w, h)
+    ox, oy = at if at is not None else ((w - size) / 2.0, (h - size) / 2.0)
+    k = size * ss / 32.0
+    img = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    P = lambda pts_: [((ox * ss) + x * k, (oy * ss) + y * k) for x, y in pts_]  # noqa: E731
+    lw = _edge_width(size, ss)
+    edge = EDGE + (255,)
+    # the tray, as in the import sign but higher, to leave room for the text
+    tray = [(2.5, 10.0), (9.5, 10.0), (9.5, 15.0), (22.5, 15.0), (22.5, 10.0), (29.5, 10.0),
+            (29.5, 18.0), (28.0, 20.5), (4.0, 20.5), (2.5, 18.0)]
+    d.polygon(P(tray), fill=BLUE_WALL + (255,))
+    d.polygon(P([(2.5, 10.0), (9.5, 10.0), (9.5, 15.0), (22.5, 15.0), (22.5, 10.0),
+                 (29.5, 10.0), (29.5, 11.8), (24.5, 11.8), (24.5, 16.8), (7.5, 16.8),
+                 (7.5, 11.8), (2.5, 11.8)]), fill=BLUE_TOP + (255,))     # the lit top edges
+    d.line(P(tray + [tray[0]]), fill=edge, width=lw, joint='curve')
+    # the arrow, going up out of it
+    arrow = [(16.0, 0.8), (24.5, 8.6), (19.0, 8.6), (19.0, 14.0), (13.0, 14.0), (13.0, 8.6),
+             (7.5, 8.6)]
+    d.polygon(P(arrow), fill=BLUE_TOP + (255,))
+    d.polygon(P([(16.0, 0.8), (24.5, 8.6), (19.0, 8.6), (19.0, 14.0), (16.0, 14.0)]),
+              fill=BLUE_WALL + (255,))                                    # the shaded half
+    d.line(P(arrow + [arrow[0]]), fill=edge, width=lw, joint='curve')
+    # the text, the same size for every tool (sized so "DXF" fills the width)
+    px = int(16 * k)
+    while px > 4:
+        f = _bold_font(px)
+        l, t, r, b = d.textbbox((0, 0), 'DXF', font=f)
+        if r - l <= 25.0 * k and b - t <= 8.6 * k:
+            break
+        px -= 2
+    l, t, r, b = d.textbbox((0, 0), text, font=f)
+    cx, cy = P([(16.0, 26.6)])[0]
+    d.text((cx - (l + r) / 2.0, cy - (t + b) / 2.0), text, font=f, fill=edge)
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def _symbol_clip(sym):
+    from PIL import Image
+    img = Image.new('RGBA', (W, H), (255, 255, 255, 255))
+    im = sym(W, H, 140)
+    img.paste(im, (0, 0), im)
+    return img
 
 
 def buylist_symbol(w, h, size=None, at=None):
@@ -539,11 +568,6 @@ sprockets_clip = lambda: render(sprocket_scene(False), W, H, (55, 10, 245, 160))
 chains_clip = clip(chain_scene)
 spacers_clip = lambda: render(spacer_scene(False), W, H, (60, 8, 240, 162))  # noqa: E731
 standoffs_clip = lambda: render(standoff_scene(False), W, H, (50, 6, 250, 164))  # noqa: E731
-export_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in export_scene(False)],  # noqa: E731
-                             W, H, (40, 8, 260, 162))
-
-print_clip = lambda: render([[rot_solid(x, -0.5) for x in g] for g in print_scene(False)],  # noqa: E731
-                            W, H, (40, 6, 260, 164))
 
 
 def import_clip():
@@ -563,8 +587,8 @@ CLIPS = {
     'FTCChains': chains_clip,
     'FTCSpacers': spacers_clip,
     'FTCStandoffs': standoffs_clip,
-    'FTCExportDXF': export_clip,
-    'FTCExport3D': print_clip,
+    'FTCExportDXF': lambda: _symbol_clip(lambda w, h, size: export_symbol(w, h, 'DXF', size)),
+    'FTCExport3D': lambda: _symbol_clip(lambda w, h, size: export_symbol(w, h, '3D', size)),
     'FTCPartImport': import_clip,
     'FTCBuyList': buylist_clip,
 }

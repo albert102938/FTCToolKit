@@ -19,6 +19,9 @@
   (moved or turned) go in one file with how many to print, e.g.
   `Spacer - 4 pcs.stl`; mirrored parts stay separate. STL files are always
   in millimetres. See [3D Print Export](export-3d.md).
+* **New icons for DXF Export and 3D Print Export:** an export sign (an
+  arrow going up out of a tray) with *DXF* or *3D* under it, to match the
+  Part Import icon.
 
 ## v1.4 (important update)
 

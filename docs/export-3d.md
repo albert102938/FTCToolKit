@@ -24,8 +24,8 @@ right bracket) is a different part to print, so it gets its own file.
 5. Pick the **Format** (STL or 3MF) and the **Mesh quality**.
 6. The box at the bottom lists the files that will be written, e.g.
    *3 STL files for 6 parts*.
-7. Press **Export**. A message says how many files were written, and the
-   folder opens.
+7. Press **Export**. A message says how many files were written and how
+   long it took, and the folder opens.
 
 ## Identical parts
 
@@ -41,8 +41,9 @@ exactly the same shape (to 0.01 mm) are exported once:
   can't be printed from one file, so each gets its own.
 * A hole moved by a fraction of a millimetre, or a different length, makes
   it a different part.
-* The check is quick: volume, area and the number of faces first, the
-  full shape only for parts that could match.
+* The check is quick: copies of the same component are recognised at once;
+  other parts are compared by their number of faces, volume and area
+  first, and by their full shape only when those match.
 
 Turn the option off to get one file per selected part.
 
@@ -71,6 +72,11 @@ Windows or macOS refuse in file names are replaced by `_`.
 * **Mesh quality** is how closely the triangles follow curved faces:
   **High** for gears, pulleys and round parts, **Medium** for most parts,
   **Low** for big, flat parts when you want small files.
+
+The meshes are made by Fusion's own exporter, at the quality you pick,
+so they are the same as from *File → Export*: closed and ready to slice.
+Only one file per different part is meshed, so identical parts cost
+nothing extra.
 
 The parts are exported as they sit in the design: put them flat on the
 build plate in the slicer.
