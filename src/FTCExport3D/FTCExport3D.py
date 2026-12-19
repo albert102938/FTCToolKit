@@ -7,8 +7,11 @@ type with a number added; parts that are exactly the same (moved or turned,
 not mirrored: a mirrored part is a different print) go in one file, with how
 many to print in its name.
 
-Fusion makes the mesh (the export itself); finding identical parts only
-reads the bodies.
+Fast: each part's mesh is calculated by Fusion in one call (its mesh
+calculator, at print tolerances) and the add-in writes the STL or 3MF file
+itself, in millimetres. Fusion's own exporter, which takes seconds a part,
+is only used for a part whose mesh does not come out closed. Finding
+identical parts only reads the bodies.
 """
 
 import array
@@ -20,6 +23,7 @@ import subprocess
 import sys
 import time
 import traceback
+import zipfile
 
 import adsk.core
 import adsk.fusion
@@ -30,6 +34,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 FORMATS = [('stl', 'STL'), ('3mf', '3MF')]
 QUALITY = [('high', 'High (smooth curves)'), ('medium', 'Medium'), ('low', 'Low (small files)')]
+# the mesh: how far it may be from the real surface (cm) and how much its
+# normals may turn (radians). High is ten times finer than a 3D printer.
+MESH = {'high': (0.001, math.radians(10.0)),
+        'medium': (0.0025, math.radians(15.0)),
+        'low': (0.01, math.radians(25.0))}
+MAC = sys.platform == 'darwin'
 
 
 def _default_folder():
@@ -147,15 +157,21 @@ class Export3DTool(addin.Tool):
         # the parts read for the preview are kept: nothing changed since
         files = self.files(d)
         em = design.exportManager
-        done, failed = [], []
-        scale = None                  # the STL units, found on the first file
-        for name, body, _count in files:
+        done, failed, slow = [], [], []
+        scale = None                  # the STL units of Fusion's exporter, if it is needed
+        progress = self.progress(len(files))
+        for i, (name, body, _count) in enumerate(files):
+            if not progress(i, name):
+                break
             path = os.path.join(folder, name)
             try:
-                scale = export_part(em, body, path, d['format'], d['quality'], scale)
+                if not write_mesh(body, path, d['format'], d['quality']):
+                    slow.append(name)    # not a closed mesh: Fusion's exporter, slower
+                    scale = export_part(em, body, path, d['format'], d['quality'], scale)
                 done.append(name)
             except Exception:
                 failed.append('%s: %s' % (name, traceback.format_exc().strip().splitlines()[-1]))
+        progress(None, None)
         msg = 'Exported %d %s file%s in %.1f s to\n%s' % (
             len(done), d['format'].upper(), '' if len(done) == 1 else 's',
             time.time() - start, folder)
@@ -163,11 +179,47 @@ class Export3DTool(addin.Tool):
         if same:
             msg += ('\n\n%d part%s identical to another one: in the same file, with how many '
                     'to print in its name.' % (same, ' is' if same == 1 else 's are'))
+        if len(done) < len(files) and not failed:
+            msg += '\n\nStopped: %d file%s not written.' % (
+                len(files) - len(done), '' if len(files) - len(done) == 1 else 's')
+        if slow:
+            msg += ('\n\nExported with Fusion\'s exporter (slower), as their quick mesh was not '
+                    'closed: %s' % ', '.join(slow))
         if failed:
             msg += '\n\nCould not export:\n' + '\n'.join(failed)
         self.ui.messageBox(msg, self.NAME)
         if d['open_folder'] and done:
             open_folder(folder)
+
+
+    def progress(self, n):
+        """A progress dialog with a Stop button (not on a Mac, where letting
+        Fusion handle events mid-command is not safe). Call with (i, name)
+        for each file, False when stopped; (None, None) at the end."""
+        pd = None
+        if not MAC and n > 1:
+            try:
+                pd = self.ui.createProgressDialog()
+                pd.isCancelButtonShown = True
+                pd.cancelButtonText = 'Stop'
+                pd.show(self.NAME, 'Exporting %v of %m', 0, n, 0)
+            except Exception:
+                pd = None
+
+        def step(i, name):
+            if pd is None:
+                return True
+            try:
+                if i is None:
+                    pd.hide()
+                    return True
+                pd.progressValue = i
+                pd.message = 'Exporting %d of %d: %s' % (i + 1, n, name)
+                adsk.doEvents()
+                return not (i > 0 and pd.wasCancelled)
+            except Exception:
+                return True
+        return step
 
 
 # -- names ----------------------------------------------------------------------
@@ -384,7 +436,152 @@ def group_parts(parts):
     return groups
 
 
-# -- export -----------------------------------------------------------------------
+# -- export: the quick way ----------------------------------------------------------
+def calc_mesh(body, quality):
+    """The body's mesh from Fusion's mesh calculator, in one call:
+    (node coordinates in cm, flat; node indices, three a triangle)."""
+    mm = None
+    for b in (body, getattr(body, 'nativeObject', None)):
+        if b is None:
+            continue
+        try:
+            mm = b.meshManager
+            break
+        except Exception:
+            continue
+    if mm is None:
+        return None
+    calc = mm.createMeshCalculator()
+    calc.setQuality(adsk.fusion.TriangleMeshQualityOptions.HighQualityTriangleMesh)
+    tol, angle = MESH[quality]
+    calc.surfaceTolerance = tol
+    calc.maxNormalDeviation = angle
+    mesh = calc.calculate()
+    if mesh is None:
+        return None
+    return mesh.nodeCoordinatesAsDouble, mesh.nodeIndices
+
+
+def weld(xyz, idx, digits=None):
+    """One node per point (the calculator repeats the points along the
+    edges between faces, one for each face): (points in mm, triangles).
+    Points are the same when their coordinates are, or with ``digits``,
+    when they are rounded to that many decimals of a cm."""
+    if digits is not None:
+        xyz = [round(c, digits) for c in xyz]
+    it = iter(xyz)
+    key = {}
+    new = key.setdefault
+    r = [new(p, len(key)) for p in zip(it, it, it)]
+    pts = [(x * 10.0, y * 10.0, z * 10.0) for x, y, z in key]
+    it = iter(idx)
+    tris = [(r[a], r[b], r[c]) for a, b, c in zip(it, it, it)]
+    return pts, [t for t in tris if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+
+
+def closed(tris, n):
+    """Is the mesh closed and consistently wound: every edge in exactly
+    two triangles, once each way?"""
+    if not tris:
+        return False
+    edges = ([a * n + b for a, b, _c in tris] + [b * n + c for _a, b, c in tris] +
+             [c * n + a for a, _b, c in tris])
+    seen = set(edges)
+    if len(seen) != len(edges):
+        return False
+    return seen == {(e % n) * n + e // n for e in seen}
+
+
+def volume(pts, tris):
+    """Signed volume (mm3): positive when the triangles face outwards."""
+    v = 0.0
+    for a, b, c in tris:
+        p, q, r = pts[a], pts[b], pts[c]
+        v += (p[0] * (q[1] * r[2] - q[2] * r[1]) + p[1] * (q[2] * r[0] - q[0] * r[2]) +
+              p[2] * (q[0] * r[1] - q[1] * r[0]))
+    return v / 6.0
+
+
+def stl_data(pts, tris):
+    """A binary STL of the mesh (mm)."""
+    pack = RECORD.pack
+    sqrt = math.sqrt
+    out = [b'FTC Toolkit 3D Print Export, mm'.ljust(80, b' '), struct.pack('<I', len(tris))]
+    add = out.append
+    for a, b, c in tris:
+        p, q, r = pts[a], pts[b], pts[c]
+        ux, uy, uz = q[0] - p[0], q[1] - p[1], q[2] - p[2]
+        vx, vy, vz = r[0] - p[0], r[1] - p[1], r[2] - p[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        ln = sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        add(pack(nx / ln, ny / ln, nz / ln, p[0], p[1], p[2], q[0], q[1], q[2],
+                 r[0], r[1], r[2], 0))
+    return b''.join(out)
+
+
+_3MF_TYPES = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+              '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+              '<Default Extension="rels" ContentType='
+              '"application/vnd.openxmlformats-package.relationships+xml"/>'
+              '<Default Extension="model" ContentType='
+              '"application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+_3MF_RELS = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type='
+             '"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+
+
+def write_3mf(path, pts, tris, name):
+    """A 3MF file of the mesh, in millimetres."""
+    name = name.replace('&', '&amp;').replace('<', '&lt;').replace('"', '&quot;')
+    model = ''.join([
+        '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n<resources>\n'
+        '<object id="1" type="model" name="%s"><mesh><vertices>\n' % name,
+        '\n'.join(['<vertex x="%.4f" y="%.4f" z="%.4f"/>' % p for p in pts]),
+        '\n</vertices><triangles>\n',
+        '\n'.join(['<triangle v1="%d" v2="%d" v3="%d"/>' % t for t in tris]),
+        '\n</triangles></mesh></object>\n</resources>\n'
+        '<build><item objectid="1"/></build>\n</model>\n'])
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        z.writestr('[Content_Types].xml', _3MF_TYPES)
+        z.writestr('_rels/.rels', _3MF_RELS)
+        z.writestr('3D/3dmodel.model', model)
+
+
+def write_mesh(body, path, fmt, quality):
+    """Write the part the quick way. False (nothing written) when its mesh
+    is not a closed, whole solid: then Fusion's exporter does it."""
+    try:
+        got = calc_mesh(body, quality)
+    except Exception:
+        return False
+    if not got:
+        return False
+    pts, tris = weld(*got)
+    if not closed(tris, len(pts)):
+        pts, tris = weld(got[0], got[1], 6)      # points a hair apart: to 0.01 micron
+        if not closed(tris, len(pts)):
+            return False
+    v = volume(pts, tris)
+    if v < 0:
+        tris = [(a, c, b) for a, b, c in tris]     # wound inwards: turn them round
+        v = -v
+    try:
+        want = body.volume * 1000.0
+    except Exception:
+        want = v
+    if abs(v - want) > 0.06 * want + 0.01:
+        return False                 # not the whole body (Low may cut round parts by 3%)
+    if fmt == '3mf':
+        write_3mf(path, pts, tris, os.path.splitext(os.path.basename(path))[0])
+    else:
+        with open(path, 'wb') as f:
+            f.write(stl_data(pts, tris))
+    return True
+
+
+# -- export: Fusion's exporter (slower) ----------------------------------------------
 def export_part(em, body, path, fmt, quality, scale=None):
     """Write one part with Fusion's own mesher (its quality, its watertight
     meshes). For STL, returns the scale to millimetres: found on the first

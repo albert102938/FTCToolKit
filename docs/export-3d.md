@@ -63,20 +63,32 @@ Windows or macOS refuse in file names are replaced by `_`.
 ## Format and mesh quality
 
 * **STL:** read by every slicer (Bambu Studio, PrusaSlicer, Cura,
-  OrcaSlicer...). It is written in binary and always in **millimetres**:
-  STL files carry no units, so the tool checks each file against the part's
-  real size and fixes it if Fusion wrote it in other units. Your part opens
-  at the right size, not 10 or 25.4 times too big or too small.
-* **3MF:** smaller files that carry their units. Use it if your slicer
-  reads it (all the modern ones do).
+  OrcaSlicer...). It is written in binary and always in **millimetres**
+  (STL files carry no units, and slicers read millimetres), whatever the
+  units of your design: your part opens at the right size, not 10 or 25.4
+  times too big or too small.
+* **3MF:** smaller files (about a fifth of the STL) that carry their
+  units. Use it if your slicer reads it (all the modern ones do).
 * **Mesh quality** is how closely the triangles follow curved faces:
   **High** for gears, pulleys and round parts, **Medium** for most parts,
   **Low** for big, flat parts when you want small files.
 
-The meshes are made by Fusion's own exporter, at the quality you pick,
-so they are the same as from *File → Export*: closed and ready to slice.
-Only one file per different part is meshed, so identical parts cost
-nothing extra.
+**Fast:** each part's mesh is calculated by Fusion in one go and the tool
+writes the file itself, so a whole robot takes seconds, not minutes (a
+progress bar with a **Stop** button shows how far it is; not on a Mac).
+Every mesh is checked before it is written: it must be closed (no holes
+or loose edges) and hold the part's whole volume. A part whose mesh fails
+the check is exported with Fusion's own exporter instead (slower; the
+message at the end names it). Only one file per different part is
+meshed, so identical parts cost nothing extra.
+
+| Mesh quality | The mesh is at most this far from the real surface | Curves turn at most | Good for |
+|---|---|---|---|
+| High | 0.01 mm | 10° a triangle | gears, pulleys, round parts |
+| Medium | 0.025 mm | 15° | most parts |
+| Low | 0.1 mm | 25° | big, flat parts, small files |
+
+Even Low is finer than a 0.4 mm nozzle prints.
 
 The parts are exported as they sit in the design: put them flat on the
 build plate in the slicer.

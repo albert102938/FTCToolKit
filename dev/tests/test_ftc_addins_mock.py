@@ -2156,6 +2156,93 @@ def test_export_3d():
     assert mod.stl_to_mm(p, [0.0, 25.4, 50.8]) == 1.0          # now in mm: left alone
 
 
+
+class MeshBody(object):
+    """A 2 x 3 x 4 cm box whose mesh comes from a mesh calculator, as
+    Fusion gives it: each face with its own nodes (cm)."""
+
+    def __init__(self, name, comp, drop=0, inwards=False):
+        self.name, self.parentComponent = name, comp
+        self.volume, self.area = 24.0, 52.0
+        self.faces, self.edges, self.vertices = _coll([0] * 6), _coll([0] * 12), _coll([0] * 8)
+        X, Y, Z = 2.0, 3.0, 4.0
+        corners = [(x, y, z) for x in (0, X) for y in (0, Y) for z in (0, Z)]
+        quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        xyz, idx = [], []
+        for q in quads:
+            base = len(xyz) // 3
+            for c in q:
+                xyz.extend(corners[c])
+            for t in ((0, 1, 2), (0, 2, 3)):
+                t = (t[0], t[2], t[1]) if inwards else t
+                idx.extend(base + k for k in t)
+        idx = idx[:len(idx) - 3 * drop]
+        mesh = types.SimpleNamespace(nodeCoordinatesAsDouble=xyz, nodeIndices=idx)
+        self.calc = types.SimpleNamespace(setQuality=lambda q: True, calculate=lambda: mesh,
+                                          surfaceTolerance=None, maxNormalDeviation=None)
+        self.meshManager = types.SimpleNamespace(createMeshCalculator=lambda: self.calc)
+        self.boundingBox = types.SimpleNamespace(minPoint=P3(0, 0, 0), maxPoint=P3(X, Y, Z))
+        self.pts = [P3(*corners[c]) for c in (0, 1, 3, 0, 3, 2)]
+        comp.bodies.append(self)
+
+
+def test_export_3d_quick_mesh():
+    """The quick way: Fusion's mesh calculator, the file written here."""
+    import struct
+    import zipfile
+    mod = load('FTCExport3D')
+    tool = mod.tool
+    fusion.MeshRefinementSettings = types.SimpleNamespace(
+        MeshRefinementHigh='high', MeshRefinementMedium='medium', MeshRefinementLow='low')
+    fusion.TriangleMeshQualityOptions = types.SimpleNamespace(HighQualityTriangleMesh=13)
+    messages = []
+    tool.ui = types.SimpleNamespace(messageBox=lambda *a: messages.append(a[0]))
+    design = ExportDesign()
+    em = ExportManager3D()
+    design.exportManager = em
+    box, inside, holed = (MeshBody('Box', Comp('Box', design)),
+                          MeshBody('Inside', Comp('Inside', design), inwards=True),
+                          MeshBody('Holed', Comp('Holed', design), drop=1))
+    out = tempfile.mkdtemp(prefix='print_')
+    d, inputs = dialog(tool, {'folder': out, 'open_folder': False})
+    inputs.itemById('bodies').picked = [box, inside, holed]
+    inputs.itemById('merge_same').value = False
+    d = tool._refresh(inputs)
+    tool.make(design, d)
+    assert sorted(os.listdir(out)) == ['Box.stl', 'Holed.stl', 'Inside.stl']
+    assert box.calc.surfaceTolerance == mod.MESH['high'][0]
+    # only the open mesh went to Fusion's exporter, and the message says so
+    assert [b for _k, b, _q in em.done] == [holed], em.done
+    assert "Fusion's exporter" in messages[-1] and 'Holed.stl' in messages[-1]
+    for name in ('Box.stl', 'Inside.stl'):
+        data = open(os.path.join(out, name), 'rb').read()
+        n = struct.unpack_from('<I', data, 80)[0]
+        assert n == 12 and len(data) == 84 + 50 * n
+        tris = [struct.unpack_from('<12f', data, 84 + 50 * i) for i in range(n)]
+        pts = [c for t in tris for c in t[3:]]
+        assert max(pts[0::3]) == 20.0 and max(pts[1::3]) == 30.0 and max(pts[2::3]) == 40.0
+        for t in tris:              # every normal points out of the box
+            cx, cy, cz = [sum(t[3 + k::3][:3]) / 3.0 for k in range(3)]
+            assert t[0] * (cx - 10) + t[1] * (cy - 15) + t[2] * (cz - 20) > 0, (name, t)
+        assert abs(mod.volume(*mod.weld([c / 10.0 for c in pts], list(range(3 * n)))) -
+                   24000.0) < 1e-6
+    # 3MF: a real one, in millimetres, one node per corner
+    for it in inputs.itemById('format').listItems.items:
+        it.isSelected = it.name == '3MF'
+    d = tool._refresh(inputs)
+    out2 = tempfile.mkdtemp(prefix='print_')
+    em.done[:] = []
+    tool.make(design, dict(d, folder=out2))
+    z = zipfile.ZipFile(os.path.join(out2, 'Box.3mf'))
+    assert sorted(z.namelist()) == ['3D/3dmodel.model', '[Content_Types].xml', '_rels/.rels']
+    model = z.read('3D/3dmodel.model').decode()
+    assert 'unit="millimeter"' in model and model.count('<vertex ') == 8
+    assert model.count('<triangle ') == 12 and 'x="20.0000"' in model
+    assert [b for _k, b, _q in em.done] == [holed]
+    # points a hair apart are still one point
+    pts, tris = mod.weld([0, 0, 0, 1, 0, 0, 0, 1, 0, 1e-9, 0, 0], [0, 1, 2, 3, 2, 1], 6)
+    assert len(pts) == 3 and tris == [(0, 1, 2), (0, 2, 1)]
+
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):
         if name.startswith('test_'):
