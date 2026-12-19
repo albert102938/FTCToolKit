@@ -1600,6 +1600,62 @@ def test_dxf_export():
         assert not mod.same_plate(a, other)
     assert mod.group_plates([a, plate(t=3.0), plate(mirror=True), plate(turn=1.0)]) == \
         [[0, 2, 3], [1]]
+    # nesting: as few sheets as possible, every plate inside the margin and
+    # clear of the others by the gap, the turned ones straightened
+    N = importlib.import_module('FTCExportDXF.nesting')
+    side = plate(turn=0.5, move=(40.0, -30.0))            # 80 x 40, turned
+    res = N.nest([(side, 20), (plate(t=3.0), 1)], 300.0, 200.0, gap=5.0, margin=10.0)
+    four = [sh for sh in res['sheets'] if sh['t'] == 4.0]
+    assert len(four) == 2 and sum(len(sh['parts']) for sh in four) == 20, len(four)
+    assert [sh['t'] for sh in res['sheets']] == [4.0, 4.0, 3.0] and not res['too_big']
+    for sh in res['sheets']:
+        boxes = []
+        for pl, ang, dx, dy in sh['parts']:
+            o, _c = N.place_plate(pl, ang, dx, dy)
+            pts = [q for verts, _cl in o for i, v in enumerate(verts)
+                   for q in N._bulge_points(v[:2], verts[(i + 1) % len(verts)][:2], v[2])]
+            xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+            assert min(xs) >= 10 - 1e-6 and max(xs) <= 290 + 1e-6, (min(xs), max(xs))
+            assert min(ys) >= 10 - 1e-6 and max(ys) <= 190 + 1e-6, (min(ys), max(ys))
+            _a, bw, bh, _h = N.best_turn(pl)                 # turned to its smallest box
+            assert abs((max(xs) - min(xs)) * (max(ys) - min(ys)) - bw * bh) < 1.0
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+        for i, a1 in enumerate(boxes):
+            for b1 in boxes[i + 1:]:
+                assert a1[2] + 5 <= b1[0] + 1e-6 or b1[2] + 5 <= a1[0] + 1e-6 or \
+                    a1[3] + 5 <= b1[1] + 1e-6 or b1[3] + 5 <= a1[1] + 1e-6, (a1, b1)
+    assert N.nest([(side, 1)], 50.0, 50.0)['too_big'] == [side]
+    sq = {'outlines': [([(0, 0, 0.0), (10, 0, 0.0), (10, 10, 0.0), (0, 10, 0.0)], True)],
+          'circles': [((5, 5), 1.0)]}
+    assert abs(N.area(sq) - (100 - math.pi)) < 1e-9
+    half = {'outlines': [([(0, 0, 1.0), (10, 0, 0.0)], True)], 'circles': []}   # half disc
+    assert abs(N.area(half) - math.pi * 25 / 2) < 1e-9
+    assert mod.sheet_names([{'t': 4.0}, {'t': 4.0}, {'t': 3.0}], 'Robot') == \
+        ['Robot - 4 mm - sheet 1 of 2.dxf', 'Robot - 4 mm - sheet 2 of 2.dxf',
+         'Robot - 3 mm - sheet 1 of 1.dxf']
+    # in the dialog: the sheet size shows only when nesting; the number of
+    # sheets is in the box at once; the sheets go to a folder of their own
+    assert not inputs.itemById('g_nest').isVisible
+    inputs.itemById('name').value = ''
+    inputs.itemById('nest').value = True
+    inputs.itemById('sheet_w').value = 30.0          # cm: 300 x 200 mm
+    inputs.itemById('sheet_h').value = 20.0
+    d = tool._refresh(inputs)
+    assert inputs.itemById('g_nest').isVisible and d['sheet_w'] == 300.0
+    assert 'Nested: ' in tool.info(d) and 'sheets used' in tool.info(d), tool.info(d)
+    out4 = tempfile.mkdtemp(prefix='dxf_')
+    os.makedirs(os.path.join(out4, 'Nested sheets 300 x 200 mm'))
+    open(os.path.join(out4, 'Nested sheets 300 x 200 mm', '4 mm - sheet 9 of 9.dxf'), 'w').close()
+    tool.make(design, dict(d, folder=out4))
+    sub = os.path.join(out4, 'Nested sheets 300 x 200 mm')
+    sheets = sorted(os.listdir(sub))
+    assert sheets and all(' - sheet ' in f for f in sheets) and '4 mm - sheet 9 of 9.dxf' not in sheets
+    total = sum(len(read_dxf(os.path.join(sub, f))[1]) for f in sheets)
+    assert total == 5, total                  # every plate once, its hole with it
+    assert 'Nested:' in messages[-1] and sub in messages[-1]
+    inputs.itemById('nest_margin').value = 15.0
+    assert 'no room' in tool.validate(tool._refresh(inputs))
+
     # round plates (no corners): the same disc anywhere; a hole moved round it too
     disc = {'label': 'D', 't': 2.0, 'outlines': [], 'circles': [((0, 0), 50.0), ((20, 0), 3.0)]}
     moved = dict(disc, circles=[((7, 7), 50.0), ((7, 27), 3.0)])

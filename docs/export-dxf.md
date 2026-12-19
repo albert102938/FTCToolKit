@@ -5,7 +5,8 @@
 Exports many plates at once, **one DXF file per plate**, all into one
 folder, ready for the CNC router or laser cutter. Each file holds the
 plate's outline with every hole and pocket in it. Plates that are exactly
-the same go in **one file, with how many to cut in its name**.
+the same go in **one file, with how many to cut in its name**. It can also
+**nest** them: lay them all out on sheets of your size, one DXF per sheet.
 
 ![Plates ready to be exported](img/hero_exportdxf.png)
 
@@ -21,9 +22,10 @@ the same go in **one file, with how many to cut in its name**.
    made if it doesn't exist yet.
 4. Optional: type a **File name**, e.g. *Robot*, to get *Robot 1*,
    *Robot 2*... instead of the plates' names (see below).
-5. The box at the bottom lists the files that will be written, e.g.
-   *3 DXF files for 5 plates*.
-6. Press **Export**. A message says how many files were written, and the
+5. Optional: tick **Nest on sheets** and give the sheet size (see below).
+6. The box at the bottom lists the files that will be written, e.g.
+   *3 DXF files for 5 plates*, and with nesting how many sheets they take.
+7. Press **Export**. A message says how many files were written, and the
    folder opens.
 
 ## What goes in each file
@@ -79,6 +81,36 @@ plate cut from a sheet is just turned over). A single hole that is
 different, even by 0.05 mm, makes it a different part, with a file of its
 own. Turn the option off to get one file per plate, as before.
 
+## Nesting on sheets
+
+Tick **Nest on sheets** and the **Sheet** settings appear: the sheet's
+**width** and **height**, the **space between plates** and the **margin
+from the edge**. The box at the bottom shows at once how many sheets the
+plates take and how much of the sheets is used, and changes as you type.
+
+On **Export**, besides the usual files, the tool makes a folder
+*Nested sheets 600 x 400 mm* with **one DXF per sheet**, every plate in its
+place, as many times as it is needed (a `- 2 pcs` plate is on the sheets
+twice):
+
+* `4 mm - sheet 1 of 2.dxf`, `4 mm - sheet 2 of 2.dxf`, `3 mm - sheet 1 of 1.dxf`:
+  plates of **different thicknesses go on different sheets**. With a
+  **File name**, it comes first: `Robot - 4 mm - sheet 1 of 2.dxf`.
+* The sheet's corner is at 0, 0 and the plates are inside the margin. The
+  sheet's edge is not drawn, so nothing extra is cut.
+* Each plate is turned so it takes the least room (a plate drawn at an angle
+  is straightened), and turned a quarter turn where that fits better.
+* Plates are laid out by the rectangle round each of them: a small plate is
+  not put inside a big plate's pocket, and L-shaped plates don't interlock.
+  For the last few percent of material, your CAM software's own nesting can
+  still do better.
+* A plate bigger than the sheet is left out of the sheets (the box and the
+  message name it); its own DXF is still written.
+* Exporting again replaces the sheet files in that folder.
+
+Set the **space between plates** to at least your cutter's diameter (a
+3.175 mm, 1/8" bit: 5 mm is a good start).
+
 ## The settings
 
 | Setting | Default | What it does |
@@ -87,6 +119,10 @@ own. Turn the option off to get one file per plate, as before.
 | **Folder** | *FTC DXF* on the desktop | Where the files go. The tool remembers the last one. |
 | **Choose folder...** | | Opens a window to pick the folder. |
 | **File name** | empty | A name for the files, numbered: *Robot 1*, *Robot 2*... Empty: the plates' names. |
+| **Nest on sheets** | Off | Also lays the plates out on sheets, one DXF per sheet, in a folder of their own. |
+| **Sheet width / height** | 600 x 400 mm | The sheet the plates are cut from (shown with Nest on sheets). |
+| **Space between plates** | 5 mm | Free space between two plates on a sheet. |
+| **Margin from the edge** | 5 mm | Kept free all round the sheet. |
 | **One file for identical plates** | On | Plates that are exactly the same (moved, turned or mirrored) share one file, with `- 2 pcs` in its name. |
 | **Thickness in file name** | On | Adds the plate thickness, e.g. ` - 4 mm`. |
 | **Open the folder when done** | On | Opens the folder after the export. |

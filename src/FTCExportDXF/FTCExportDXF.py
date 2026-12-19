@@ -11,6 +11,10 @@ to cut in its name.
 The files are written straight from the plate's edges: nothing is made in
 the design (no sketch, no change of units), so Fusion has nothing to
 compute and a plate takes a fraction of a second, even on a slow laptop.
+
+With Nest on sheets, the plates are also laid out on sheets of the size you
+give, as few as possible, each sheet a DXF of its own in a sub-folder; see
+nesting.py.
 """
 
 import math
@@ -24,6 +28,7 @@ import adsk.core
 import adsk.fusion
 
 from .ftccad import addin
+from . import nesting as NEST
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -40,7 +45,9 @@ class ExportTool(addin.Tool):
     TIP = ('Export many plates at once: one DXF per plate (its flat face with all its holes), all '
            'in one folder, ready for CNC.')
     OK_TEXT = 'Export'
-    DEFAULTS = {'folder': '', 'thickness_in_name': True, 'merge_same': True, 'open_folder': True}
+    DEFAULTS = {'folder': '', 'thickness_in_name': True, 'merge_same': True, 'open_folder': True,
+                'nest': False, 'sheet_w': 600.0, 'sheet_h': 400.0, 'nest_gap': 5.0,
+                'nest_margin': 5.0}
 
     def __init__(self, here):
         addin.Tool.__init__(self, here)
@@ -65,6 +72,18 @@ class ExportTool(addin.Tool):
         self.check(inputs, 'thickness_in_name', 'Thickness in file name', d['thickness_in_name'],
                    'Adds the plate thickness, e.g. "Side plate - 4 mm.dxf", so the files can be '
                    'grouped by sheet.')
+        self.check(inputs, 'nest', 'Nest on sheets', d['nest'],
+                   'Also lay the plates out on sheets of the size you give, as few sheets as '
+                   'possible: one DXF per sheet, in a folder of their own.')
+        g = inputs.addGroupCommandInput('g_nest', 'Sheet')
+        g.isExpanded = True
+        gi = g.children
+        self.length(gi, 'sheet_w', 'Sheet width', d['sheet_w'], 'The sheet the plates are cut from.')
+        self.length(gi, 'sheet_h', 'Sheet height', d['sheet_h'])
+        self.length(gi, 'nest_gap', 'Space between plates', d['nest_gap'],
+                    'At least the cutter diameter, plus a little to hold the sheet together.')
+        self.length(gi, 'nest_margin', 'Margin from the edge', d['nest_margin'],
+                    'Kept free all round the sheet (clamps, uneven edges).')
         self.check(inputs, 'open_folder', 'Open the folder when done', d['open_folder'])
 
     def read(self, inputs):
@@ -75,8 +94,14 @@ class ExportTool(addin.Tool):
              'merge_same': inputs.itemById('merge_same').value,
              'thickness_in_name': inputs.itemById('thickness_in_name').value,
              'open_folder': inputs.itemById('open_folder').value,
+             'nest': inputs.itemById('nest').value,
+             'sheet_w': self.mm(inputs, 'sheet_w'), 'sheet_h': self.mm(inputs, 'sheet_h'),
+             'nest_gap': self.mm(inputs, 'nest_gap'), 'nest_margin': self.mm(inputs, 'nest_margin'),
              'preview': False}            # nothing to preview: OK does the export
         return d
+
+    def update_visibility(self, inputs, d):
+        inputs.itemById('g_nest').isVisible = bool(d['nest'])
 
     def on_input(self, inputs, changed_id):
         if changed_id != 'browse':
@@ -98,6 +123,13 @@ class ExportTool(addin.Tool):
         for b in d['bodies']:
             if flat_face(b) is None:
                 return '"%s" has no flat face to export.' % b.name
+        if d.get('nest'):
+            if d['sheet_w'] <= 0 or d['sheet_h'] <= 0:
+                return 'Give the sheet a size.'
+            if d['nest_gap'] < 0 or d['nest_margin'] < 0:
+                return 'The space between plates and the margin cannot be negative.'
+            if 2 * d['nest_margin'] >= min(d['sheet_w'], d['sheet_h']):
+                return 'The margin leaves no room on the sheet.'
         return ''
 
     def plate(self, body):
@@ -135,7 +167,35 @@ class ExportTool(addin.Tool):
         lines.extend(shown)
         if len(names) > len(shown):
             lines.append('... and %d more' % (len(names) - len(shown)))
+        if d.get('nest'):
+            try:
+                lines += ['', self.nest_text(d, self.nesting(d))]
+            except Exception:
+                pass
         return '<br>'.join(lines)
+
+    def nesting(self, d):
+        files = self.files(d)
+        return NEST.nest([(plate, count) for _n, plate, count in files], d['sheet_w'],
+                         d['sheet_h'], d['nest_gap'], d['nest_margin'])
+
+    @staticmethod
+    def nest_text(d, res):
+        n = len(res['sheets'])
+        size = '%s x %s mm' % (_g(d['sheet_w']), _g(d['sheet_h']))
+        text = '<b>Nested: %d sheet%s</b> of %s' % (n, '' if n == 1 else 's', size)
+        per_t = {}
+        for sh in res['sheets']:
+            per_t[sh['t']] = per_t.get(sh['t'], 0) + 1
+        if len(per_t) > 1:
+            text += ' (' + ', '.join('%s: %d' % (_mm(t) if t else '?', c)
+                                     for t, c in per_t.items()) + ')'
+        if n:
+            text += ', %d%% of the sheets used' % round(100 * res['used'])
+        if res['too_big']:
+            text += ('<br>Too big for the sheet: ' +
+                     ', '.join(sorted(set(p['label'] for p in res['too_big']))))
+        return text
 
     def make(self, design, d):
         folder = d['folder']
@@ -160,6 +220,11 @@ class ExportTool(addin.Tool):
             except Exception:
                 failed.append('%s: %s' % (name, traceback.format_exc().strip().splitlines()[-1]))
         msg = 'Exported %d DXF file%s to\n%s' % (len(done), '' if len(done) == 1 else 's', folder)
+        if d.get('nest') and files:
+            try:
+                msg += '\n\n' + self.write_sheets(d, folder, files)
+            except Exception:
+                failed.append('Nesting: %s' % traceback.format_exc().strip().splitlines()[-1])
         same = sum(c for _n, _p, c in files) - len(files)
         if same:
             msg += ('\n\n%d plate%s identical to another one: in the same file, with how many '
@@ -172,6 +237,28 @@ class ExportTool(addin.Tool):
         self.ui.messageBox(msg, self.NAME)
         if d['open_folder'] and done:
             open_folder(folder)
+
+    def write_sheets(self, d, folder, files):
+        """The nested sheets, one DXF each, in a folder of their own; returns
+        the line for the message."""
+        res = NEST.nest([(plate, count) for _n, plate, count in files], d['sheet_w'],
+                        d['sheet_h'], d['nest_gap'], d['nest_margin'])
+        sub = os.path.join(folder, safe('Nested sheets %s x %s mm' % (_g(d['sheet_w']),
+                                                                   _g(d['sheet_h']))))
+        os.makedirs(sub, exist_ok=True)
+        for f in os.listdir(sub):            # sheets of an earlier export: replaced
+            if f.lower().endswith('.dxf') and ' sheet ' in (' ' + f.lower()):
+                try:
+                    os.remove(os.path.join(sub, f))
+                except Exception:
+                    pass
+        names = sheet_names(res['sheets'], d.get('name', ''))
+        for name, sheet in zip(names, res['sheets']):
+            outlines, circles = NEST.sheet_shapes(sheet)
+            with open(os.path.join(sub, name), 'w', newline='\r\n') as f:
+                f.write(dxf_text(outlines, circles))
+        text = self.nest_text(d, res).replace('<b>', '').replace('</b>', '').replace('<br>', '\n')
+        return text + '\nin ' + sub
 
 
 # -- the plates ----------------------------------------------------------------
@@ -257,6 +344,27 @@ def label(body):
     if comp.bRepBodies.count == 1:
         return comp.name
     return '%s - %s' % (comp.name, body.name)
+
+
+def _g(v):
+    return ('%.1f' % v).rstrip('0').rstrip('.')
+
+
+def sheet_names(sheets, name=''):
+    """A file name per nested sheet: the name (if any), the thickness and
+    the sheet's number among the sheets of that thickness:
+    "Robot - 4 mm - sheet 1 of 2.dxf"."""
+    total, seen, out = {}, {}, []
+    for sh in sheets:
+        total[sh['t']] = total.get(sh['t'], 0) + 1
+    for sh in sheets:
+        seen[sh['t']] = seen.get(sh['t'], 0) + 1
+        bits = [name] if name else []
+        if sh['t']:
+            bits.append(_mm(sh['t']))
+        bits.append('sheet %d of %d' % (seen[sh['t']], total[sh['t']]))
+        out.append(safe(' - '.join(bits)) + '.dxf')
+    return out
 
 
 def _mm(t):

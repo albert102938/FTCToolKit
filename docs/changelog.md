@@ -8,6 +8,10 @@
   same part (same thickness, outline and holes to 0.01 mm; moved, turned or
   mirrored) are exported once, with how many to cut in the file name, e.g.
   `Side plate - 4 mm - 2 pcs.dxf`. An option turns it off.
+* **DXF Export, nesting on sheets:** tick *Nest on sheets*, give the
+  sheet size, and the plates are laid out on as few sheets as possible
+  (each thickness on its own sheets), one DXF per sheet in a folder of
+  their own; the dialog shows the number of sheets as you type.
 * **DXF Export, a name of your own:** type a name, e.g. *Robot*, and the
   files are numbered *Robot 1*, *Robot 2*... one number per different plate.
 
