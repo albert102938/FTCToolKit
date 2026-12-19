@@ -32,7 +32,7 @@ SINGLE = os.path.join(DOWNLOADS, 'single-tools')    # the tools on their own
 
 # the add-ins built on src/ftccad (each gets its own copy)
 GENERATORS = ['FTCGears', 'FTCPulleys', 'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers',
-              'FTCStandoffs', 'FTCExportDXF', 'FTCExport3D', 'FTCPartImport', 'FTCBuyList']
+              'FTCStandoffs', 'FTCExport', 'FTCPartImport', 'FTCBuyList']
 # files one add-in shares with another (copied in at build time)
 SHARED = {'FTCBuyList': [('FTCPartImport/partfetch.py', 'partfetch.py')]}
 TOOLS = ['AutoPocket'] + GENERATORS

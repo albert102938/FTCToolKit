@@ -1,4 +1,4 @@
-"""FTC 3D Print Export (Fusion 360 add-in).
+"""3D print export, the STL / 3MF half of the Export tool (FTCExport.py).
 
 Pick any number of parts (bodies) to 3D print and export each one as an
 STL or 3MF file, all into one folder, ready for the slicer. Like DXF Export:
@@ -695,12 +695,6 @@ def open_folder(folder):
         pass
 
 
+# the part of the Export tool (FTCExport.py) that does this kind of file;
+# no command of its own
 tool = Export3DTool(HERE)
-
-
-def run(context):
-    tool.run(context)
-
-
-def stop(context):
-    tool.stop(context)

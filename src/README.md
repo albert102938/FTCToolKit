@@ -14,11 +14,10 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 | [`FTCChains`](FTCChains) | Roller chain generator |
 | [`FTCSpacers`](FTCSpacers) | Spacer generator |
 | [`FTCStandoffs`](FTCStandoffs) | Standoff generator |
-| [`FTCExportDXF`](FTCExportDXF) | DXF Export: plates to DXF files |
-| [`FTCExport3D`](FTCExport3D) | 3D Print Export: parts to STL or 3MF files |
+| [`FTCExport`](FTCExport) | Export: plates to DXF files, parts to STL or 3MF files |
 | [`FTCPartImport`](FTCPartImport) | Part Import: a maker's part from its link or SKU; `partfetch.py` finds and downloads it (no Fusion needed) |
 | [`FTCBuyList`](FTCBuyList) | Buy List: the parts to order, grouped by maker; `buylist.py` counts them and writes the file (no Fusion needed) |
-| [`ftccad`](ftccad) | Geometry and Fusion helpers shared by the generators and DXF Export |
+| [`ftccad`](ftccad) | Geometry and Fusion helpers shared by the generators and Export |
 
 These folders can't be added to Fusion as they are: the build script
 ([`dev/tools/build.py`](../dev/tools/build.py)) puts each add-in together

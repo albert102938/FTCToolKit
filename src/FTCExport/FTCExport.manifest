@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "a52a14b5-8c58-471b-b562-f96426e52ab5",
+	"author": "",
+	"description": {
+		"": "FTC Export: pick many plates or parts and export them at once, as DXF files for the CNC or as STL / 3MF files for 3D printing, all into one folder. Identical parts go in one file. Made for FTC teams."
+	},
+	"version": "1.4.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

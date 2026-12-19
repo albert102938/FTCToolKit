@@ -13,10 +13,10 @@ Repository layout:
 | `src/FTCGears/`, `FTCPulleys/`, `FTCBelts/`, `FTCSprockets/`, `FTCChains/` | The five generator add-ins |
 | `src/FTCSpacers/` | The spacer generator |
 | `src/FTCStandoffs/` | The standoff generator |
-| `src/FTCExportDXF/` | DXF Export: many plates to DXF files |
+| `src/FTCExport/` | Export: many plates to DXF files (`dxf.py`, `nesting.py`) or parts to STL / 3MF (`print3d.py`); `FTCExport.py` is the dialog |
 | `src/FTCPartImport/` | Part Import: a vendor part's STEP model from its link or SKU (`partfetch.py` finds and downloads it, without Fusion) |
 | `src/FTCBuyList/` | Buy List: the parts to order (`buylist.py` counts them by SKU and writes the Excel or CSV file, without Fusion; the build gives it a copy of `partfetch.py`) |
-| `src/ftccad/` | Geometry and Fusion helpers shared by the generators and DXF Export |
+| `src/ftccad/` | Geometry and Fusion helpers shared by the generators and Export |
 | `src/FTCToolkit/` | The toolkit: `FTCToolkit.py` makes the FTC ToolKit panel |
 | `dev/tests/` | Tests, runnable without Fusion |
 | `dev/tools/` | The build script, picture and icon makers, debugging helpers |
@@ -253,7 +253,7 @@ python dev/tools/build.py
   sub-assemblies, not inside bought parts, hidden parts left out), names
   and links, and the Excel and CSV files it writes.
 * `src/FTCToolkit/FTCToolkit.py` is the FTC ToolKit panel. The build copies Auto Pocket,
-  the generators, DXF Export, Part Import and Buy List into the toolkit as sub-folders
+  the generators, Export, Part Import and Buy List into the toolkit as sub-folders
   (without their own `.manifest`, so Fusion lists only the toolkit); `dev/tools/make_toolkit.py`
   draws the toolkit's icon and tooltip picture. The tests build the add-ins
   into a scratch folder and load them from there.

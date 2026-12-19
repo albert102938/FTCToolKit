@@ -3,7 +3,7 @@
 The toolkit adds an **FTC ToolKit** panel to the Solid tab. Every tool is in
 the panel's drop-down and, at first, pinned to the panel as a button:
 
-    Auto Pocket, DXF Export, 3D Print Export, Part Import, Buy List, and the Gear, Pulley, Belt,
+    Auto Pocket, Export (DXF or 3D print), Part Import, Buy List, and the Gear, Pulley, Belt,
     Sprocket, Chain, Spacer and Standoff generators.
 
 The user can pin or unpin any of them, or give it a keyboard shortcut, with
@@ -35,8 +35,7 @@ from .FTCSprockets import FTCSprockets as SPROCKETS
 from .FTCChains import FTCChains as CHAINS
 from .FTCSpacers import FTCSpacers as SPACERS
 from .FTCStandoffs import FTCStandoffs as STANDOFFS
-from .FTCExportDXF import FTCExportDXF as EXPORT
-from .FTCExport3D import FTCExport3D as EXPORT3D
+from .FTCExport import FTCExport as EXPORT
 from .FTCPartImport import FTCPartImport as PARTIMPORT
 from .FTCBuyList import FTCBuyList as BUYLIST
 from . import updates
@@ -54,8 +53,7 @@ PREFIX = 'FTCToolkit_'
 # (key, folder with its icons), in the panel's order
 TOOLS = [
     ('autopocket', 'AutoPocket'),
-    ('exportdxf', 'FTCExportDXF'),
-    ('export3d', 'FTCExport3D'),
+    ('export', 'FTCExport'),
     ('partimport', 'FTCPartImport'),
     ('buylist', 'FTCBuyList'),
     ('gears', 'FTCGears'),
@@ -70,10 +68,11 @@ KEYS = [k for k, _f in TOOLS]
 DEFAULT_PINNED = list(KEYS)     # all of them fit on the panel
 # the tools of v1.2, whose settings file doesn't list the tools it knew: a
 # tool added since then starts pinned even if the user unpinned others
-V12_KEYS = [k for k in KEYS if k not in ('buylist', 'export3d')]
+V12_KEYS = ['autopocket', 'exportdxf', 'partimport', 'gears', 'pulleys', 'belts', 'sprockets',
+            'chains', 'spacers', 'standoffs']
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
                'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS,
-               'exportdxf': EXPORT, 'export3d': EXPORT3D, 'partimport': PARTIMPORT,
+               'export': EXPORT, 'partimport': PARTIMPORT,
                'buylist': BUYLIST}
 
 _app = None

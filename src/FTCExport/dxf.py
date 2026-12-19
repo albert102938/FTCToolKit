@@ -1,4 +1,4 @@
-"""FTC DXF Export (Fusion 360 add-in).
+"""DXF export, the DXF half of the Export tool (FTCExport.py).
 
 Pick any number of plates (bodies) and export the outline of each, its
 biggest flat face with every hole in it, as its own DXF file, all into one
@@ -789,12 +789,6 @@ def open_folder(folder):
         pass
 
 
+# the part of the Export tool (FTCExport.py) that does this kind of file;
+# no command of its own
 tool = ExportTool(HERE)
-
-
-def run(context):
-    tool.run(context)
-
-
-def stop(context):
-    tool.stop(context)

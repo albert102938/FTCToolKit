@@ -1485,7 +1485,7 @@ def read_dxf(path):
 
 
 def test_dxf_export():
-    tool = load('FTCExportDXF').tool
+    tool = importlib.import_module('FTCExport.dxf').tool
     messages = []
     tool.ui = types.SimpleNamespace(messageBox=lambda *a: messages.append(a[0]))
     design = ExportDesign()
@@ -1504,7 +1504,7 @@ def test_dxf_export():
     assert tool.validate(d) == ''
     names = ['Base plate - 4 mm.dxf', 'Side plate - 3.18 mm.dxf', 'Side plate - 3.18 mm (2).dxf',
              'Bracket - Left - 2 mm.dxf', 'Bracket - Right - 2 mm.dxf']
-    got = load('FTCExportDXF').file_names(d['bodies'])
+    got = importlib.import_module('FTCExport.dxf').file_names(d['bodies'])
     assert got == names, got
     assert '5 DXF files' in tool.info(d)
     tool.make(design, d)
@@ -1527,7 +1527,7 @@ def test_dxf_export():
     # both faces is one closed outline; a slot whose edges miss each other by
     # 5 microns is closed
     split = Body('Split plate', root, 80.0, 3.0, split=True)
-    assert load('FTCExportDXF').file_names([split]) == ['Split plate - 3 mm.dxf']
+    assert importlib.import_module('FTCExport.dxf').file_names([split]) == ['Split plate - 3 mm.dxf']
     tool.make(design, dict(d, bodies=[split]))
     outl, circles = read_dxf(os.path.join(out, 'Split plate - 3 mm.dxf'))
     assert len(circles) == 1 and len(outl) == 2 and all(c for _v, c in outl), outl
@@ -1535,7 +1535,7 @@ def test_dxf_export():
     assert sorted(len(v) for v, _c in outl) == [4, 6]
     # pieces in any order and direction join up; ends 0.02 mm apart or more
     # stay apart (and the user is told)
-    mod = load('FTCExportDXF')
+    mod = importlib.import_module('FTCExport.dxf')
     sq = [[(0, 0, 0.0), (10, 0, None)], [(10, 10, 0.0), (10, 0, None)],
           [(10, 10, 0.5), (0, 10, None)], [(0, 0.005, 0.0), (0, 10, None)]]
     (verts, closed), = mod.chain(sq)
@@ -1545,7 +1545,7 @@ def test_dxf_export():
     assert [c for _v, c in mod.chain([[(0, 0, 0.0), (10, 0, None)],
                                       [(10.05, 0, 0.0), (10, 10, None)]])] == [False, False]
     # without the thickness; a body with no flat face is refused
-    assert load('FTCExportDXF').file_names(bodies[:1], False) == ['Base plate.dxf']
+    assert importlib.import_module('FTCExport.dxf').file_names(bodies[:1], False) == ['Base plate.dxf']
     inputs.itemById('bodies').picked.append(Body('Tube', root, 5.0, 1.0, flat=False))
     assert 'no flat face' in tool.validate(tool.read(inputs))
     # the picked bodies are never saved with the settings (nor the name)
@@ -1602,7 +1602,7 @@ def test_dxf_export():
         [[0, 2, 3], [1]]
     # nesting: as few sheets as possible, every plate inside the margin and
     # clear of the others by the gap, the turned ones straightened
-    N = importlib.import_module('FTCExportDXF.nesting')
+    N = importlib.import_module('FTCExport.nesting')
     side = plate(turn=0.5, move=(40.0, -30.0))            # 80 x 40, turned
     res = N.nest([(side, 20), (plate(t=3.0), 1)], 300.0, 200.0, gap=5.0, margin=10.0)
     four = [sh for sh in res['sheets'] if sh['t'] == 4.0]
@@ -2087,7 +2087,7 @@ def _stl_box(path):
 
 
 def test_export_3d():
-    mod = load('FTCExport3D')
+    mod = importlib.import_module('FTCExport.print3d')
     tool = mod.tool
     fusion.MeshRefinementSettings = types.SimpleNamespace(
         MeshRefinementHigh='high', MeshRefinementMedium='medium', MeshRefinementLow='low')
@@ -2190,7 +2190,7 @@ def test_export_3d_quick_mesh():
     """The quick way: Fusion's mesh calculator, the file written here."""
     import struct
     import zipfile
-    mod = load('FTCExport3D')
+    mod = importlib.import_module('FTCExport.print3d')
     tool = mod.tool
     fusion.MeshRefinementSettings = types.SimpleNamespace(
         MeshRefinementHigh='high', MeshRefinementMedium='medium', MeshRefinementLow='low')
@@ -2242,6 +2242,55 @@ def test_export_3d_quick_mesh():
     # points a hair apart are still one point
     pts, tris = mod.weld([0, 0, 0, 1, 0, 0, 0, 1, 0, 1e-9, 0, 0], [0, 1, 2, 3, 2, 1], 6)
     assert len(pts) == 3 and tris == [(0, 1, 2), (0, 2, 1)]
+
+
+def test_export_one_tool():
+    """Export: DXF or 3D print, chosen at the top; each half as on its own."""
+    mod = load('FTCExport')
+    tool = mod.tool
+    fusion.MeshRefinementSettings = types.SimpleNamespace(
+        MeshRefinementHigh='high', MeshRefinementMedium='medium', MeshRefinementLow='low')
+    fusion.TriangleMeshQualityOptions = types.SimpleNamespace(HighQualityTriangleMesh=13)
+    messages = []
+    tool.ui = types.SimpleNamespace(messageBox=lambda *a: messages.append(a[0]))
+    tool.settings_file = os.path.join(tempfile.mkdtemp(prefix='exp_'), 'settings.json')
+    design = ExportDesign()
+    design.exportManager = ExportManager3D()
+    box = MeshBody('Box', Comp('Box', design))
+    dxf_dir, p3d_dir = tempfile.mkdtemp(prefix='dxf_'), tempfile.mkdtemp(prefix='p3d_')
+    d = dict(tool.DEFAULTS, folder_dxf=dxf_dir, folder_3d=p3d_dir)
+    inputs = Inputs({})
+    tool.build_inputs(inputs, d)
+    inputs.addTextBoxCommandInput('info', '', '', 5, True)
+    d = tool._refresh(inputs)
+    # DXF first: its options shown, the 3D ones hidden, its folder
+    assert d['kind'] == 'dxf' and d['folder'] == dxf_dir
+    assert inputs.itemById('nest').isVisible and not inputs.itemById('format').isVisible
+    assert 'Pick at least one plate' in tool.validate(d)
+    # 3D print: the other folder, the other options
+    for it in inputs.itemById('kind').listItems.items:
+        it.isSelected = it.name.startswith('3D')
+    tool.on_input(inputs, 'kind')
+    inputs.itemById('bodies').picked = [box]
+    d = tool._refresh(inputs)
+    assert d['kind'] == '3d' and d['folder'] == p3d_dir and d['format'] == 'stl'
+    assert inputs.itemById('format').isVisible and not inputs.itemById('nest').isVisible
+    assert not inputs.itemById('g_nest').isVisible
+    assert tool.validate(d) == '' and '1 STL file</b>' in tool.info(d), tool.info(d)
+    tool.make(design, d)
+    assert os.listdir(p3d_dir) == ['Box.stl'] and 'Exported 1 STL file' in messages[-1]
+    # settings: both folders and the kind; the DXF settings kept
+    tool.save(d)
+    saved = json.load(open(tool.settings_file))
+    assert saved['kind'] == '3d' and saved['folder_3d'] == p3d_dir
+    assert saved['folder_dxf'] == dxf_dir and saved['nest'] is False and 'bodies' not in saved
+    # back to DXF: its folder again
+    inputs.itemById('bodies').picked = []
+    for it in inputs.itemById('kind').listItems.items:
+        it.isSelected = it.name.startswith('DXF')
+    tool.on_input(inputs, 'kind')
+    d = tool._refresh(inputs)
+    assert d['kind'] == 'dxf' and d['folder'] == dxf_dir
 
 if __name__ == '__main__':
     for name, fn in sorted(globals().items()):

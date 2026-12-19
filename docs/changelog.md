@@ -4,27 +4,29 @@
 
 ## Next version (not released yet)
 
-* **DXF Export, identical plates in one file:** plates that are exactly the
+* **Export (DXF), identical plates in one file:** plates that are exactly the
   same part (same thickness, outline and holes to 0.01 mm; moved, turned or
   mirrored) are exported once, with how many to cut in the file name, e.g.
   `Side plate - 4 mm - 2 pcs.dxf`. An option turns it off.
-* **DXF Export, nesting on sheets:** tick *Nest on sheets*, give the
+* **Export (DXF), nesting on sheets:** tick *Nest on sheets*, give the
   sheet size, and the plates are laid out on as few sheets as possible
   (each thickness on its own sheets), one DXF per sheet in a folder of
   their own; the dialog shows the number of sheets as you type.
-* **DXF Export, a name of your own:** type a name, e.g. *Robot*, and the
+* **Export (DXF), a name of your own:** type a name, e.g. *Robot*, and the
   files are numbered *Robot 1*, *Robot 2*... one number per different plate.
-* **New tool, 3D Print Export:** pick many parts and export them at once,
+* **New, 3D print files:** in Export, pick many parts and export them at once,
   one STL or 3MF per part, into one folder for the slicer. Identical parts
   (moved or turned) go in one file with how many to print, e.g.
   `Spacer - 4 pcs.stl`; mirrored parts stay separate. STL files are always
   in millimetres. Fast: Fusion calculates each mesh in one go and the tool
   writes the file itself (seconds for a whole robot), every mesh checked
   closed and whole first, with a progress bar and a Stop button.
-  See [3D Print Export](export-3d.md).
-* **New icons for DXF Export and 3D Print Export:** an export sign (an
-  arrow going up out of a tray) the same size as the Part Import icon,
-  with *DXF* or *3D* in white on the tray; Part Import's tray says *STEP*.
+  See [Export: 3D print files](export-3d.md).
+* **One Export tool for DXF and 3D print:** DXF Export and the new 3D
+  print export are one tool, **Export**: choose *DXF* or *3D print* at the
+  top, then it works as before. Each kind remembers its own folder.
+* **Cleaner import and export icons:** Export is an arrow going up out of a
+  tray, Part Import an arrow going into it, both without text.
 
 ## v1.4 (important update)
 

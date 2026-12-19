@@ -299,22 +299,10 @@ def _edge_width(size, ss):
     return ss
 
 
-def _bold_font(px):
-    from PIL import ImageFont
-    for path in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-                 '/Library/Fonts/Arial Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf'):
-        try:
-            return ImageFont.truetype(path, px)
-        except (IOError, OSError):
-            pass
-    return ImageFont.load_default()
-
-
-def tray_symbol(w, h, text, up=False, size=None, at=None):
+def tray_symbol(w, h, up=False, size=None, at=None):
     """The flat import / export sign, in the blue and dark edge of the
     other icons: an arrow going down into a tray (Part Import) or up out of
-    it (the exports), with what the tool reads or writes (``text``, e.g.
-    "STEP") in white on the tray's front. size is the side of the 32-unit
+    it (Export). size is the side of the 32-unit
     square it is drawn in (default: fits w x h), at its top-left corner
     (default: centred)."""
     from PIL import Image, ImageDraw
@@ -347,29 +335,17 @@ def tray_symbol(w, h, text, up=False, size=None, at=None):
     d.polygon(P(arrow), fill=BLUE_TOP + (255,))
     d.polygon(P(shade), fill=BLUE_WALL + (255,))                         # the shaded half
     d.line(P(arrow + [arrow[0]]), fill=edge, width=lw, joint='curve')
-    # the text on the tray's front, the same size on every icon ("STEP" fits)
-    px = int(12 * k)
-    while px > 4:
-        f = _bold_font(px)
-        l, t, r, b = d.textbbox((0, 0), 'STEP', font=f)
-        if r - l <= 21.0 * k and b - t <= 3.9 * k:
-            break
-        px -= 1
-    l, t, r, b = d.textbbox((0, 0), text, font=f)
-    cx, cy = P([(16.0, 26.75)])[0]
-    d.text((cx - (l + r) / 2.0, cy - (t + b) / 2.0), text, font=f, fill=(255, 255, 255, 255))
     return img.resize((w, h), Image.LANCZOS)
 
 
 def import_symbol(w, h, size=None, at=None):
-    """Part Import: an arrow going down into a tray, STEP on it."""
-    return tray_symbol(w, h, 'STEP', False, size, at)
+    """Part Import: an arrow going down into a tray."""
+    return tray_symbol(w, h, False, size, at)
 
 
-def export_symbol(w, h, text, size=None, at=None):
-    """DXF Export and 3D Print Export: an arrow going up out of the tray,
-    what it writes (``text``) on it."""
-    return tray_symbol(w, h, text, True, size, at)
+def export_symbol(w, h, size=None, at=None):
+    """Export: an arrow going up out of the tray."""
+    return tray_symbol(w, h, True, size, at)
 
 
 def _symbol_clip(sym):
@@ -573,8 +549,7 @@ CLIPS = {
     'FTCChains': chains_clip,
     'FTCSpacers': spacers_clip,
     'FTCStandoffs': standoffs_clip,
-    'FTCExportDXF': lambda: _symbol_clip(lambda w, h, size: export_symbol(w, h, 'DXF', size)),
-    'FTCExport3D': lambda: _symbol_clip(lambda w, h, size: export_symbol(w, h, '3D', size)),
+    'FTCExport': lambda: _symbol_clip(lambda w, h, size: export_symbol(w, h, size=size)),
     'FTCPartImport': import_clip,
     'FTCBuyList': buylist_clip,
 }

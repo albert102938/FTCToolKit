@@ -13,7 +13,7 @@ Each tool as its own add-in, with its own button. Most teams want the
 | [FTCChains.zip](FTCChains.zip) | Only the chain generator |
 | [FTCSpacers.zip](FTCSpacers.zip) | Only the spacer generator |
 | [FTCStandoffs.zip](FTCStandoffs.zip) | Only the standoff generator |
-| [FTCExportDXF.zip](FTCExportDXF.zip) | Only DXF Export |
+| [FTCExport.zip](FTCExport.zip) | Only Export (DXF and 3D print) |
 | [FTCPartImport.zip](FTCPartImport.zip) | Only Part Import |
 | [FTCBuyList.zip](FTCBuyList.zip) | Only Buy List |
 

@@ -59,7 +59,7 @@ Every tool also comes as its own add-in, with its own button. They are in
 the [downloads/single-tools](../downloads/single-tools) folder: `AutoPocket.zip` (button in
 **Solid → Modify**), `FTCGears.zip`, `FTCPulleys.zip`, `FTCBelts.zip`,
 `FTCSprockets.zip`, `FTCChains.zip`, `FTCSpacers.zip`, `FTCStandoffs.zip`,
-`FTCExportDXF.zip`, `FTCExport3D.zip`, `FTCPartImport.zip` and `FTCBuyList.zip` (buttons in
+`FTCExport.zip`, `FTCPartImport.zip` and `FTCBuyList.zip` (buttons in
 **Solid → Create**).
 Install them the same way, selecting the folder with the add-in's name.
 

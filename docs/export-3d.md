@@ -1,4 +1,4 @@
-# 3D Print Export
+# Export: 3D print files (STL, 3MF)
 
 [← Back to the overview](../README.md)
 
@@ -7,13 +7,15 @@ folder, ready for the slicer. Parts that are exactly the same go in **one
 file, with how many to print in its name**. A mirrored part (a left and a
 right bracket) is a different part to print, so it gets its own file.
 
-![Parts ready to be printed](img/hero_export3d.png)
+![Export](img/hero_export.png)
 
-**Where to find it:** **FTC ToolKit ▾ → 3D Print Export**.
+**Where to find it:** **FTC ToolKit ▾ → Export**, then **Export: 3D print**.
+The same tool also exports plates as DXF files for the CNC: see
+[Export: DXF files](export-dxf.md).
 
 ## Step by step
 
-1. Open **3D Print Export**.
+1. Open **Export** and choose **3D print: STL or 3MF** at the top.
 2. Click every part you want to print. You can also drag a box around
    several of them. Parts inside sub-components work too.
 3. Check the **Folder**, or press **Choose folder...** to pick another one.

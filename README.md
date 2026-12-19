@@ -14,8 +14,7 @@ Eleven tools for FTC robots, on one panel in Fusion 360:
 | <img src="src/FTCChains/resources/32x32@2x.png" width="40"> | **Chains** | A closed roller chain around two sprockets, link by link, at the exact centre distance | [Chains guide](docs/chains.md) |
 | <img src="src/FTCSpacers/resources/32x32@2x.png" width="40"> | **Spacers** | A round spacer between two faces, on a shaft or hole, at exactly the length of the gap | [Spacers guide](docs/spacers.md) |
 | <img src="src/FTCStandoffs/resources/32x32@2x.png" width="40"> | **Standoffs** | goBILDA round 6 mm or 8 mm REX standoffs on the holes you pick, square to the plate, in the lengths goBILDA sells | [Standoffs guide](docs/standoffs.md) |
-| <img src="src/FTCExportDXF/resources/32x32@2x.png" width="40"> | **DXF Export** | Exports many plates at once, one DXF per plate, into one folder for the CNC | [DXF Export guide](docs/export-dxf.md) |
-| <img src="src/FTCExport3D/resources/32x32@2x.png" width="40"> | **3D Print Export** | Exports many parts at once to STL or 3MF for the slicer; identical parts go in one file with how many to print | [3D Print Export guide](docs/export-3d.md) |
+| <img src="src/FTCExport/resources/32x32@2x.png" width="40"> | **Export** | Exports many plates or parts at once into one folder: DXF files for the CNC (nested on sheets if you want) or STL / 3MF files for 3D printing; identical parts go in one file with how many to make | [DXF guide](docs/export-dxf.md), [3D print guide](docs/export-3d.md) |
 | <img src="src/FTCPartImport/resources/32x32@2x.png" width="40"> | **Part Import** | Paste the link of a goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part (or its SKU): its STEP model is downloaded, unzipped and imported | [Part Import guide](docs/part-import.md) |
 | <img src="src/FTCBuyList/resources/32x32@2x.png" width="40"> | **Buy List** | Lists every bought part in the design with its SKU, name, quantity and link, grouped by maker, as an Excel or CSV file | [Buy List guide](docs/buy-list.md) |
 
@@ -68,8 +67,8 @@ you already have.
 * **Something to fill the gap between two plates on a shaft:**
   [Spacers](docs/spacers.md).
 * **goBILDA standoffs between two plates:** [Standoffs](docs/standoffs.md).
-* **Plates ready to be cut on the CNC:** [DXF Export](docs/export-dxf.md).
-* **Parts ready to be 3D printed:** [3D Print Export](docs/export-3d.md).
+* **Plates ready to be cut on the CNC:** [Export, DXF](docs/export-dxf.md).
+* **Parts ready to be 3D printed:** [Export, 3D print](docs/export-3d.md).
 * **A goBILDA, REV, AndyMark, Offset Robotics, Plex or Studica part in my design:** [Part Import](docs/part-import.md).
 * **The list of parts to order for my robot:** [Buy List](docs/buy-list.md).
 

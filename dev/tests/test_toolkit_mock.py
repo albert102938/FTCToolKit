@@ -228,10 +228,10 @@ def test_toolkit():
     spawned.pop()()
     assert checks and not APP.queue              # same version: nothing to say
     tools = sorted(ui.defs)
-    assert len(tools) == 12 and all(i.startswith('FTCToolkit_') for i in tools), tools
+    assert len(tools) == 11 and all(i.startswith('FTCToolkit_') for i in tools), tools
     keys = [k for k, _f in kit.TOOLS]
     names = [ui.defs[kit._cmd_id(k)].name for k in keys]
-    assert names == ['Auto Pocket', 'DXF Export', '3D Print Export', 'Part Import', 'Buy List', 'Gear Generator',
+    assert names == ['Auto Pocket', 'Export', 'Part Import', 'Buy List', 'Gear Generator',
                      'Pulley Generator', 'Belt Generator', 'Sprocket Generator', 'Chain Generator',
                      'Spacer Generator', 'Standoff Generator'], names
     for i in tools:
@@ -278,6 +278,19 @@ def test_toolkit():
     pinned = [c.id for c in _ftc(ui).ctrls if c.isPromoted]
     assert kit._cmd_id('buylist') in pinned and kit._cmd_id('belts') not in pinned
     kit.stop(None)
+    # settings saved by v1.4 (DXF Export and 3D Print Export apart): the one
+    # Export tool starts pinned, the rest as the user left them
+    v14 = ['autopocket', 'exportdxf', 'export3d', 'partimport', 'buylist', 'gears', 'pulleys',
+           'belts', 'sprockets', 'chains', 'spacers', 'standoffs']
+    json.dump({'pins': [k for k in v14 if k != 'gears'], 'known': v14},
+              open(kit.SETTINGS_FILE, 'w'))
+    kit._settings.clear()
+    kit._settings.update(kit._load_settings())
+    kit.run(None)
+    pinned = [c.id for c in _ftc(ui).ctrls if c.isPromoted]
+    assert kit._cmd_id('export') in pinned and kit._cmd_id('gears') not in pinned
+    assert kit._cmd_id('belts') in pinned
+    kit.stop(None)
 
     # a Fusion that can't add a panel: every tool in the Create drop-down
     tab = ui.workspaces.itemById('x').toolbarTabs.itemById('SolidTab')
@@ -306,7 +319,7 @@ def test_toolkit():
         assert new.AP is not kit.AP                  # the tools' new code too
         ftc = _ftc(ui)
         assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys]
-        assert len(ui.defs) == 12
+        assert len(ui.defs) == 11
         # Fusion stops the module it started: that stops the new one
         kit.stop(None)
         assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
@@ -321,7 +334,7 @@ def test_toolkit():
             raise AssertionError('restarted')
         except ImportError:
             pass
-        assert sys.modules['FTCToolkit.FTCToolkit'] is kit and len(ui.defs) == 12
+        assert sys.modules['FTCToolkit.FTCToolkit'] is kit and len(ui.defs) == 11
         kit.stop(None)
         assert ui.defs == {}
     finally:
@@ -584,14 +597,14 @@ def test_restart_with_fusions_names():
         kit.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), 'toolkit_settings.json')
         try:
             kit.run(None)
-            assert len(ui.defs) == 12
+            assert len(ui.defs) == 11
             with open(main, 'w') as f:
                 f.write(code.replace("VERSION = '%s'" % kit.VERSION, "VERSION = '9.9'"))
             assert kit._restart() is True
             new = kit._successor
             assert new is not kit and new.VERSION == '9.9' and new.AP is not kit.AP
             assert sys.modules['__main__'] is real_main
-            assert len(ui.defs) == 12 and len(_ftc(ui).ctrls) == 12
+            assert len(ui.defs) == 11 and len(_ftc(ui).ctrls) == 11
             kit.stop(None)
             assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
         finally:

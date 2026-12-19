@@ -149,8 +149,7 @@ def heroes():
               ('chains', 'Chains', TC.chain_scene(False)),
               ('spacers', 'Spacers', TC.spacer_scene(False)),
               ('standoffs', 'Standoffs', TC.standoff_scene(False)),
-              ('exportdxf', 'DXF Export', None),
-              ('export3d', '3D Print Export', None),
+              ('export', 'Export', None),
               ('partimport', 'Part Import', None),
               ('buylist', 'Buy List', None)]
     tiles = []
@@ -159,8 +158,7 @@ def heroes():
             im = iso(groups, 720, 420)
         else:                          # the flat ones: their toolbar icons
             sym = {'buylist': TC.buylist_symbol, 'partimport': TC.import_symbol,
-                   'exportdxf': lambda w, h, size: TC.export_symbol(w, h, 'DXF', size),
-                   'export3d': lambda w, h, size: TC.export_symbol(w, h, '3D', size)}[key]
+                   'export': lambda w, h, size: TC.export_symbol(w, h, size=size)}[key]
             im = sym(720, 420, size=330)
         bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
         bg.paste(im, (0, 0), im)
@@ -271,7 +269,7 @@ def menu():
     d.text((px + 16, py + 10), 'SOLID   …   CONSTRUCT ▾   INSPECT ▾   INSERT ▾', fill=(150, 156, 168),
            font=fs)
     d.line([(px + 8, py + 40), (px + pw - 8, py + 40)], fill=(205, 210, 218), width=2)
-    pins = ['AutoPocket', 'FTCExportDXF', 'FTCExport3D', 'FTCPartImport', 'FTCBuyList', 'FTCGears', 'FTCPulleys',
+    pins = ['AutoPocket', 'FTCExport', 'FTCPartImport', 'FTCBuyList', 'FTCGears', 'FTCPulleys',
             'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers', 'FTCStandoffs']
     for k, nm in enumerate(pins):
         im = icon(nm, 64)
@@ -285,8 +283,7 @@ def menu():
     d.text((px + 16, py + 70), '… other', fill=(170, 176, 188), font=fs)
     d.text((px + 16, py + 92), 'panels', fill=(170, 176, 188), font=fs)
     # its drop-down: every tool
-    rows = [('AutoPocket', 'Auto Pocket'), ('FTCExportDXF', 'DXF Export'),
-            ('FTCExport3D', '3D Print Export'),
+    rows = [('AutoPocket', 'Auto Pocket'), ('FTCExport', 'Export'),
             ('FTCPartImport', 'Part Import'), ('FTCBuyList', 'Buy List'),
             ('FTCGears', 'Gear Generator'), ('FTCPulleys', 'Pulley Generator'),
             ('FTCBelts', 'Belt Generator'), ('FTCSprockets', 'Sprocket Generator'),

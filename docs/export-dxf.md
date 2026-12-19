@@ -1,4 +1,4 @@
-# DXF Export
+# Export: DXF files for the CNC
 
 [← Back to the overview](../README.md)
 
@@ -8,13 +8,15 @@ plate's outline with every hole and pocket in it. Plates that are exactly
 the same go in **one file, with how many to cut in its name**. It can also
 **nest** them: lay them all out on sheets of your size, one DXF per sheet.
 
-![Plates ready to be exported](img/hero_exportdxf.png)
+![Export](img/hero_export.png)
 
-**Where to find it:** **FTC ToolKit ▾ → DXF Export**.
+**Where to find it:** **FTC ToolKit ▾ → Export**, then **Export: DXF**.
+The same tool also exports parts for 3D printing: see
+[Export: 3D print files](export-3d.md).
 
 ## Step by step
 
-1. Open **DXF Export**.
+1. Open **Export** and choose **DXF: plates for the CNC** at the top.
 2. Click every plate you want to cut. You can also drag a box around several
    of them. Plates inside sub-components work too.
 3. Check the **Folder**, or press **Choose folder...** to pick another one.
