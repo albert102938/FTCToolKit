@@ -82,7 +82,7 @@ class ExportTool(addin.Tool):
                     'each part as a mesh for the slicer.')
         sel = inputs.addSelectionInput('bodies', 'Parts', 'Pick the plates or parts to export')
         sel.addSelectionFilter('SolidBodies')
-        sel.setSelectionLimits(1, 0)
+        sel.setSelectionLimits(0, 0)     # with Hide picked parts, the picks are kept here
         sel.tooltip = ('Click every plate or part to export (window-select works too). Each one '
                        'becomes a file of its own.')
         self.check(inputs, 'hide_picked', 'Hide picked parts', d['hide_picked'],
@@ -134,8 +134,8 @@ class ExportTool(addin.Tool):
         d = self.part().read(inputs)
         d['kind'] = self.kind
         d['hide_picked'] = inputs.itemById('hide_picked').value
-        # the picks, kept here too: a part hidden after it was picked may
-        # drop out of Fusion's selection, and it can't be clicked again
+        # with Hide picked parts, the picks are kept here and taken out of
+        # Fusion's selection (which would still draw them blue), see on_input
         if d['hide_picked']:
             for e in d['bodies']:
                 if not any(e == p for p in self.picks):
@@ -154,14 +154,23 @@ class ExportTool(addin.Tool):
             DXF.tool.update_visibility(inputs, d)
 
     def on_input(self, inputs, changed_id):
+        sel = inputs.itemById('bodies')
+        if changed_id == 'bodies':
+            if inputs.itemById('hide_picked').value and sel.selectionCount:
+                self.read(inputs)            # the new picks: kept here...
+                sel.clearSelection()         # ...not drawn as selected: hidden (see view)
+            return
         if changed_id == 'unpick':
             inputs.itemById('unpick').value = False
             self.unpick(inputs)
             return
         if changed_id == 'hide_picked':
-            # every pick shown as picked again (the picks as they were: one
-            # hidden may have dropped out of the selection)
-            _select(inputs.itemById('bodies'), self.picks)
+            if inputs.itemById('hide_picked').value:
+                if sel.selectionCount:       # picked so far: kept here, hidden
+                    self.read(inputs)
+                    sel.clearSelection()
+            else:
+                _select(sel, self.picks)     # shown again, as selected
             return
         if changed_id == 'kind':
             # each kind its own folder: keep the one typed for the other
@@ -190,25 +199,30 @@ class ExportTool(addin.Tool):
         if not self.picks:
             return False
         self.picks.pop()
-        _select(inputs.itemById('bodies'), self.picks)
+        if not inputs.itemById('hide_picked').value:
+            _select(inputs.itemById('bodies'), self.picks)
         return True
 
     # -- hiding the picked parts while the dialog is open ------------------------------
     def view(self, design, d):
-        want = [hide_target(b) for b in d['bodies']] if d.get('hide_picked') else []
-        # shown again: what is hidden but no longer picked (Fusion normally
-        # undid it already, with the last preview)
-        keep = []
+        """Every pick hidden, at every preview: Fusion undoes the last
+        preview's changes before the next one, so they are hidden again each
+        time, not only when picked. Only what this tool hid is shown again;
+        a part that was hidden already stays hidden."""
+        want = [t for t in (hide_target(b) for b in d['bodies']) if t is not None] \
+            if d.get('hide_picked') else []
+        mine = []
         for t in self.hidden:
             if any(t == w for w in want):
-                keep.append(t)
+                mine.append(t)
             else:
-                _show(t, True)
-        self.hidden = keep
+                _show(t, True)               # no longer picked (or hiding turned off)
         for t in want:
-            if t is not None and not any(t == h for h in self.hidden) and _shown(t):
+            if _shown(t):
                 _show(t, False)
-                self.hidden.append(t)
+                if not any(t == m for m in mine):
+                    mine.append(t)
+        self.hidden = mine
 
     def unview(self):
         for t in self.hidden:
@@ -219,7 +233,12 @@ class ExportTool(addin.Tool):
         return self.part(d.get('kind')).validate(d)
 
     def info(self, d):
-        return self.part(d.get('kind')).info(d)
+        text = self.part(d.get('kind')).info(d)
+        if d.get('hide_picked') and d['bodies']:
+            n = len(d['bodies'])
+            text = ('<b>%d part%s picked</b>, hidden until the dialog closes (Undo last pick: '
+                    'Ctrl+Z)<br>' % (n, '' if n == 1 else 's')) + text
+        return text
 
     def make(self, design, d):
         self.part(d.get('kind')).make(design, d)

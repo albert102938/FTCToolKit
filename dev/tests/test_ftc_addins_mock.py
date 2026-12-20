@@ -2315,21 +2315,32 @@ def test_export_one_tool():
     b.assemblyContext = occ               # a copy of a part: its occurrence is hidden
     sel = inputs.itemById('bodies')
     inputs.itemById('hide_picked').value = True
+    tool.on_input(inputs, 'hide_picked')
+    # picked: kept by the tool, out of Fusion's selection (not drawn blue), hidden
     sel.picked = [a, b]
+    tool.on_input(inputs, 'bodies')
+    assert sel.picked == []
     d = tool._refresh(inputs)
+    assert d['bodies'] == [a, b] and '2 parts picked' in tool.info(d)
     tool.view(design, d)
     assert not a.isLightBulbOn and not occ.isLightBulbOn and b.isLightBulbOn and c.isLightBulbOn
-    # a hidden part dropped out of Fusion's selection is still picked
+    # the next pick: Fusion has undone the last preview (all shown), every
+    # pick is hidden again, not only the new one
+    a.isLightBulbOn = occ.isLightBulbOn = True
     sel.picked = [c]
+    tool.on_input(inputs, 'bodies')
     d = tool._refresh(inputs)
-    assert d['bodies'] == [a, b, c]
+    assert d['bodies'] == [a, b, c] and sel.picked == []
     tool.view(design, d)
-    assert not c.isLightBulbOn
-    # Undo last pick: C goes, and shows again
+    assert not a.isLightBulbOn and not occ.isLightBulbOn and not c.isLightBulbOn
+    # ...and when Fusion did not undo it, nothing changes
+    tool.view(design, d)
+    assert not a.isLightBulbOn and not occ.isLightBulbOn and not c.isLightBulbOn
+    # Undo last pick: C goes, and shows again; nothing put back in the selection
     inputs.itemById('unpick').value = True
     tool.on_input(inputs, 'unpick')
     d = tool._refresh(inputs)
-    assert d['bodies'] == [a, b] and sel.picked == [a, b] and not inputs.itemById('unpick').value
+    assert d['bodies'] == [a, b] and sel.picked == [] and not inputs.itemById('unpick').value
     tool.view(design, d)
     assert c.isLightBulbOn and not a.isLightBulbOn
     # Ctrl+Z: B goes; a Z alone does nothing
@@ -2339,8 +2350,18 @@ def test_export_one_tool():
     assert d['bodies'] == [a]
     tool.view(design, d)
     assert occ.isLightBulbOn
-    # hiding turned off: every pick selected again; closing shows everything
-    sel.picked = []
+    # a part hidden before it was picked stays hidden after
+    c.isLightBulbOn = False
+    sel.picked = [c]
+    tool.on_input(inputs, 'bodies')
+    d = tool._refresh(inputs)
+    tool.view(design, d)
+    assert tool.on_key(inputs, 90, 1 << 28)            # Cmd+Z
+    d = tool._refresh(inputs)
+    tool.view(design, d)
+    assert d['bodies'] == [a] and not c.isLightBulbOn
+    c.isLightBulbOn = True
+    # hiding turned off: the picks selected again, and shown
     inputs.itemById('hide_picked').value = False
     tool.on_input(inputs, 'hide_picked')
     d = tool._refresh(inputs)
@@ -2348,7 +2369,9 @@ def test_export_one_tool():
     tool.view(design, d)
     assert a.isLightBulbOn
     inputs.itemById('hide_picked').value = True
+    tool.on_input(inputs, 'hide_picked')
     d = tool._refresh(inputs)
+    assert sel.picked == [] and d['bodies'] == [a]
     tool.view(design, d)
     assert not a.isLightBulbOn
     tool.unview()
