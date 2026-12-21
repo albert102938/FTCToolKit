@@ -68,6 +68,13 @@ OPERATIONS = [
     ('sketch', 'Sketch only (pocket outlines)'),
 ]
 
+MIRROR_HOLES = [
+    ('', 'No'),
+    ('one', 'Yes, with the fewest new holes'),
+    ('other', 'Yes, across the other line'),
+    ('both', 'Yes, across both lines'),
+]
+
 # id, label, default (cm), tooltip
 LENGTH_INPUTS = [
     ('size', 'Pocket size', 2.5,
@@ -91,6 +98,7 @@ LENGTH_INPUTS = [
 DEFAULTS = {
     'style': 'truss', 'angle': 0.0, 'anchor': True, 'hub_dia': 0.6, 'fill': True,
     'seed': 1, 'randomness': 0.6, 'relax': 2, 'rib_angle': 35, 'symmetry': True,
+    'mirror_holes': '',
     'operation': 'through', 'depth': 0.15, 'preview': True,
 }
 for _id, _label, _val, _tip in LENGTH_INPUTS:
@@ -207,6 +215,16 @@ def build_inputs(inputs, d):
                  'like a rectangle with holes in its corners), the pattern is worked out on one '
                  'side and mirrored, so the pockets are symmetric too. Truss also mirrors the '
                  'ribs around holes that are symmetric on their own.')
+    dd = g2.children.addDropDownCommandInput('mirror_holes', 'Mirror the holes',
+                                             adsk.core.DropDownStyles.TextListDropDownStyle)
+    for key, label in MIRROR_HOLES:
+        dd.listItems.add(label, key == d['mirror_holes'], '')
+    dd.tooltip = 'For a plate with a symmetric outline whose holes are not symmetric.'
+    dd.tooltipDescription = (
+        'Holes with no mirror image on the other side get one, cut through the plate '
+        'together with the pockets (blue in the preview), so the whole part and its '
+        'pattern are symmetric. A rectangle has two mirror lines: use the one that needs '
+        'the fewest new holes, the other one, or both.')
 
     g3 = inputs.addGroupCommandInput('g_ko', 'Keep-out regions (optional)')
     g3.isExpanded = False
@@ -235,7 +253,7 @@ def build_inputs(inputs, d):
                               adsk.core.ValueInput.createByString(_length_expr(d['depth'])))
     g4.children.addBoolValueInput('preview', 'Live preview', True, '', bool(d['preview']))
 
-    info = inputs.addTextBoxCommandInput('info', '', 'Select the plate face.', 3, True)
+    info = inputs.addTextBoxCommandInput('info', '', 'Select the plate face.', 5, True)
     info.isFullWidth = True
     update_visibility(inputs)
 
@@ -264,6 +282,7 @@ def read_inputs(inputs):
     d['relax'] = inputs.itemById('relax').value
     d['rib_angle'] = inputs.itemById('rib_angle').value
     d['symmetry'] = inputs.itemById('symmetry').value
+    d['mirror_holes'] = _dd_key(inputs.itemById('mirror_holes'), MIRROR_HOLES)
     d['operation'] = _dd_key(inputs.itemById('operation'), OPERATIONS)
     d['depth'] = inputs.itemById('depth').value
     d['preview'] = inputs.itemById('preview').value
@@ -277,7 +296,7 @@ def to_settings(d):
                            hub_min_r=d['hub_dia'] * 0.5 - 1e-6, fill=d['fill'],
                            seed=d['seed'], randomness=d['randomness'],
                            relax=d['relax'], rib_angle=float(d['rib_angle']),
-                           symmetry=bool(d['symmetry']))
+                           symmetry=bool(d['symmetry']), mirror_holes=d['mirror_holes'])
 
 
 def update_visibility(inputs):
@@ -288,6 +307,7 @@ def update_visibility(inputs):
     inputs.itemById('randomness').isVisible = style == 'voronoi'
     inputs.itemById('angle').isVisible = style not in ('truss',)
     inputs.itemById('rib_angle').isVisible = style == 'truss'
+    inputs.itemById('mirror_holes').isVisible = inputs.itemById('symmetry').value
     op = _dd_key(inputs.itemById('operation'), OPERATIONS)
     inputs.itemById('depth').isVisible = op == 'depth'
 

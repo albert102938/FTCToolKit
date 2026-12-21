@@ -86,6 +86,13 @@ def _same_size(a1, a2):
     return abs(a1 - a2) <= 0.05 * max(a1, a2)
 
 
+def _plain_first(u):
+    """Lines along x or y first, and the exact one before one between two
+    holes that is a tenth of a degree off."""
+    a = max(abs(u[0]), abs(u[1]))
+    return a < 0.9999, a < 1.0 - 1e-10, -abs(u[0])
+
+
 def find_axes(outer, holes):
     """Mirror lines of the part as (point, unit normal) pairs: at most two,
     perpendicular to each other; x/y aligned lines first."""
@@ -105,13 +112,32 @@ def find_axes(outer, holes):
             found.append(u)
     if not found:
         return []
-    found.sort(key=lambda u: (max(abs(u[0]), abs(u[1])) < 0.9999, -abs(u[0])))
+    found.sort(key=_plain_first)
     axes = [(c, found[0])]
     for u in found[1:]:
         if abs(G.dot(u, found[0])) < 1e-3:
             axes.append((c, u))
             break
     return axes
+
+
+def outline_axes(outer):
+    """Mirror lines of the outline alone, as (point, unit normal) pairs;
+    x/y aligned lines first."""
+    c = G.centroid(outer)
+    samples = _resample(outer, SAMPLES)
+    found = [u for u in _candidates(outer, [], pairs=False) if _outline_ok(outer, samples, c, u)]
+    found.sort(key=_plain_first)
+    return [(c, u) for u in found]
+
+
+def without_image(shapes, m, n):
+    """Indices of the ``shapes`` (polygons) whose mirror image about the
+    line is not one of them."""
+    info = [(G.centroid(h), abs(G.signed_area(h))) for h in shapes]
+    return [i for i, (c, a) in enumerate(info)
+            if not any(G.dist(_mirror(c, m, n), c2) < TOL and _same_size(a, a2)
+                       for c2, a2 in info)]
 
 
 def near_axis(outer, holes, reach):

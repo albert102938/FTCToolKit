@@ -279,23 +279,27 @@ def show_preview(design, job):
     grp = root.customGraphicsGroups.add()
     _preview.append(grp)
     lift = 0.002  # draw just above the face so it is not hidden by it
-    coords = []
-    strips = []
-    for poly in res.polys:
-        pts = poly + [poly[0]]
-        for x, y in pts:
-            p = job.occ.to_parent(job.frame.to_parent((x, y, lift)))
-            coords.extend(p)
-        strips.append(len(pts))
-    cg = adsk.fusion.CustomGraphicsCoordinates.create(coords)
-    lines = grp.addLines(cg, [], True, strips)
-    lines.color = adsk.fusion.CustomGraphicsSolidColorEffect.create(
-        adsk.core.Color.create(255, 110, 0, 255))
-    lines.weight = 2
-    try:
-        lines.depthPriority = 1
-    except Exception:
-        pass
+    # pockets orange, holes added on the other side blue
+    for polys, rgb in ((res.polys, (255, 110, 0)), (res.hole_polys, (0, 110, 255))):
+        coords = []
+        strips = []
+        for poly in polys:
+            pts = poly + [poly[0]]
+            for x, y in pts:
+                p = job.occ.to_parent(job.frame.to_parent((x, y, lift)))
+                coords.extend(p)
+            strips.append(len(pts))
+        if not strips:
+            continue
+        cg = adsk.fusion.CustomGraphicsCoordinates.create(coords)
+        lines = grp.addLines(cg, [], True, strips)
+        lines.color = adsk.fusion.CustomGraphicsSolidColorEffect.create(
+            adsk.core.Color.create(rgb[0], rgb[1], rgb[2], 255))
+        lines.weight = 2
+        try:
+            lines.depthPriority = 1
+        except Exception:
+            pass
     try:
         adsk.core.Application.get().activeViewport.refresh()
     except Exception:
@@ -1009,11 +1013,41 @@ def _solid(loops, areas, frame, z0, z1, log=None):
 
 
 def _tool_bodies(job, z0, z1, say, log):
-    """Temporary solids of all pockets: a few big ones, and a pocket that
-    can't be built with the others is retried alone, then with its arcs
-    made of short lines. Returns (bodies, failed)."""
+    """Temporary solids of all pockets, from ``z0`` up to ``z1``, and of the
+    mirrored holes, which always go through the plate. Returns (bodies,
+    failed)."""
+    out, failed = _loop_bodies(job.res.pockets, job, z0, z1, say, log)
+    if job.res.holes:
+        through = -(_depth_along(job.face.body, job.frame) + SOLID_MARGIN)
+        more, bad = _loop_bodies(job.res.holes, job, through, z1, say, log)
+        out += more
+        failed += bad
+    # one body is simplest for Fusion; joining far apart solids is cheap
+    tbm = adsk.fusion.TemporaryBRepManager.get()
+    union = adsk.fusion.BooleanTypes.UnionBooleanType
+    while len(out) > 1:
+        nxt = []
+        for i in range(0, len(out) - 1, 2):
+            a, b = out[i], out[i + 1]
+            try:
+                ok = tbm.booleanOperation(a, b, union)
+            except Exception:
+                ok = False
+            nxt.extend([a] if ok else [a, b])
+        if len(out) % 2:
+            nxt.append(out[-1])
+        if len(nxt) == len(out):
+            break  # nothing joins: keep them apart
+        out = nxt
+    return out, failed
+
+
+def _loop_bodies(pockets, job, z0, z1, say, log):
+    """Solids of the loops: a few big ones, and a pocket that can't be built
+    with the others is retried alone, then with its arcs made of short
+    lines. Returns (bodies, failed)."""
     loops, areas, failed = [], [], 0
-    for loop in job.res.pockets:
+    for loop in pockets:
         loop = _sanitize(loop)
         if loop is None:
             failed += 1
@@ -1036,23 +1070,6 @@ def _tool_bodies(job, z0, z1, say, log):
                 failed += 1
             else:
                 out.append(body)
-    # one body is simplest for Fusion; joining far apart solids is cheap
-    tbm = adsk.fusion.TemporaryBRepManager.get()
-    union = adsk.fusion.BooleanTypes.UnionBooleanType
-    while len(out) > 1:
-        nxt = []
-        for i in range(0, len(out) - 1, 2):
-            a, b = out[i], out[i + 1]
-            try:
-                ok = tbm.booleanOperation(a, b, union)
-            except Exception:
-                ok = False
-            nxt.extend([a] if ok else [a, b])
-        if len(out) % 2:
-            nxt.append(out[-1])
-        if len(nxt) == len(out):
-            break  # nothing joins: keep them apart
-        out = nxt
     return out, failed
 
 
@@ -1283,6 +1300,24 @@ def run(job, operation, depth, name, fast=True, progress=None, log=None):
                         sk.isVisible = False
                     except Exception:
                         pass
+        if job.res.holes:
+            # the mirrored holes: a sketch of their own, always cut through
+            say('Adding the mirrored holes', n, n)
+            sk = _new_sketch(comp, face, name + ' - mirrored holes')
+            made.append(sk)
+            failed += draw_pockets(sk, job.res.holes, _sketch_mapper(sk, job), arc_rule)
+            if operation != 'sketch':
+                cut = cut_pockets(comp, [sk], body, job, True, depth, say)
+                for f in cut:
+                    f.name = name + ' - mirrored holes'
+                if cut:
+                    features = features + cut
+                    try:
+                        sk.isVisible = False
+                    except Exception:
+                        pass
+                else:
+                    failed += len(job.res.holes)
         stats['cut_s'] = time.time() - t1
     except Cancelled:
         for obj in list(reversed(features)) + list(reversed(made)):

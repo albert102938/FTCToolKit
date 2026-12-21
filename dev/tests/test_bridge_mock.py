@@ -1185,6 +1185,33 @@ def test_sliver_edges_in_outline():
     assert bridge.run.last_stats['method'] == 'solid' and failed == 0
 
 
+def test_mirrored_holes_are_cut_through():
+    """The holes added on the other side go through the plate, also when the
+    pockets are cut to a depth; the sketch way draws and cuts them too."""
+    from sample_plates import rounded_rect, circle
+    plate_m = _frame((3.0, -2.0, 5.0), 0.5, 0.3)
+    o, x, y, z = plate_m.cs
+    sketch_m = Matrix(plate_m.apply((4.0, -7.0, 0.0)), x, y, z)
+    outer = rounded_rect(0, 0, 16, 10, 0.5)
+    holes = [circle((4, 7), 0.7), circle((2, 2), 0.2), circle((14, 2), 0.2)]
+    s = engine.Settings(style='truss', mirror_holes='one')
+    for op, depth in (('through', 0.0), ('depth', 0.3)):
+        face = _solid_face(plate_m, outer, holes, sketch_m)
+        job = bridge.Job(face, [], s)
+        assert len(job.res.holes) == 1
+        sketches, feats, failed = bridge.run(job, op, depth, 'AP')
+        assert bridge.run.last_stats['method'] == 'solid' and failed == 0
+        vol = sum(t.temp.volume for t in feats[1].input.tools)
+        full = bridge._depth_along(face.body, job.frame) + 2 * bridge.SOLID_MARGIN
+        h = full if op == 'through' else depth + bridge.SOLID_MARGIN
+        want = _pocket_area(job) * h + math.pi * 0.49 * full
+        assert abs(vol - want) < 0.01 * want, (op, vol, want)
+    face = _solid_face(plate_m, outer, holes, sketch_m)
+    job = bridge.Job(face, [], s)
+    sketches, feats, failed = bridge.run(job, 'sketch', 0.0, 'AP', fast=False)
+    assert failed == 0 and sketches[-1].name.endswith('mirrored holes')
+
+
 if __name__ == '__main__':
     test_roundtrip()
     test_svg_import()
@@ -1193,6 +1220,7 @@ if __name__ == '__main__':
     test_stop_removes_everything()
     test_solid_cut()
     test_solid_cut_to_depth()
+    test_mirrored_holes_are_cut_through()
     test_solid_cut_falls_back_pocket_by_pocket()
     test_refused_combine_falls_back_to_sketches()
     test_stop_while_building_adds_nothing()

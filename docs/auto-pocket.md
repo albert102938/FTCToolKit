@@ -99,6 +99,7 @@ Not sure? Start with **Truss** for plates with bearings and gears, and
 | **Smoothing passes** | Voronoi and Truss: more passes make the cells more even. |
 | **Min angle between ribs** | Truss only, default 35°: ribs that would meet at a sharper angle are left out, because the fillets between them would fill the joint with solid material. 0 keeps every rib. |
 | **Symmetric pattern on symmetric parts** | If the plate and its holes are mirror symmetric, the pockets are made symmetric too, in every style. Holes a few mm off their mirror place don't stop it: the pattern keeps material round each of them and round its mirror place. The box at the bottom says when a part was found symmetric. |
+| **Mirror the holes** | For a plate whose outline is symmetric but whose holes are not. The holes missing on the other side are added there (blue in the preview) and cut right through the plate, so the part and its pattern become symmetric. A rectangle has two mirror lines: use the one that needs **the fewest new holes**, **the other line**, or **both lines**. A mirrored hole that would run into a hole already there is not cut. Default: *No*. |
 
 ### Keep-out regions
 

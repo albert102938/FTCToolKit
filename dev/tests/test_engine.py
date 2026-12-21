@@ -188,7 +188,8 @@ def test_symmetric_parts():
             for m, n in res.axes:
                 for c, a in cs:
                     q = SYM._mirror(c, m, n)
-                    assert any(G.dist(q, c2) < 0.03 and abs(a - a2) < 0.02 * max(a, a2) + 1e-3
+                    # (the holes of disc60 are 0.07 mm off their mirror places)
+                    assert any(G.dist(q, c2) < 0.03 and abs(a - a2) < 0.03 * max(a, a2) + 1e-3
                                for c2, a2 in cs), (name, st, c)
     # the FTC plate is not symmetric as a whole
     outer, holes = PLATES['ftc']()
@@ -372,6 +373,90 @@ def test_symmetry_with_holes_a_little_off():
     assert not engine.generate(outer, lone, s).axes
 
 
+def test_voronoi_on_the_mirror_line():
+    """Voronoi cells of a symmetric part are symmetric from the start: a rib
+    crosses the mirror line straight or runs along it as one rib; none runs
+    beside it, and no two ribs meet there and leave a bend or a block."""
+    from sample_plates import circle, rounded_rect
+    outer = rounded_rect(-6, 0, 6, 12, 0.3)
+    holes = [circle((x, 9.5), 0.2) for x in (-1.4, 1.4)]
+    op, hp = loop_points(outer), [loop_points(h) for h in holes]
+    cap = []
+    orig = engine._support_pass
+
+    def spy(ctx, entries, hs):
+        cap[:] = [e['poly'] for e in entries if e is not None]
+        return orig(ctx, entries, hs)
+    engine._support_pass = spy
+    try:
+        for rib in (0.3, 0.5):
+            for seed in range(1, 7):
+                s = engine.Settings(style='voronoi', rib=rib, seed=seed)
+                res = engine.generate(outer, holes, s)
+                assert res.axes
+                assert not _bent_nodes(cap, op, hp, s), (rib, seed)
+                on = beside = 0
+                for c in cap:
+                    for i in range(len(c)):
+                        a, b = c[i - 1], c[i]
+                        if not all(0.4 < p[1] < 11.6 for p in (a, b)) or G.dist(a, b) < rib:
+                            continue
+                        near = [abs(p[0]) for p in (a, b)]
+                        if max(near) < 1e-6:
+                            on += 1
+                        elif max(near) < rib:
+                            beside += 1
+                assert not beside, (rib, seed)
+                # cells and ribs take turns on the line: not one long rib
+                along = sum(1 for k in range(200)
+                            if not any(G.point_in_poly((0.0, 0.5 + 11.0 * k / 200), p)
+                                       for p in res.polys))
+                assert along < 170, (rib, seed, along)
+    finally:
+        engine._support_pass = orig
+
+
+def test_mirror_holes():
+    """Holes with no mirror image on a symmetric outline are added on the
+    other side when asked for, and the pattern is symmetric then."""
+    from pocketing import symmetry as SYM
+    from sample_plates import rounded_rect, circle
+    outer = rounded_rect(0, 0, 16, 10, 0.5)
+    holes = [circle((2, 2), 0.2), circle((14, 2), 0.2), circle((4, 7), 0.7),
+             circle((8.05, 8), 0.2), rounded_rect(10, 4, 12, 5, 0.2)]
+    off = engine.generate(outer, holes, engine.Settings(style='truss'))
+    assert not off.axes and not off.holes and any('Mirror the holes' in n for n in off.notes)
+    for style in ('truss', 'voronoi', 'hexagons'):
+        for how, lines, new in (('one', 1, 2), ('other', 1, 4), ('both', 2, 7)):
+            s = engine.Settings(style=style, mirror_holes=how)
+            res = engine.generate(outer, holes, s)
+            # the hole 0.5 mm off the line would run into its own image: not cut
+            assert (len(res.axes), len(res.holes)) == (lines, new), (style, how, len(res.holes))
+            assert engine._symmetric(res.polys, SYM.transforms(res.axes)) and res.pockets
+            every = [loop_points(h) for h in holes] + res.hole_polys
+            for i, a in enumerate(every):
+                assert all(engine._apart(a, b, engine.MIN_WEB) for b in every[:i])
+                # material left all round it
+                assert all(engine._apart(a, p, 0.2) for p in res.polys), (style, how)
+            if how == 'one':
+                assert any(G.dist(G.centroid(h), (12, 7)) < 0.01 for h in res.hole_polys)
+            if how == 'other':
+                assert any(G.dist(G.centroid(h), (4, 3)) < 0.01 for h in res.hole_polys)
+    kinds = sorted(set(pr.kind for lp in res.holes for pr in lp))
+    assert kinds == ['arc', 'circle', 'line'], kinds
+    for lp, hp in zip(res.holes, res.hole_polys):
+        for i, pr in enumerate(lp):
+            if pr.kind != 'circle':
+                assert G.dist(lp[i - 1].b, pr.a) < 1e-9
+    # already symmetric, or an outline that is not: nothing is added
+    res = engine.generate(outer, holes[:2], engine.Settings(style='truss', mirror_holes='one'))
+    assert res.axes and not res.holes
+    odd, oh = PLATES['ftc']()
+    res = engine.generate(odd, oh, engine.Settings(style='truss', size=3.0, mirror_holes='one'))
+    assert not res.holes and any('not symmetric' in n for n in res.notes)
+    assert SYM.outline_axes(loop_points(outer))
+
+
 def test_arcs_run_through_their_ends():
     """Every arc of a pocket, as it goes to Fusion, starts and ends exactly
     on its own circle: otherwise the cut plate has edges that miss each
@@ -491,6 +576,8 @@ if __name__ == '__main__':
     test_hole_by_the_edge_joined_to_it()
     test_arcs_run_through_their_ends()
     test_symmetry_with_holes_a_little_off()
+    test_voronoi_on_the_mirror_line()
+    test_mirror_holes()
     print('hole by the edge ok')
     test_spline_outline()
     print('splines ok')

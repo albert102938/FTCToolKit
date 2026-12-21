@@ -23,7 +23,7 @@ from . import geom as G
 from . import boolean as B
 from . import patterns as P
 from . import symmetry as SYM
-from .prims import loop_to_prims, fillet_loop, prims_polygon, clean_loop
+from .prims import loop_to_prims, fillet_loop, prims_polygon, clean_loop, Line, Arc, Circle
 
 
 class Piece(object):
@@ -56,6 +56,10 @@ class Settings(object):
         self.fill = True          # merge cells so no solid blocks are left
         self.rib_angle = 35.0     # deg truss: least angle between ribs at a node
         self.symmetry = True      # mirror the pattern on symmetric parts
+        # holes whose mirror image is missing on a symmetric outline are added
+        # on the other side: '' (no), 'one' (about the line that needs the
+        # fewest), 'other' (about the line across it), 'both'
+        self.mirror_holes = ''
         self.origin_shift = (0.0, 0.0)  # lattice shift off the mirror lines, in cells
         self.tol = 0.0005         # cm  arc polygonisation tolerance
         for k, v in kw.items():
@@ -79,6 +83,8 @@ class Result(object):
         self.warnings = []
         self.notes = []        # information only (e.g. a changed setting)
         self.axes = []         # mirror lines of a symmetric part
+        self.holes = []        # holes to cut besides the pockets (mirrored ones)
+        self.hole_polys = []   # the same, polygonised for the preview
         self.reasons = {}
 
     @property
@@ -251,10 +257,13 @@ def _anchors(holes, s, gap=None):
     return big, clusters
 
 
-def _edge_bridge(h, m, outer_pts, s, out, disks):
+def _edge_bridge(h, m, outer_pts, s, out, disks, transforms=()):
     """A hole whose material ring nearly reaches the frame is joined to it
     by a rib, straight to the nearest point of the edge: the strip of pocket
-    left between them is too narrow to hold the hole well on its own."""
+    left between them is too narrow to hold the hole well on its own. On a
+    symmetric part (``transforms``: its mirror maps) the mirror images of
+    the rib are added too: a hole midway between two edges is joined to
+    both."""
     c, r = _hole_circle(h)
     if not G.point_in_poly(c, outer_pts):
         return
@@ -264,13 +273,18 @@ def _edge_bridge(h, m, outer_pts, s, out, disks):
     gap = G.dist(c, q) - r - m - s.border
     if gap < max(s.min_pocket, 2 * s.rib):
         _stadium(c, q, s.rib * 0.5, s.tol, out, disks)
+        for T in transforms:
+            if G.dist(T(c), c) > 0.03 or G.dist(T(q), q) > 0.03:
+                _stadium(T(c), T(q), s.rib * 0.5, s.tol, out, disks)
 
 
-def snap_to_holes(cells, holes, size, reach):
+def snap_to_holes(cells, holes, size, reach, axes=()):
     """Voronoi: a small hole (centre, radius) next to a node where ribs
     meet, but not on it, gets the node moved onto its centre; the move fades
     out over about a cell, so the cells around stay a tiling. ``reach``:
-    how far from the hole's edge a node is still taken."""
+    how far from the hole's edge a node is still taken. On a symmetric part
+    (``axes``: its mirror lines) a hole on a line takes a node on that line,
+    and the others leave those alone, so the cells stay symmetric."""
     count = {}
     verts = {}
     for _kind, poly in cells:
@@ -282,8 +296,13 @@ def snap_to_holes(cells, holes, size, reach):
     pins = [c for c, _r in holes]
     moves = []
     used = set()
+
+    def lines(p, tol):
+        return [abs(G.dot(G.sub(p, m), n)) < tol for m, n in axes]
     for c, r in holes:
-        best = min(nodes, key=lambda v: G.dist(v, c), default=None)
+        lc = lines(c, 0.03)
+        best = min((v for v in nodes if not axes or lines(v, 1e-6) == lc),
+                   key=lambda v: G.dist(v, c), default=None)
         if best is None or _vkey(best) in used:
             continue
         d = G.dist(best, c)
@@ -666,6 +685,22 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
     outer = normalize_loop(list(outer))
     holes = [normalize_loop(list(h)) for h in holes]
     keepouts = [normalize_loop(list(k)) for k in keepouts]
+    added = None
+    hint = []
+    if s.symmetry and s.mirror_holes and holes:
+        added = _mirror_missing(outer, holes, keepouts, s)
+        if added is None:
+            hint = ['The outline is not symmetric, so no holes were mirrored.']
+        else:
+            holes = holes + added[0] + added[1]
+            keepouts = keepouts + added[2]
+            if added[0]:
+                hint = ['%s added: the mirror image%s of the ones that are there.' % (
+                    _count(len(added[0]), 'hole'), '' if len(added[0]) == 1 else 's')]
+            if added[1]:
+                hint.append('%s would run into a hole that is there: not cut, the '
+                            'pattern only keeps material round it.'
+                            % _count(len(added[1]), 'mirrored hole'))
     twins = _mirror_twins(outer, holes, s) if s.symmetry else []
     holes = holes + twins
     res = _generate(outer, holes, s, keepouts, max_cells)
@@ -704,6 +739,25 @@ def generate(outer, holes, s, keepouts=(), max_cells=6000):
             'pattern keeps material round both places.' % (
                 len(twins), '' if len(twins) == 1 else 's',
                 'is' if len(twins) == 1 else 'are', 'its' if len(twins) == 1 else 'their')]
+    if s.symmetry and not s.mirror_holes and holes and not best.axes:
+        op = loop_points(outer)
+        if G.signed_area(op) < 0:
+            op.reverse()
+        pts = [loop_points(h) for h in holes]
+        missing = [len(SYM.without_image(pts, *a)) for a in SYM.outline_axes(op)]
+        if missing:
+            hint = ['The outline is symmetric, but %s no mirror image. For a symmetric '
+                    'pattern, set <b>Mirror the holes</b>.' % (
+                        '1 hole has' if min(missing) == 1 else '%d holes have' % min(missing))]
+            if min(missing) == 0:
+                hint = []
+    best.notes = best.notes + hint
+    if added is not None and not best.warnings:
+        for h in added[0]:
+            loop = _pieces_loop(h)
+            if loop is not None:
+                best.holes.append(loop)
+                best.hole_polys.append(loop_points(h))
     best.seconds = time.time() - t0
     return best
 
@@ -733,6 +787,76 @@ def _mirror_twins(outer, holes, s):
         return []
     m, n, idx = found
     return [[_mirror_piece(pc, m, n) for pc in reversed(holes[i])] for i in idx]
+
+
+MIN_WEB = 0.1   # cm: least material between a mirrored hole and another hole
+
+
+def _apart(a, b, gap):
+    """The polygons do not overlap and are at least ``gap`` apart."""
+    ba, bb = G.bbox(a), G.bbox(b)
+    if not G.bbox_overlap(ba, bb, gap):
+        return True
+    if G.point_in_poly(a[0], b) or G.point_in_poly(b[0], a):
+        return False
+    return (min(G.poly_boundary_dist(p, b) for p in a) >= gap
+            and min(G.poly_boundary_dist(p, a) for p in b) >= gap)
+
+
+def _mirror_missing(outer, holes, keepouts, s):
+    """The holes to add so that a part with a symmetric outline is symmetric
+    as a whole: (holes to cut, holes only to keep material round, keep-outs),
+    the last two for mirror images that would run into a hole that is there.
+    None when the outline is not symmetric."""
+    outer_pts = loop_points(outer)
+    if G.signed_area(outer_pts) < 0:
+        outer_pts.reverse()
+    lines = SYM.outline_axes(outer_pts)
+    if not lines:
+        return None
+    pts = [loop_points(h) for h in holes]
+    lines.sort(key=lambda a: len(SYM.without_image(pts, *a)))
+    use = lines[:1]
+    across = [a for a in lines[1:] if abs(G.dot(a[1], use[0][1])) < 1e-3][:1]
+    if s.mirror_holes == 'other':
+        use = across or use
+    elif s.mirror_holes == 'both':
+        use = use + across
+    cut, keep, ko = [], [], []
+    for m, n in use:
+        every = list(holes) + cut + keep
+        for i in SYM.without_image([loop_points(h) for h in every], m, n):
+            new = [_mirror_piece(pc, m, n) for pc in reversed(every[i])]
+            np = loop_points(new)
+            real = i < len(holes) + len(cut)
+            if real and all(_apart(np, loop_points(h), MIN_WEB) for h in list(holes) + cut):
+                cut.append(new)
+            else:
+                keep.append(new)
+        every = list(keepouts) + ko
+        for i in SYM.without_image([loop_points(k) for k in every], m, n):
+            ko.append([_mirror_piece(pc, m, n) for pc in reversed(every[i])])
+    return cut, keep, ko
+
+
+def _pieces_loop(pieces):
+    """A hole's boundary as the lines, arcs and circles a pocket has."""
+    if len(pieces) == 1 and pieces[0].kind == 'circle':
+        return [Circle(pieces[0].center, pieces[0].radius)]
+    out = []
+    n = len(pieces)
+    for i, pc in enumerate(pieces):
+        a, b = pc.pts[0], pieces[(i + 1) % n].pts[0]
+        if pc.kind == 'arc':
+            out.append(Arc(a, b, pc.center, pc.radius, _arc_info(pc)[1]))
+            continue
+        run = [a] + list(pc.pts[1:-1]) + [b]
+        out.extend(Line(p, q) for p, q in zip(run, run[1:]) if G.dist(p, q) > 1e-9)
+    return clean_loop(out)
+
+
+def _count(k, what):
+    return '%d %s%s' % (k, what, '' if k == 1 else 's')
 
 
 # below this share of the plate pocketed, smaller pocket sizes are tried
@@ -767,13 +891,17 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     disks = set()
     band_shapes(outer, s.border, tol, shapes, disks)
     all_holes = list(holes) + list(keepouts)
+    axes = []
+    if s.symmetry:
+        axes = SYM.find_axes(outer_pts, [loop_points(h) for h in all_holes])
+    res.axes = axes
     for hi, h in enumerate(all_holes):
         m = hole_margin(h, s) if hi < len(holes) else s.boss
         shapes.append(hole_shape(h, m, tol))
         if not (len(h) == 1 and h[0].kind == 'circle'):
             band_shapes(h, m, tol, shapes, disks)
         if hi < len(holes):
-            _edge_bridge(h, m, outer_pts, s, shapes, disks)
+            _edge_bridge(h, m, outer_pts, s, shapes, disks, SYM.transforms(axes))
     outer_shape = B.Shape(outer_pts)
 
     big, small = _anchors(all_holes, s)
@@ -786,10 +914,6 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     # a part symmetric about one or two lines gets a symmetric pattern; the
     # lattice is centred on the mirror line(s), so it is symmetric already
     # and mirroring cuts as few cells as possible
-    axes = []
-    if s.symmetry:
-        axes = SYM.find_axes(outer_pts, [loop_points(h) for h in all_holes])
-    res.axes = axes
     ctx_axes = axes
     on_axis = [b for b in big if axes and all(abs(G.dot(G.sub(b[0], m), n)) < 1e-3 for m, n in axes)]
     if on_axis:
@@ -827,11 +951,13 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
             cells = P.pentagons(outer_pts, s.size, origin, s.angle)
         elif st == 'voronoi':
             cells = P.voronoi(outer_pts, s.size, s.angle, big + small, s.seed,
-                              s.randomness, s.relax, s.boss, _satellites(all_holes, s, big))
+                              s.randomness, s.relax, s.boss, _satellites(all_holes, s, big),
+                              axes, ctx.transforms)
+            cells = P.join_near_nodes(cells, s.rib * 1.2)
             # small holes near a node where ribs meet: the node onto them
             cells = snap_to_holes(cells, [_hole_circle(h) for h in all_holes
                                           if _hole_circle(h)[1] < s.hub_min_r],
-                                  s.size, s.boss + s.rib * 1.5)
+                                  s.size, s.boss + s.rib * 1.5, axes)
         elif st == 'truss':
             cells = P.truss(outer_pts, [loop_points(h) for h in holes], s.size,
                             tb + ts, s.seed, s.relax, s.boss, s.rib,
@@ -891,6 +1017,7 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
     # --- every hole held by at least two ribs ------------------------------
     _support_pass(ctx, entries, all_holes)
 
+    pockets = []
     for e in entries:
         if e is None:
             continue
@@ -903,9 +1030,11 @@ def _generate(outer, holes, s, keepouts=(), max_cells=6000):
                 res.dropped += 1
                 res.reasons['tiny'] = res.reasons.get('tiny', 0) + 1
                 continue
-            res.pockets.append(fl)
-            res.polys.append(fpoly)
-            res.pocket_area += a
+            pockets.append((fl, fpoly, a))
+    for fl, fpoly, a in _even_sides(axes, pockets, s, [_hole_circle(h) for h in all_holes]):
+        res.pockets.append(fl)
+        res.polys.append(fpoly)
+        res.pocket_area += a
     res.seconds = time.time() - t0
     return res
 
@@ -1212,6 +1341,127 @@ def _support_pass(ctx, entries, holes):
                 break
 
 
+def _mirror_loop(loop, m, n):
+    def T(p):
+        return SYM.mirror_point(p, m, n)
+    out = []
+    for pr in reversed(loop):
+        if pr.kind == 'circle':
+            out.append(Circle(T(pr.c), pr.r))
+        elif pr.kind == 'arc':
+            # mirrored and run the other way round: the same sweep
+            out.append(Arc(T(pr.b), T(pr.a), T(pr.c), pr.r, pr.sweep))
+        else:
+            out.append(Line(T(pr.b), T(pr.a)))
+    return out
+
+
+def _half_loop(loop, m, n):
+    """The part of a loop of lines and arcs on the side dot(p - m, n) > 0,
+    where it crosses the line exactly twice; else None."""
+    def d(p):
+        return G.dot(G.sub(p, m), n)
+    parts = []
+    for pr in loop:
+        cuts = []
+        if pr.kind == 'line':
+            da, db = d(pr.a), d(pr.b)
+            if da * db < 0:
+                cuts = [G.lerp(pr.a, pr.b, da / (da - db))]
+        elif pr.kind == 'arc':
+            h = -d(pr.c)
+            if abs(h) < pr.r:
+                w = math.sqrt(pr.r * pr.r - h * h)
+                foot = G.add(pr.c, G.mul(n, h))
+                L = pr.length()
+                for sg in (-1.0, 1.0):
+                    q = G.add(foot, G.mul((-n[1], n[0]), sg * w))
+                    t = pr.param(q)
+                    if 1e-9 < t < L - 1e-9:
+                        cuts.append(q)
+                cuts.sort(key=pr.param)
+        else:
+            return None
+        pts = [pr.a] + cuts + [pr.b]
+        for a, b in zip(pts, pts[1:]):
+            if G.dist(a, b) > 1e-9:
+                parts.append(Line(a, b) if pr.kind == 'line' else pr.with_ends(a, b))
+
+    def mid(pr):
+        return G.lerp(pr.a, pr.b, 0.5) if pr.kind == 'line' else pr.mid()
+    side = [d(mid(pr)) > 0 for pr in parts]
+    k = len(parts)
+    starts = [i for i in range(k) if side[i] and not side[i - 1]]
+    if len(starts) != 1:
+        return None
+    out = []
+    i = starts[0]
+    while side[i % k] and len(out) < k:
+        out.append(parts[i % k])
+        i += 1
+    if abs(d(out[0].a)) > 1e-6 or abs(d(out[-1].b)) > 1e-6:
+        return None
+    return out
+
+
+def _even_across(pk, m, n, s):
+    """A pocket on a mirror line made symmetric, if it is not: the fillets
+    of its corners are cut one after the other, and with little room the
+    first ones win. The bigger half and its mirror image."""
+    loop, poly, _a = pk
+    c = G.centroid(poly)
+    if abs(G.dot(G.sub(c, m), n)) < 5e-3:
+        return pk
+    halves = []
+    for nn in (n, (-n[0], -n[1])):
+        half = _half_loop(loop, m, nn)
+        if half is None:
+            return pk
+        whole = half + _mirror_loop(half, m, nn)
+        for i in range(len(whole)):     # meet exactly on the line
+            a, b = whole[i - 1], whole[i]
+            if G.dist(a.b, b.a) > 1e-6:
+                return pk
+        fl = fillet_loop(whole, s.corner_radius, s.tol) or whole
+        fpoly = prims_polygon(fl, s.tol)
+        halves.append((fl, fpoly, abs(G.signed_area(fpoly))))
+    return max(halves, key=lambda h: h[2])
+
+
+def _even_sides(axes, pockets, s, holes=()):
+    """The pockets (loop, polygon, area) of a symmetric part, exactly
+    symmetric: the ones on the side of each mirror line where more was
+    pocketed, and their mirror images. (A pocket just big enough to cut on
+    one side can come out a hair too small on the other.) Where a hole
+    (centre, radius) and its partner are not quite mirror images, the
+    pockets are left as they are, each keeping its distance to its own
+    hole; only those with no partner at all are left out."""
+    for m, n in axes:
+        if any(min(G.dist(SYM.mirror_point(c, m, n), c2) + abs(r - r2) for c2, r2 in holes) > 1e-3
+               for c, r in holes):
+            bbs = [(pk[1], G.bbox(pk[1])) for pk in pockets]
+
+            def partner(poly):
+                c = G.centroid(poly)
+                q = SYM.mirror_point(c, m, n)
+                return not G.point_in_poly(c, poly) or any(
+                    bb[0] <= q[0] <= bb[2] and bb[1] <= q[1] <= bb[3] and G.point_in_poly(q, p)
+                    for p, bb in bbs)
+            pockets = [pk for pk in pockets if partner(pk[1])]
+            continue
+        plus, minus, across = [], [], []
+        for pk in pockets:
+            d = [G.dot(G.sub(p, m), n) for p in pk[1]]
+            (plus if min(d) > 0 else minus if max(d) < 0 else across).append(pk)
+        side = plus if sum(p[2] for p in plus) >= sum(p[2] for p in minus) - 1e-6 else minus
+        other = [(_mirror_loop(lp, m, n), [SYM.mirror_point(p, m, n) for p in reversed(poly)], a)
+                 for lp, poly, a in side]
+        even = [_even_across(pk, m, n, s) for pk in across]
+        if all(_apart(o[1], c[1], s.rib * 0.9) for o in other for c in even):
+            pockets = side + other + even
+    return pockets
+
+
 def _symmetric(polys, transforms):
     """Every polygon has a mirror twin (same centroid and area) under each
     of the part's mirror maps."""
@@ -1278,6 +1528,23 @@ def _straighten_pass(ctx, entries, holes):
                             ctx.transforms, same)
         if set(_poly_key(c) for _kd, c in cells) == set(_poly_key(c) for _kd, c in before):
             break
+
+    # a rib that still bends (no room for a straight one or a third rib with
+    # good angles): narrower angles and thinner pockets are better than that
+    for ang, share in ((25.0, 0.7), (15.0, 0.4), (8.0, 0.15)):
+        if not P.bent_ribs(cells, op, hp, edge, s.boss + s.rib * 0.5):
+            break
+        for _round in range(3):
+            before = cells
+            a2 = min(min_ang, math.radians(ang))
+            cells, _n = P.straighten(cells, op, hp, edge, s.boss + s.rib * 0.5, a2, min_r * share,
+                                     s.rib * 0.1, ctx.transforms)
+            if not same(before, cells):
+                cells = before
+            cells = P.fix_kinks(cells, op, hp, a2, min_r * share, s.rib * 0.75, edge,
+                                ctx.transforms, same)
+            if set(_poly_key(c) for _kd, c in cells) == set(_poly_key(c) for _kd, c in before):
+                break
 
     old = {_poly_key(e['poly']): e for e in live}
     out = []
@@ -1680,7 +1947,14 @@ def _tool_reach(ctx, lpoly):
                 if not _inside(fpoly, lpoly, tol * 10 + ctx.scale * 1e-7):
                     continue
                 out.append((prims, fpoly, area))
-    return out
+    # two parts joined by a neck the tool cannot pass can overlap there, or
+    # leave a sliver between them: only the bigger one is cut
+    out.sort(key=lambda o: -o[2])
+    keep = []
+    for o in out:
+        if all(_apart(o[1], k[1], s.rib * 0.5) for k in keep):
+            keep.append(o)
+    return keep
 
 
 def min_width(s):

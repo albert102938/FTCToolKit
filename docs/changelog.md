@@ -4,6 +4,21 @@
 
 ## Next version (not released yet)
 
+* **Auto Pocket, symmetric Voronoi:** on a symmetric plate the Voronoi
+  cells are now laid out symmetrically from the start, instead of being cut
+  down the middle and mirrored. So there are no more double-width ribs or
+  solid lumps on the centre line, and ribs no longer bend there: each one
+  crosses it straight or runs along it as a single rib.
+* **Auto Pocket, mirror the holes:** new option for plates with a symmetric
+  outline but holes on one side only. It adds the missing holes on the
+  other side, so the whole plate and its pattern are symmetric. See
+  [Pattern options](auto-pocket.md#pattern-options).
+* **Auto Pocket, straight ribs:** a few ribs could still bend halfway, next
+  to a big hole, near the edge or where there was little room. Those are
+  straightened too now, in every pattern.
+* **Auto Pocket, both halves the same:** the pockets on the two sides of a
+  symmetric plate are exact mirror images, and a hole midway between two
+  edges is joined to both.
 * **Export, hide the picked parts:** tick *Hide picked parts* and each part
   disappears as you pick it (and is no longer drawn as selected), so the
   rest of the robot is easier to see and click; the dialog counts the

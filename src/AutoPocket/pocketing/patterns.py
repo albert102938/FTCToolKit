@@ -155,13 +155,23 @@ def _ring_radius(anchor_r, size, margin):
     return max(anchor_r + margin + size * 0.45, size * 0.6)
 
 
-def _aim_ring(c, k0, a_rand, sats):
+def _aim_ring(c, k0, a_rand, sats, on=()):
     """Number of seeds and start angle of the seed ring around the hole at
     ``c`` so that its ribs (between neighbouring seeds) run through the
     small holes ``sats`` next to it: (k, a0, the satellites a rib runs
-    through)."""
+    through). ``on``: directions of the mirror lines through ``c``; the
+    ring is then its own mirror image."""
+    def starts(k):
+        # the ring angles that are symmetric about the line(s): a seed on
+        # it, or a rib along it
+        if len(on) > 1 and k % 2:
+            return []
+        return [on[0], on[0] + math.pi / k]
     if not sats:
-        return k0, a_rand, []
+        if not on:
+            return k0, a_rand, []
+        k = k0 + 1 if len(on) > 1 and k0 % 2 else k0
+        return k, starts(k)[0 if a_rand < math.pi else 1], []
     th = [math.atan2(p[1] - c[1], p[0] - c[0]) for p in sats]
 
     def off(t, k, a0):
@@ -171,8 +181,7 @@ def _aim_ring(c, k0, a_rand, sats):
         return min(x, step - x)
     best = None
     for k in range(3, 9):
-        for t in th:
-            a0 = t - math.pi / k
+        for a0 in (starts(k) if on else [t - math.pi / k for t in th]):
             offs = [off(t2, k, a0) for t2 in th]
             score = sum(min(o, math.radians(30)) for o in offs) + 0.08 * abs(k - k0)
             if best is None or score < best[0]:
@@ -181,38 +190,116 @@ def _aim_ring(c, k0, a_rand, sats):
     return k, a0, [p for p, o in zip(sats, offs) if o < math.radians(6)]
 
 
-def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin, satellites=()):
+class _Folds(object):
+    """The mirror line(s) of a symmetric part, for patterns that are made
+    symmetric from the start: points on one side of the line(s) stand for
+    themselves and their mirror images."""
+
+    def __init__(self, axes, transforms):
+        self.axes = list(axes)
+        self.transforms = list(transforms)
+
+    def side(self, p):
+        """``p`` is on the side the pattern is worked out on."""
+        return all(G.dot(G.sub(p, m), n) > -1e-9 for m, n in self.axes)
+
+    def onto(self, p, reach):
+        """``p`` moved onto every line it is closer to than ``reach``."""
+        for m, n in self.axes:
+            d = G.dot(G.sub(p, m), n)
+            if abs(d) < reach:
+                p = (p[0] - d * n[0], p[1] - d * n[1])
+        return p
+
+    def lines_at(self, p, tol=1e-6):
+        """Directions (angles) of the lines ``p`` lies on."""
+        return [math.atan2(n[0], -n[1]) for m, n in self.axes
+                if abs(G.dot(G.sub(p, m), n)) < tol]
+
+    def images(self, p):
+        """``p`` and its mirror images, each once."""
+        out = [p]
+        for T in self.transforms:
+            q = T(p)
+            if all(G.dist(q, o) > 1e-6 for o in out):
+                out.append(q)
+        return out
+
+
+def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin, satellites=(),
+            axes=(), transforms=()):
     """Voronoi cells around the ``anchors`` (centre, radius): each anchor
     hole sits where ribs meet. ``satellites``: small holes so close to an
     anchor that they get no seeds of their own; the anchor's ring is turned
-    so that one of its ribs runs straight through each one it can."""
+    so that one of its ribs runs straight through each one it can.
+
+    On a symmetric part (``axes``: its mirror lines, ``transforms``: its
+    mirror maps) the seeds are symmetric, so the cells are too: every rib
+    crosses a mirror line straight, or runs along it as one rib. (Cells
+    mirrored afterwards meet their mirror images at an angle, or leave two
+    ribs side by side.)"""
     rng = random.Random(seed)
     spacing = size * math.sqrt(2.0 / SQ3)
     bb = G.bbox(outer_pts)
     pad = spacing * 1.5
     box = (bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad)
-    free = _hex_points(box, spacing, rng, randomness)
-    cxy = ((bb[0] + bb[2]) * 0.5, (bb[1] + bb[3]) * 0.5)
-    if angle:
-        free = [G.rotate(p, angle, cxy) for p in free]
+    if axes:
+        # rows across the (first) mirror line, every other one with a seed
+        # on it: cells and ribs take turns there
+        m, n = axes[0]
+        R = max(G.dist(m, (x, y)) for x in (box[0], box[2]) for y in (box[1], box[3]))
+        half = spacing * math.ceil(R / spacing)
+        rows = spacing * SQ3 * math.ceil(R / (spacing * SQ3))
+        turn = math.atan2(n[1], n[0]) + angle
+        free = [G.add(m, G.rotate(p, turn)) for p in
+                _hex_points((-half, -rows, half, rows), spacing, rng, randomness)]
+        free = [p for p in free if box[0] <= p[0] <= box[2] and box[1] <= p[1] <= box[3]]
+    else:
+        free = _hex_points(box, spacing, rng, randomness)
+        cxy = ((bb[0] + bb[2]) * 0.5, (bb[1] + bb[3]) * 0.5)
+        if angle:
+            free = [G.rotate(p, angle, cxy) for p in free]
+    fold = _Folds(axes, transforms)
 
     fixed = []
     keep_out = []  # (center, radius) free seeds must stay out of
     placed = []
     plan = []
     skipped = []
-    for c, r in sorted(anchors, key=lambda a: -a[1]):
+    satellites = list(satellites)
+    todo = sorted(anchors, key=lambda a: -a[1])
+    for c, r in todo:
+        if axes:
+            if not fold.side(fold.onto(c, 0.03)):
+                continue    # its mirror image stands for it
+            c = fold.onto(c, 0.03)
         rho = _ring_radius(r, size, margin)
         # stay clear of rings already placed around neighbouring holes so the
         # hole centre is still a Voronoi vertex (ribs meet in the middle)
         for pc, pr in placed:
             rho = min(rho, G.dist(c, pc) - pr * 1.1)
+        for q in fold.images(c)[1:]:
+            rho = min(rho, G.dist(c, q) / 2.1)
         if rho < r + margin * 0.5 or rho < spacing * 0.25:
-            skipped.append(c)     # too close to a bigger one: a rib of it runs through
-            continue
-        placed.append((c, rho))
+            c2 = fold.onto(c, spacing * 0.6)
+            r2 = r + G.dist(c, c2)
+            rho2 = _ring_radius(r2, size, margin)
+            for pc, pr in placed:
+                rho2 = min(rho2, G.dist(c2, pc) - pr * 1.1)
+            for q in fold.images(c2)[1:]:
+                rho2 = min(rho2, G.dist(c2, q) / 2.1)
+            if c2 != c and rho2 >= r2 + margin * 0.5:
+                # a hole and its mirror image too close together for a ring
+                # each: one ring round the two, with a rib through both
+                satellites.extend(fold.images(c))
+                c, r, rho = c2, r2, rho2
+            else:
+                skipped.extend(fold.images(c))  # too close to a bigger one: a rib of it runs through
+                continue
+        for q in fold.images(c):
+            placed.append((q, rho))
         plan.append((c, r, rho, rng.random() * 2 * math.pi))
-    satellites = list(satellites) + skipped
+    satellites += skipped
     for c, r, rho, a_rand in plan:
         k = int(round(2 * math.pi * rho / spacing))
         k = max(3, min(8, k))
@@ -220,14 +307,21 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin, sa
         # other ring)
         sats = [p for p in satellites
                 if G.dist(p, c) < rho + spacing
-                and min(placed, key=lambda a: G.dist(p, a[0]) - a[1])[0] == c]
-        k, a0, aimed = _aim_ring(c, k, a_rand, sats)
+                and G.dist(min(placed, key=lambda a: G.dist(p, a[0]) - a[1])[0], c) < 1e-9]
+        k, a0, aimed = _aim_ring(c, k, a_rand, sats, fold.lines_at(c))
         ring = []
         for m in range(k):
             a = a0 + 2 * math.pi * m / k
             ring.append((c[0] + rho * math.cos(a), c[1] + rho * math.sin(a)))
-        fixed.extend(ring)
-        keep_out.append((c, rho * 1.08))
+
+        def add(pts):
+            for p in pts:
+                for q in fold.images(p):
+                    if not axes or all(G.dist(q, f) > 1e-6 for f in fixed):
+                        fixed.append(q)
+        add(ring)
+        for q in fold.images(c):
+            keep_out.append((q, rho * 1.08))
         # a pair of seeds on both sides of each aimed small hole carries the
         # rib on through it (unless the ring's own seeds already do)
         w = spacing * 0.5
@@ -236,27 +330,89 @@ def voronoi(outer_pts, size, angle, anchors, seed, randomness, relax, margin, sa
             nrm = (-u[1], u[0])
             pair = [G.add(p, G.mul(nrm, w)), G.add(p, G.mul(nrm, -w))]
             if all(G.dist(q, f) > spacing * 0.4 for q in pair for f in fixed):
-                fixed.extend(pair)
-            keep_out.append((p, w * 1.1))
+                add(pair)
+            for q in fold.images(p):
+                keep_out.append((q, w * 1.1))
+    # a free seed near a mirror line goes onto it: it and its mirror image
+    # would make two thin cells side by side
+    near = spacing * 0.3
+
+    def settle(p):
+        return fold.onto(p, near) if axes else p
+    free = [p for p in map(settle, free) if fold.side(p)]
     free = [p for p in free if all(G.dist(p, c) > r + spacing * 0.3 for c, r in keep_out)]
 
-    seeds = fixed + free
+    def spread(pts):
+        return [q for p in pts for q in fold.images(p)]
     nfix = len(fixed)
     for _ in range(max(0, int(relax))):
+        seeds = fixed + spread(free)
         cells = delaunay.voronoi_cells(seeds, box, spacing)
-        new = list(seeds[:nfix])
-        for k in range(nfix, len(seeds)):
+        new = []
+        k = nfix
+        for old in free:
             poly = cells[k]
-            p = G.centroid(poly) if poly else seeds[k]
+            k += len(fold.images(old))
+            p = G.centroid(poly) if poly else old
             for c, r in keep_out:
                 d = G.dist(p, c)
                 if d < r:
                     v = G.norm(G.sub(p, c)) if d > 1e-12 else (1.0, 0.0)
                     p = G.add(c, G.mul(v, r))
-            new.append(p)
-        seeds = new
-    cells = delaunay.voronoi_cells(seeds, box, spacing)
+            new.append(settle(p) if fold.side(p) else fold.onto(p, spacing))
+        free = new
+    cells = delaunay.voronoi_cells(fixed + spread(free), box, spacing)
     return [('poly', c) for c in cells if len(c) >= 3]
+
+
+def join_near_nodes(cells, reach):
+    """Nodes closer together than ``reach`` become one, in their middle:
+    where two nodes are less than about a rib apart, the ribs meeting there
+    run into each other and leave a block of material."""
+    pos = {}
+    parent = {}
+
+    def find(v):
+        while parent[v] != v:
+            parent[v] = parent[parent[v]]
+            v = parent[v]
+        return v
+    edges = {}
+    for _kd, c in cells:
+        for i, p in enumerate(c):
+            v = _pkey(p)
+            pos[v] = p
+            parent.setdefault(v, v)
+        for i in range(len(c)):
+            a, b = _pkey(c[i - 1]), _pkey(c[i])
+            if a != b:
+                edges[(min(a, b), max(a, b))] = G.dist(c[i - 1], c[i])
+    short = [e for e, L in edges.items() if L < reach]
+    if not short:
+        return cells
+    for a, b in short:
+        parent[find(a)] = find(b)
+    groups = {}
+    for v in pos:
+        groups.setdefault(find(v), []).append(v)
+    to = {}
+    for g in groups.values():
+        if len(g) == 1:
+            continue
+        g.sort()
+        mid = (sum(pos[v][0] for v in g) / len(g), sum(pos[v][1] for v in g) / len(g))
+        if max(G.dist(pos[v], mid) for v in g) > reach:
+            continue    # a long string of them: not one node
+        for v in g:
+            to[v] = mid
+    out = []
+    for kd, c in cells:
+        c2 = G.dedupe([to.get(_pkey(p), p) for p in c], 1e-9)
+        if len(c2) >= 3 and abs(G.signed_area(c2)) > 1e-9:
+            if not _simple(c2) or G.signed_area(c2) * G.signed_area(c) < 0:
+                return cells
+            out.append((kd, c2))
+    return out
 
 
 def truss(outer_pts, holes_pts, size, anchors, seed, relax, margin, rib=0.3, min_h=0.0,
@@ -1345,15 +1501,21 @@ def straighten(cells, outer, holes, edge, ring, min_ang, min_r, flat, transforms
                     if least_angle(at, uu, others) < min(min_ang, old) - 1e-9:
                         return None
                 # inside the plate, clear of every hole it does not start at
-                for t in range(1, 10):
-                    q = G.lerp(A, Bp, t / 10.0)
+                # (a rib that runs out over the edge may end outside it)
+                run = [G.lerp(A, Bp, t / 10.0) for t in range(11)]
+                while run and not inside(run[0]):
+                    run.pop(0)
+                while run and not inside(run[-1]):
+                    run.pop()
+                for q in run:
                     if not inside(q) and G.poly_boundary_dist(q, outer) >= edge:
                         return None
                 sb = G.bbox([A, Bp])
                 for h, bb in hole_bb:
                     if not G.bbox_overlap(bb, sb, ring):
                         continue
-                    if G.poly_boundary_dist(A, h) < ring or G.poly_boundary_dist(Bp, h) < ring:
+                    if any(G.poly_boundary_dist(e, h) < ring or G.point_in_poly(e, h)
+                           for e in (A, Bp)):
                         continue
                     if _seg_clearance(A, Bp, h) < ring:
                         return None
@@ -1397,6 +1559,38 @@ def straighten(cells, outer, holes, edge, ring, min_ang, min_r, flat, transforms
         if not done:
             break
     return cells, count
+
+
+def bent_ribs(cells, outer, holes, edge, ring):
+    """Nodes in the plate, off the frame (``edge``) and the hole rings
+    (``ring``), where only two ribs meet and at an angle of more than 10
+    degrees: ribs that bend on their way."""
+    owner = set()
+    pos = {}
+    nbrs = {}
+    for _kd, c in cells:
+        if G.signed_area(c) < 0:
+            c = list(reversed(c))
+        for i in range(len(c)):
+            a, b = _pkey(c[i - 1]), _pkey(c[i])
+            owner.add((a, b))
+            pos[b] = c[i]
+            nbrs.setdefault(a, set()).add(b)
+            nbrs.setdefault(b, set()).add(a)
+    out = []
+    for v, nb in nbrs.items():
+        if len(nb) != 2 or any((v, q) not in owner or (q, v) not in owner for q in nb):
+            continue
+        p = pos[v]
+        u1, u2 = [G.norm(G.sub(pos[q], p)) for q in nb]
+        if G.dot(u1, u2) < -math.cos(math.radians(10)):
+            continue
+        if not G.point_in_poly(p, outer) or G.poly_boundary_dist(p, outer) < edge:
+            continue
+        if any(G.point_in_poly(p, h) or G.poly_boundary_dist(p, h) < ring for h in holes):
+            continue
+        out.append(p)
+    return out
 
 
 def fix_kinks(cells, outer, holes, min_ang, min_r, snap, edge=1e-3, transforms=(), same=None,
