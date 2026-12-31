@@ -4,7 +4,7 @@ The toolkit adds an **FTC ToolKit** panel to the Solid tab. Every tool is in
 the panel's drop-down and, at first, pinned to the panel as a button:
 
     Auto Pocket, Export (DXF or 3D print), Part Import, Buy List, and the Gear, Pulley, Belt,
-    Sprocket, Chain, Spacer and Standoff generators.
+    Sprocket, Chain, Spacer and Standoff generators, and the Screw Tool.
 
 The user can pin or unpin any of them, or give it a keyboard shortcut, with
 Fusion's own menu (the three dots next to a tool in the drop-down); the pins
@@ -35,6 +35,7 @@ from .FTCSprockets import FTCSprockets as SPROCKETS
 from .FTCChains import FTCChains as CHAINS
 from .FTCSpacers import FTCSpacers as SPACERS
 from .FTCStandoffs import FTCStandoffs as STANDOFFS
+from .FTCScrews import FTCScrews as SCREWS
 from .FTCExport import FTCExport as EXPORT
 from .FTCPartImport import FTCPartImport as PARTIMPORT
 from .FTCBuyList import FTCBuyList as BUYLIST
@@ -63,6 +64,7 @@ TOOLS = [
     ('chains', 'FTCChains'),
     ('spacers', 'FTCSpacers'),
     ('standoffs', 'FTCStandoffs'),
+    ('screws', 'FTCScrews'),
 ]
 KEYS = [k for k, _f in TOOLS]
 DEFAULT_PINNED = list(KEYS)     # all of them fit on the panel
@@ -71,7 +73,7 @@ DEFAULT_PINNED = list(KEYS)     # all of them fit on the panel
 V12_KEYS = ['autopocket', 'exportdxf', 'partimport', 'gears', 'pulleys', 'belts', 'sprockets',
             'chains', 'spacers', 'standoffs']
 CLASS_TOOLS = {'gears': GEARS, 'pulleys': PULLEYS, 'belts': BELTS, 'sprockets': SPROCKETS,
-               'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS,
+               'chains': CHAINS, 'spacers': SPACERS, 'standoffs': STANDOFFS, 'screws': SCREWS,
                'export': EXPORT, 'partimport': PARTIMPORT,
                'buylist': BUYLIST}
 

@@ -18,8 +18,9 @@ def vi(mm):
     return adsk.core.ValueInput.createByReal(mm * MM)
 
 
-def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0, frame=None):
-    """A new component in the root, placed at (x, y, z) mm and turned by
+def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0, frame=None,
+                  parent=None):
+    """A new component in the root (or in the component ``parent``), placed at (x, y, z) mm and turned by
     ``angle`` about Z; with ``frame`` (see ``placement.frame``) those are
     in the frame, not the design: on the picked shafts."""
     m = adsk.core.Matrix3D.create()
@@ -30,7 +31,7 @@ def new_component(design, name, x=0.0, y=0.0, z=0.0, angle=0.0, frame=None):
             m.setToRotation(angle, adsk.core.Vector3D.create(0, 0, 1),
                             adsk.core.Point3D.create(0, 0, 0))
         m.translation = adsk.core.Vector3D.create(x * MM, y * MM, z * MM)
-    occ = design.rootComponent.occurrences.addNewComponent(m)
+    occ = (parent or design.rootComponent).occurrences.addNewComponent(m)
     comp = occ.component
     comp.name = name
     return occ, comp
@@ -48,10 +49,10 @@ def frame_matrix(frame, x=0.0, y=0.0, z=0.0, angle=0.0):
     return m
 
 
-def add_copy(design, comp, frame):
+def add_copy(design, comp, frame, parent=None):
     """Another occurrence of ``comp`` (the same part, not a new one),
-    placed in ``frame``."""
-    return design.rootComponent.occurrences.addExistingComponent(comp, frame_matrix(frame))
+    placed in ``frame``, in the root or in the component ``parent``."""
+    return (parent or design.rootComponent).occurrences.addExistingComponent(comp, frame_matrix(frame))
 
 
 def plane_at(comp, z):
@@ -290,6 +291,8 @@ def solid_body(plan):
     tbm = adsk.fusion.TemporaryBRepManager.get()
     kinds = {'intersect': adsk.fusion.BooleanTypes.IntersectionBooleanType,
              'subtract': adsk.fusion.BooleanTypes.DifferenceBooleanType}
+    if any(step[0] == 'union' for step in plan):
+        kinds['union'] = adsk.fusion.BooleanTypes.UnionBooleanType
     body = None
     for step in plan:
         tool = _solid(tbm, step)
@@ -312,10 +315,18 @@ def _solid(tbm, step):
             # a cone to a point: just short of it
             return tbm.createCylinderOrCone(P(0, 0, z0 * MM), max(r0, 1e-3) * MM,
                                             P(0, 0, z1 * MM), max(r1, 1e-3) * MM)
-    _op, _k, ang, width, z0, z1 = step
+    if step[1] == 'part':
+        return solid_body(step[2])
+    if step[1] == 'sphere':
+        return tbm.createSphere(P(0, 0, step[2] * MM), step[3] * MM)
+    if step[1] == 'bar':
+        _op, _k, ang, long_, width, z0, z1 = step
+    else:
+        _op, _k, ang, width, z0, z1 = step
+        long_, width = width, 100 * width
     box = adsk.core.OrientedBoundingBox3D.create(
         P(0, 0, (z0 + z1) / 2.0 * MM), adsk.core.Vector3D.create(math.cos(ang), math.sin(ang), 0),
-        adsk.core.Vector3D.create(-math.sin(ang), math.cos(ang), 0), width * MM, 100 * width * MM,
+        adsk.core.Vector3D.create(-math.sin(ang), math.cos(ang), 0), long_ * MM, width * MM,
         (z1 - z0) * MM)
     return tbm.createBox(box)
 
@@ -340,6 +351,90 @@ def show_copies(design, body, frames, rgb=(118, 178, 225)):
         if color is not None:
             g.color = color
     return group
+
+
+def show_parts(design, parts):
+    """Like ``show_copies`` for several bodies: [(body, frames, rgb)], all in
+    one drawing."""
+    group = design.rootComponent.customGraphicsGroups.add()
+    for body, frames, rgb in parts:
+        color = None
+        try:
+            color = adsk.fusion.CustomGraphicsSolidColorEffect.create(
+                adsk.core.Color.create(rgb[0], rgb[1], rgb[2], 255))
+        except Exception:
+            pass
+        for fr in frames:
+            g = group.addBRepBody(body)
+            g.transform = frame_matrix(fr)
+            if color is not None:
+                g.color = color
+    return group
+
+
+def countersink(holes):
+    """Cut countersinks into the plates' own holes: [(edge, depth mm)], each
+    a 45 deg chamfer of the hole's edge (so a 90 deg countersink). One
+    chamfer feature per plate's component, editable like any other. Returns
+    how many could not be cut."""
+    parts, seen = [], set()
+    for edge, depth in holes:
+        native = getattr(edge, 'nativeObject', None) or edge
+        comp = native.body.parentComponent
+        try:
+            tag = native.entityToken
+        except Exception:
+            tag = id(native)
+        if tag in seen:            # the same plate used twice in the design
+            continue
+        seen.add(tag)
+        for p in parts:
+            if p[0] == comp:
+                break
+        else:
+            p = (comp, [])
+            parts.append(p)
+        p[1].append((native, round(depth, 3)))
+    failed = 0
+    for comp, edges in parts:
+        try:
+            _chamfer(comp, edges)
+        except Exception:
+            # one hole too near an edge or another hole stops them all: cut
+            # them one by one
+            for one in edges:
+                try:
+                    _chamfer(comp, [one])
+                except Exception:
+                    failed += 1
+    return failed
+
+
+def _chamfer(comp, edges):
+    feats = comp.features.chamferFeatures
+    inp = feats.createInput2()
+    by_depth = {}
+    for e, d in edges:
+        by_depth.setdefault(d, []).append(e)
+    for d in sorted(by_depth):
+        coll = adsk.core.ObjectCollection.create()
+        for e in by_depth[d]:
+            coll.add(e)
+        inp.chamferEdgeSets.addEqualDistanceChamferEdgeSet(coll, vi(d), True)
+    feat = feats.add(inp)
+    if feat is None:
+        raise RuntimeError('no chamfer')
+    feat.name = 'Countersinks'
+    return feat
+
+
+def remember(comp, maker, sku, title):
+    """Tell the Buy List what this part is (attributes, as Part Import)."""
+    for key, value in (('maker', maker), ('sku', sku), ('title', title)):
+        try:
+            comp.attributes.add('FTCToolkit', key, value)
+        except Exception:
+            pass
 
 
 def add_body(design, comp, body, name):

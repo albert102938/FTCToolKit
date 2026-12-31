@@ -4,6 +4,16 @@
 
 ## Next version (not released yet)
 
+* New tool, **Screws**: click a plate's face and every matching hole gets a
+  screw (goBILDA, MISUMI TSARA low countersunk, or standard ISO / DIN; M3,
+  M4, M5), with a tolerance for holes that are a bit off. It works out the
+  length from the plate's thickness, cuts the countersinks for countersunk
+  screws and can add the nuts. See [Screws](screws.md).
+* **Buy List** knows MISUMI's TSARA screws and lists the Screw Tool's
+  standard screws and nuts too.
+* **Export, countersunk plates:** the DXF always has a countersunk hole at
+  the size it goes through, also on plates countersunk on both sides, and
+  the thickness in the file name is the plate's own.
 * **Auto Pocket, symmetric Voronoi:** on a symmetric plate the Voronoi
   cells are now laid out symmetrically from the start, instead of being cut
   down the middle and mirrored. So there are no more double-width ribs or

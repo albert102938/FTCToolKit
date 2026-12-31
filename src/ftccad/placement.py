@@ -580,3 +580,130 @@ def holes_on_face(entity, dia=M4_HOLE):
         if c and dia[0] <= 2 * c.radius / MM <= dia[1]:
             out.append((_xyz(c.center), n))
     return out
+
+
+# -- the holes of a plate, read right through (screws) -------------------------
+def _circle(adsk, edge):
+    """(centre, radius) in cm of a round edge or a part of one, else None."""
+    c = adsk.core.Circle3D.cast(edge.geometry) or adsk.core.Arc3D.cast(edge.geometry)
+    return (_xyz(c.center), c.radius) if c else None
+
+
+def _flat_normal(adsk, face):
+    """The outward normal of a flat face, else None."""
+    pl = adsk.core.Plane.cast(face.geometry)
+    if not pl:
+        return None
+    n = _unit(_xyz(pl.normal))
+    return _mul(n, -1.0) if face.isParamReversed else n
+
+
+def _items(coll):
+    return [coll.item(i) for i in range(coll.count)]
+
+
+def read_hole(edge, n):
+    """What is behind a hole's round edge on a flat face (its outward normal
+    ``n``), following its wall down: ``center`` and ``normal`` (cm), ``dia``
+    (its narrowest), ``depth`` (0 if it could not be read) and ``sunk``, the
+    width on the face of a countersink it already has (0: none), in mm.
+    Only the hole's own faces are read, so it is quick in any design."""
+    import adsk.core
+    import adsk.fusion
+    c0, r0 = _circle(adsk, edge)
+    depth, r, sunk = 0.0, r0, 0.0
+    cur, last = edge, None
+    for step in range(6):
+        best, wall = None, None
+        for f in _items(cur.faces):
+            if last is not None and f == last:
+                continue
+            cone = adsk.core.Cone.cast(f.geometry)
+            if not cone and not adsk.core.Cylinder.cast(f.geometry):
+                continue
+            for e in _items(f.edges):
+                c = _circle(adsk, e)
+                if c is None:
+                    continue
+                v = _sub(c[0], c0)
+                d = -_dot(v, n)
+                off = _add(v, _mul(n, d))
+                if d > depth + 1e-5 and _dot(off, off) < 1e-6 and (best is None or d > best[0]):
+                    best, wall = (d, c[1], e, bool(cone)), f
+        if best is None:
+            break
+        depth, cur, last = best[0], best[2], wall
+        if step == 0 and best[3] and best[1] < r0 - 1e-5:
+            sunk = 2 * r0
+        r = min(r, best[1])
+    return {'center': c0, 'normal': n, 'dia': 2 * r / MM, 'depth': depth / MM, 'sunk': sunk / MM,
+            'edge': edge}
+
+
+def _round_hole(adsk, loop):
+    """A loop inside a flat face that is one circle (in one piece or drawn as
+    two half circles)."""
+    if loop.isOuter:
+        return False
+    cs = [_circle(adsk, e) for e in _items(loop.edges)]
+    if not cs or None in cs:
+        return False
+    c0, r0 = cs[0]
+    return all(abs(r - r0) < 1e-5 and _dot(_sub(c, c0), _sub(c, c0)) < 1e-10 for c, r in cs)
+
+
+def plate_holes(entity):
+    """The holes of what was picked, as ``read_hole`` gives them: every round
+    hole of a flat face, or the one of a round edge; None for anything else.
+    The outline of a round face is not a hole."""
+    import adsk.core
+    import adsk.fusion
+    face = adsk.fusion.BRepFace.cast(entity)
+    if face:
+        n = _flat_normal(adsk, face)
+        if n is None:
+            return None
+        out = []
+        for loop in _items(face.loops):
+            if _round_hole(adsk, loop):
+                out.append(read_hole(loop.edges.item(0), n))
+        return out
+    edge = adsk.fusion.BRepEdge.cast(entity)
+    if edge and _circle(adsk, edge):
+        for f in _items(edge.faces):
+            n = _flat_normal(adsk, f)
+            if n is None:
+                continue
+            for loop in _items(f.loops):
+                if edge in _items(loop.edges):
+                    # not the rim of a round part, nor the end of a slot
+                    return [read_hole(edge, n)] if _round_hole(adsk, loop) else None
+    return None
+
+
+def hole_ends(h):
+    """The two ends of a hole's axis, rounded, to tell holes apart."""
+    far = _sub(h['center'], _mul(h['normal'], h['depth'] * MM))
+    return tuple(tuple(round(c, 3) + 0.0 for c in p) for p in (h['center'], far))
+
+
+def is_linked(entity):
+    """The entity is in a linked component, which this design cannot change."""
+    occ = getattr(entity, 'assemblyContext', None)
+    while occ:
+        if getattr(occ, 'isReferencedComponent', False):
+            return True
+        occ = getattr(occ, 'assemblyContext', None)
+    return False
+
+
+def moved(fr, along_mm):
+    """A frame moved along its own z."""
+    out = dict(fr)
+    out['origin'] = out['base'] = _add(fr['origin'], _mul(fr['ez'], along_mm * MM))
+    return out
+
+
+def is_face(entity):
+    import adsk.fusion
+    return bool(adsk.fusion.BRepFace.cast(entity))

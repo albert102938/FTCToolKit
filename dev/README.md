@@ -13,6 +13,7 @@ Repository layout:
 | `src/FTCGears/`, `FTCPulleys/`, `FTCBelts/`, `FTCSprockets/`, `FTCChains/` | The five generator add-ins |
 | `src/FTCSpacers/` | The spacer generator |
 | `src/FTCStandoffs/` | The standoff generator |
+| `src/FTCScrews/` | The Screw Tool |
 | `src/FTCExport/` | Export: many plates to DXF files (`dxf.py`, `nesting.py`) or parts to STL / 3MF (`print3d.py`); `FTCExport.py` is the dialog |
 | `src/FTCPartImport/` | Part Import: a vendor part's STEP model from its link or SKU (`partfetch.py` finds and downloads it, without Fusion) |
 | `src/FTCBuyList/` | Buy List: the parts to order (`buylist.py` counts them by SKU and writes the Excel or CSV file, without Fusion; the build gives it a copy of `partfetch.py`) |

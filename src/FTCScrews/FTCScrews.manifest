@@ -1,0 +1,14 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "7f60d274-4b6f-4f2c-b839-fa2b9e0fddcf",
+	"author": "",
+	"description": {
+		"": "FTC Screw Tool: screws in the holes you pick or in every matching hole of a plate, goBILDA, MISUMI TSARA and standard ones, with countersinks and nuts. Made for FTC teams."
+	},
+	"version": "1.5.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true,
+	"iconFilename": "resources/32x32.png"
+}

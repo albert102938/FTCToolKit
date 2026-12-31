@@ -279,6 +279,36 @@ def standoff_scene(icon=True):
     return [[rot_solid(plate, 0.3)]] + [[rot_solid(x, 0.3)] for x in posts]
 
 
+def screw_scene(icon=True):
+    """Screw Tool: socket head screws going down into a plate's holes (one in
+    the icon, four in the tooltip)."""
+    t = 3.0
+    if icon:
+        w, spots, L = 19.0, [(0.0, 0.0)], 8.5
+    else:
+        w, spots, L = 40.0, [(-12.0, -12.0), (12.0, -12.0), (-12.0, 12.0), (12.0, 12.0)], 9.0
+    rs, rh, hh = (2.7, 5.0, 5.0) if icon else (2.0, 3.8, 4.0)
+    holes = [circle(c, rs + 0.3, 0.02) for c in spots]
+    if not icon:
+        holes.append(circle((0.0, 0.0), 7.0, 0.02))
+    plate = Solid(_rounded_rect(-w / 2, -w / 2, w / 2, w / 2, 3.0), holes, 0.0, t,
+                  GREY_TOP, GREY_WALL)
+    out = [[rot_solid(plate, 0.3)]]
+    a = rh * 0.52
+    for c in sorted(spots, key=sum):                  # far ones first
+        key_ = moved([(a * math.cos(k * math.pi / 3), a * math.sin(k * math.pi / 3))
+                      for k in range(6)], *c)
+        turns = 4 if icon else 6                      # the thread, as rings
+        p = L / turns
+        for i in range(turns):
+            for r, z0, z1 in ((rs * 0.8, i * p, (i + 0.45) * p), (rs, (i + 0.45) * p, (i + 1) * p)):
+                out.append([rot_solid(Solid(circle(c, r, 0.02), [], t + z0, t + z1, GREY_TOP,
+                                            GREY_WALL), 0.3)])
+        out.append([rot_solid(Solid(circle(c, rh, 0.02), [key_], t + L, t + L + hh, BLUE_TOP,
+                                    BLUE_WALL), 0.3)])
+    return out
+
+
 def _rounded_rect(x0, y0, x1, y1, r, n=8):
     """Corner points of a rectangle with rounded corners."""
     pts_ = []
@@ -530,6 +560,7 @@ sprockets_clip = lambda: render(sprocket_scene(False), W, H, (55, 10, 245, 160))
 chains_clip = clip(chain_scene)
 spacers_clip = lambda: render(spacer_scene(False), W, H, (60, 8, 240, 162))  # noqa: E731
 standoffs_clip = lambda: render(standoff_scene(False), W, H, (50, 6, 250, 164))  # noqa: E731
+screws_clip = lambda: render(screw_scene(False), W, H, (50, 6, 250, 164))  # noqa: E731
 
 
 def import_clip():
@@ -549,6 +580,7 @@ CLIPS = {
     'FTCChains': chains_clip,
     'FTCSpacers': spacers_clip,
     'FTCStandoffs': standoffs_clip,
+    'FTCScrews': screws_clip,
     'FTCExport': lambda: _symbol_clip(lambda w, h, size: export_symbol(w, h, size=size)),
     'FTCPartImport': import_clip,
     'FTCBuyList': buylist_clip,

@@ -149,6 +149,7 @@ def heroes():
               ('chains', 'Chains', TC.chain_scene(False)),
               ('spacers', 'Spacers', TC.spacer_scene(False)),
               ('standoffs', 'Standoffs', TC.standoff_scene(False)),
+              ('screws', 'Screws', TC.screw_scene(False)),
               ('export', 'Export', None),
               ('partimport', 'Part Import', None),
               ('buylist', 'Buy List', None)]
@@ -270,7 +271,7 @@ def menu():
            font=fs)
     d.line([(px + 8, py + 40), (px + pw - 8, py + 40)], fill=(205, 210, 218), width=2)
     pins = ['AutoPocket', 'FTCExport', 'FTCPartImport', 'FTCBuyList', 'FTCGears', 'FTCPulleys',
-            'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers', 'FTCStandoffs']
+            'FTCBelts', 'FTCSprockets', 'FTCChains', 'FTCSpacers', 'FTCStandoffs', 'FTCScrews']
     for k, nm in enumerate(pins):
         im = icon(nm, 64)
         img.paste(im, (px + 150 + k * 82, py + 50), im)
@@ -288,7 +289,7 @@ def menu():
             ('FTCGears', 'Gear Generator'), ('FTCPulleys', 'Pulley Generator'),
             ('FTCBelts', 'Belt Generator'), ('FTCSprockets', 'Sprocket Generator'),
             ('FTCChains', 'Chain Generator'), ('FTCSpacers', 'Spacer Generator'),
-            ('FTCStandoffs', 'Standoff Generator')]
+            ('FTCStandoffs', 'Standoff Generator'), ('FTCScrews', 'Screw Tool')]
     lx, ly, lw, rh = cx - 150, py + 150, 330, 50
     d.rectangle([lx, ly, lx + lw, ly + 12 + rh * len(rows)], fill='white', outline=(160, 168, 180),
                 width=2)

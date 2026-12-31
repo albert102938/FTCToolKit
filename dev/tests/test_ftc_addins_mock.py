@@ -399,6 +399,23 @@ class Features(object):
         self.loftFeatures = types.SimpleNamespace(createInput=self.loft_input, add=self.loft)
         self.revolveFeatures = types.SimpleNamespace(createInput=self.revolve_input, add=self.revolve)
         self.baseFeatures = types.SimpleNamespace(add=self.base_feature)
+        self.chamferFeatures = types.SimpleNamespace(createInput2=self.chamfer_input,
+                                                     add=self.chamfer)
+
+    def chamfer_input(self):
+        inp = types.SimpleNamespace(sets=[])
+
+        def add(edges, dist, tangent):
+            inp.sets.append((list(edges), dist.real))
+        inp.chamferEdgeSets = types.SimpleNamespace(addEqualDistanceChamferEdgeSet=add)
+        return inp
+
+    def chamfer(self, inp):
+        for edges, _d in inp.sets:
+            if any(getattr(e, 'blocked', False) for e in edges):
+                raise RuntimeError('chamfer failed')
+        self.log.append(('chamfer', inp.sets))
+        return types.SimpleNamespace(name='')
 
     def base_feature(self):
         bf = types.SimpleNamespace(editing=False, name='')
@@ -501,6 +518,9 @@ class Component(object):
         self.xYConstructionPlane = Plane((0, 0, 0), (1, 0, 0), (0, 1, 0))
         self.xZConstructionPlane = Plane((0, 0, 0), (1, 0, 0), (0, 0, -1))
         self.zConstructionAxis = 'z-axis'
+        self.attrs = {}
+        self.attributes = types.SimpleNamespace(
+            add=lambda g, k, v: self.attrs.__setitem__(k, v))
         comp = self
 
         class _Planes(object):
@@ -523,6 +543,10 @@ class Component(object):
                 return sk
         self.sketches = _Sketches()
         self.features = Features(self)
+
+    @property
+    def occurrences(self):
+        return self.design.rootComponent.occurrences_in(self)
 
     @property
     def bRepBodies(self):
@@ -549,9 +573,12 @@ class Design(object):
         design = self
 
         class _Occs(object):
+            def __init__(self, parent=None):
+                self.parent = parent
+
             def addNewComponent(self, m):
                 c = Component(design)
-                c.transform = m
+                c.transform, c.parent = m, self.parent
                 design.components.append(c)
                 return types.SimpleNamespace(component=c)
 
@@ -575,7 +602,7 @@ class Design(object):
                 group.addBRepBody, group.deleteMe = add_body, delete
                 design.drawn.append(group)
                 return group
-        self.rootComponent = types.SimpleNamespace(occurrences=_Occs(),
+        self.rootComponent = types.SimpleNamespace(occurrences=_Occs(), occurrences_in=_Occs,
                                                    customGraphicsGroups=_Graphics())
 
 
@@ -645,6 +672,9 @@ class TempBRep(object):
     def createBox(self, box):
         return TempSolid('box', box.length, box.width, box.height)
 
+    def createSphere(self, c, r):
+        return TempSolid('sphere', c.z, r)
+
     def copy(self, body):
         out = TempSolid('copy')
         out.steps = list(body.steps)
@@ -659,13 +689,15 @@ fusion.TemporaryBRepManager = types.SimpleNamespace(get=TempBRep)
 fusion.CustomGraphicsSolidColorEffect = types.SimpleNamespace(create=lambda c: ('solid', c))
 core.Color = types.SimpleNamespace(create=lambda r, g, b, a: (r, g, b, a))
 fusion.BooleanTypes = types.SimpleNamespace(IntersectionBooleanType='intersect',
-                                            DifferenceBooleanType='subtract')
+                                            DifferenceBooleanType='subtract',
+                                            UnionBooleanType='union')
 fusion.DesignTypes = types.SimpleNamespace(ParametricDesignType='parametric')
 core.OrientedBoundingBox3D = types.SimpleNamespace(
     create=lambda c, l_, w, length, width, height: types.SimpleNamespace(
         length=length, width=width, height=height))
 core.Plane = _caster(PlaneGeom)
-core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType='plane', CylinderSurfaceType='cylinder')
+core.SurfaceTypes = types.SimpleNamespace(PlaneSurfaceType='plane', CylinderSurfaceType='cylinder',
+                                          ConeSurfaceType='cone')
 core.DialogResults = types.SimpleNamespace(DialogOK=0)
 core.Curve3DTypes = types.SimpleNamespace(Line3DCurveType='line', Arc3DCurveType='arc',
                                           Circle3DCurveType='circle', NurbsCurve3DCurveType='nurbs')
@@ -1333,6 +1365,256 @@ def test_standoffs():
 
 # ------------------------------------------------------------- DXF export
 _ids = iter(range(1, 10 ** 6))
+
+
+class _Geo(object):
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class Ring(_Geo):
+    pass
+
+
+class HalfRing(_Geo):
+    pass
+
+
+class Bore(_Geo):
+    pass
+
+
+class ConeWall(_Geo):
+    pass
+
+
+class Flat(_Geo):
+    pass
+
+
+class PFace(_Geo):
+    pass
+
+
+class PEdge(_Geo):
+    @property
+    def faces(self):
+        return _c(self.around)
+
+
+def _c(items):
+    return types.SimpleNamespace(count=len(items), item=lambda i: items[i])
+
+
+def plate(holes, t=3.0, linked=False, comp=None, tag='p'):
+    """A plate's top face at z = t (mm) with these holes: (x, dia) or (x, dia,
+    'sunk' dia) or (x, dia, 'halves'); every edge knows its faces, as in a
+    B-rep. Its face normal points into the plate, but is reversed."""
+    comp = comp or Component(Design())
+    occ = types.SimpleNamespace(isReferencedComponent=True, assemblyContext=None) if linked else None
+    body = types.SimpleNamespace(parentComponent=comp)
+
+    def ring(x, z, dia, half=False):
+        return PEdge(geometry=(HalfRing if half else Ring)(
+            center=Point3D(x / 10.0, 0, z / 10.0), normal=Vector3D(0, 0, 1), radius=dia / 20.0),
+            body=body, assemblyContext=occ, nativeObject=None, around=[],
+            entityToken='%s-%g-%g-%g-%s' % (tag, x, z, dia, id(object()) if half else ''))
+
+    def wall(kind, *edges):
+        f = PFace(geometry=kind(), isParamReversed=True, edges=_c(edges))
+        for e in edges:
+            e.around.append(f)
+        return f
+    loops = [types.SimpleNamespace(isOuter=True, edges=_c([ring(0, t, 200.0)]))]
+    top = PFace(geometry=Flat(normal=Vector3D(0, 0, -1), origin=Point3D(0, 0, t / 10.0)),
+                isParamReversed=True, assemblyContext=occ, entityToken=tag + '-top')
+    under = PFace(geometry=Flat(normal=Vector3D(0, 0, -1), origin=Point3D(0, 0, 0)),
+                  isParamReversed=False, assemblyContext=occ, entityToken=tag + '-under')
+    edges = []
+    for h in holes:
+        x, dia = h[0], h[1]
+        halves = len(h) > 2 and h[2] == 'halves'
+        sunk = h[2] if len(h) > 2 and not halves else 0
+        for _k in range(2 if halves else 1):
+            bottom = ring(x, 0, dia, halves)
+            if sunk:
+                mid, up = ring(x, t - (sunk - dia) / 2.0, dia), ring(x, t, sunk)
+                wall(ConeWall, up, mid)
+                wall(Bore, mid, bottom)
+            else:
+                up = ring(x, t, dia, halves)
+                wall(Bore, up, bottom)
+            up.around.append(top)
+            bottom.around.append(under)
+            if _k == 0:
+                mine = [up]
+            else:
+                mine.append(up)
+        edges.append(mine)
+        loops.append(types.SimpleNamespace(isOuter=False, edges=_c(mine)))
+    top.loops, under.loops = _c(loops), _c([])
+    return types.SimpleNamespace(face=top, edges=[e[0] for e in edges], comp=comp)
+
+
+def test_screws():
+    """Screws in a plate's matching holes: tolerance, lengths, countersinks,
+    nuts, and what is refused."""
+    tool = load('FTCScrews').tool
+    SC = importlib.import_module('FTCScrews.ftccad.screws')
+    BLm = importlib.import_module('FTCBuyList.buylist')
+    names = ((fusion, 'BRepEdge'), (fusion, 'BRepFace'), (core, 'Circle3D'), (core, 'Arc3D'),
+             (core, 'Plane'), (core, 'Cylinder'), (core, 'Cone'))
+    saved = tuple(getattr(m, n, None) for m, n in names)
+    for (m, n), cls in zip(names, (PEdge, PFace, Ring, HalfRing, Flat, Bore, ConeWall)):
+        setattr(m, n, _caster(cls))
+
+    def choose(inputs, id_, options, key):
+        for it in inputs.itemById(id_).listItems.items:
+            it.isSelected = it.name == dict(options)[key]
+        tool.on_input(inputs, id_)
+
+    def fresh(**kw):
+        d, inputs = dialog(tool, kw)
+        return inputs, inputs.itemById('holes')
+    try:
+        inputs, sel = fresh()
+        assert sel.limits == (1, 0) and sel.filters == ['PlanarFaces', 'CircularEdges']
+        assert 'Pick a plate' in tool.validate(tool.read(inputs))
+        # one click on the face: every hole near 4.3 mm, printed a bit small or
+        # drilled a bit big, one of them drawn as two half circles; not the
+        # bearing hole, the M3 one or the one already countersunk
+        p = plate([(0, 4.3), (10, 4.0), (20, 4.6), (30, 4.2, 'halves'), (40, 14.0), (50, 3.2),
+                   (60, 4.3, 8.0)])
+        sel.picked = [p.face]
+        d = tool._refresh(inputs)
+        assert tool.validate(d) == '', tool.validate(d)
+        assert [round(h['dia'], 2) for h in d['holes']] == [4.3, 4.0, 4.6, 4.2]
+        assert len(d['others']) == 3 and all(abs(h['depth'] - 3) < 1e-6 for h in d['holes'])
+        assert all(h['frame']['ez'] == (0.0, 0.0, 1.0) for h in d['holes'])
+        assert all(abs(h['frame']['origin'][2] - 0.3) < 1e-9 for h in d['holes'])
+        info = tool.info(d)
+        assert '4 screws' in info and '4 x Socket Head Screw M4x8' in info, info   # 3 + 5 mm
+        assert '2800-0004-0008' in info and '3 other holes left empty' in info, info
+        # a hole picked again by its edge, or from the other side: once
+        sel.picked = [p.face, p.edges[0]]
+        assert len(tool.read(inputs)['holes']) == 4
+        # the preview draws them only
+        sel.picked = [p.face]
+        d = tool.read(inputs)
+        des = Design()
+        assert tool.quick_preview(des, d) and not des.components and len(des.drawn[0].items) == 4
+        tool.clear_graphics()
+        # OK: one part with copies, in one component, known to the Buy List
+        des = build(tool, d)
+        assert [c.name for c in des.components] == ['Screws M4 (4)',
+                                                    '2800-0004-0008 Socket Head Screw M4x8']
+        assert des.components[1].parent is des.components[0] and len(des.copies) == 3
+        assert des.components[1].attrs == {'maker': 'gobilda', 'sku': '2800-0004-0008',
+                                           'title': 'Socket Head Screw M4x8'}
+        assert not p.comp.log                              # the plate is not touched
+        # a tighter tolerance leaves some out; a wide one takes the smaller too
+        inputs.itemById('tol').value = 0.01
+        assert len(tool.read(inputs)['holes']) == 2        # 4.3 and 4.2 +- 0.1
+        inputs.itemById('tol').value = 2.0
+        d = tool.read(inputs)
+        assert len(d['holes']) == 4 and min(h['dia'] for h in d['holes']) == 4.0   # never the 3.2
+        # more parts under the plate, and lock nuts under those
+        inputs.itemById('tol').value = 0.05
+        inputs.itemById('extra').value = 0.6
+        choose(inputs, 'into', SC.INTO, 'lock')
+        d = tool.read(inputs)
+        assert all(h['length'] == 16 for h in d['holes'])           # 9 + 4.85 + 0.7
+        assert abs(d['holes'][0]['nut']['origin'][2] + 0.6) < 1e-9
+        des = build(tool, d)
+        assert des.components[2].name == '2812-0004-0007 Lock Nut M4'
+        # a length typed by hand: must exist, and says when it is short
+        inputs.itemById('auto').value = False
+        inputs.itemById('length').value = 1.3
+        assert 'no 13 mm long' in tool.validate(tool.read(inputs))
+        inputs.itemById('length').value = 1.0
+        d = tool.read(inputs)
+        assert tool.validate(d) == '' and 'Short' in tool.info(d)
+
+        # countersunk: MISUMI TSARA in a 3 mm plate
+        inputs, sel = fresh(family='tsara')
+        sel.picked = [p.face]
+        d = tool._refresh(inputs)
+        assert inputs.itemById('sink').isVisible and inputs.itemById('below').isVisible
+        assert tool.validate(d) == '', tool.validate(d)
+        assert len(d['holes']) == 5              # the countersunk hole takes one too, uncut
+        cut = [h['cut'] for h in d['holes']]
+        assert abs(cut[0] - (7.0 - 4.3) / 2) < 1e-9 and cut[4] == 0.0, cut
+        assert abs(d['holes'][0]['frame']['origin'][2] - 0.29) < 1e-9     # 0.1 mm under the face
+        assert abs(d['holes'][4]['frame']['origin'][2] - (0.3 - 0.06)) < 1e-9   # down in its 8 mm one
+        info = tool.info(d)
+        assert 'TSARA4-8' in info and 'cuts 4 countersinks, 7 mm wide' in info, info
+        des = build(tool, d)
+        # one chamfer feature in the plate's own component, by depth
+        assert [e[0] for e in p.comp.log] == ['chamfer'] and len(p.comp.log[0][1]) == 4
+        assert abs(sum(x for _e, x in p.comp.log[0][1]) - sum(cut) * 0.1) < 1e-4
+        assert des.components[1].attrs['maker'] == 'misumi'
+        sku, maker = BLm.identify(BLm.Node('k', des.components[1].name))   # by its name alone
+        assert (sku, maker) == ('TSARA4-8', 'misumi')
+        assert 'HissuCode=TSARA4-8' in BLm.search_link(maker, sku)
+        assert BLm.maker_name('misumi') == 'MISUMI'
+        # one hole too near an edge: the others are cut, and it says so
+        p2 = plate([(0, 4.3), (10, 4.3)], tag='q')
+        p2.edges[1].blocked = True
+        said = []
+        tool.ui = types.SimpleNamespace(messageBox=said.append)
+        sel.picked = [p2.face]
+        build(tool, tool.read(inputs))
+        tool.ui = None
+        assert [e[0] for e in p2.comp.log] == ['chamfer'] and '1 countersink could' in said[0], said
+        # the same plate used twice: cut once
+        p3 = plate([(0, 4.3)], tag='same')
+        p4 = plate([(100, 4.3)], comp=p3.comp, tag='same2')
+        p4.edges[0].nativeObject = p3.edges[0]
+        sel.picked = [p3.face, p4.face]
+        build(tool, tool.read(inputs))
+        assert len(p3.comp.log) == 1 and len(p3.comp.log[0][1][0][0]) == 1
+        # a plate too thin for an ordinary countersunk head, not for TSARA
+        thin = plate([(0, 4.3)], t=2.0, tag='thin')
+        sel.picked = [thin.face]
+        assert tool.validate(tool.read(inputs)) == ''
+        choose(inputs, 'family', SC.KEYS, 'flat')
+        msg = tool.validate(tool.read(inputs))
+        assert 'too thin' in msg and 'TSARA' in msg, msg
+        # a linked plate cannot be cut; without the countersink it can be used
+        sel.picked = [plate([(0, 4.3)], linked=True, tag='l').face]
+        assert 'linked' in tool.validate(tool.read(inputs))
+        inputs.itemById('sink').value = False
+        assert tool.validate(tool.read(inputs)) == ''
+
+        # wrong thread for the holes, a size not made, a hole too big
+        inputs, sel = fresh(size='M5', family='socket')
+        sel.picked = [plate([(0, 4.3)], tag='m').face]
+        msg = tool.validate(tool.read(inputs))
+        assert 'No 4.8 to 5.8 mm holes' in msg and '4.3' in msg, msg
+        choose(inputs, 'family', SC.KEYS, 'gb_button')
+        assert 'only in M4' in tool.validate(tool.read(inputs))
+        choose(inputs, 'family', SC.KEYS, 'socket')
+        sel.picked = [plate([(0, 14.0)], tag='n').edges[0]]
+        assert 'does not fit a 14 mm' in tool.validate(tool.read(inputs))
+        # plates of different thickness in one go: a length for each; standard
+        # screws are named by their standard
+        sel.picked = [plate([(0, 5.3)], t=3, tag='a').face, plate([(50, 5.3)], t=10, tag='b').face]
+        d = tool.read(inputs)
+        assert [h['length'] for h in d['holes']] == [10, 20]
+        des = build(tool, d)
+        assert des.components[1].name == 'Socket Head Screw M5x10 (ISO4762-M5x10)'
+        # one screw: no extra component round it
+        sel.picked = sel.picked[:1]
+        assert len(build(tool, tool.read(inputs)).components) == 1
+        sel.picked = [Point((0, 0, 0))]
+        assert 'Pick flat faces' in tool.validate(tool.read(inputs))
+        # every screw on offer has a plan, and its lengths are in order
+        for f in SC.FAMILIES:
+            for size, ls in f['lengths'].items():
+                assert ls == sorted(set(ls)) and SC.solid_plan(f['key'], size, ls[0])
+    finally:
+        for (m, n), v in zip(names, saved):
+            setattr(m, n, v)
 
 
 def _coll(items):
@@ -2092,6 +2374,26 @@ def _stl_box(path):
     n = struct.unpack_from('<I', data, 80)[0]
     vs = [struct.unpack_from('<9f', data, 84 + 50 * i + 12) for i in range(n)]
     return [max(max(t[k::3]) for t in vs) - min(min(t[k::3]) for t in vs) for k in range(3)]
+
+
+def test_dxf_of_a_countersunk_plate():
+    """Countersinks on both sides: the DXF has the holes as they go through,
+    and the thickness is the plate's, not a bit less."""
+    dx = importlib.import_module('FTCExport.dxf')
+    comp = Comp('Plate', ExportDesign())
+    b = Body('Plate', comp, 100.0, 3.0)
+    sunk = Edge('circle', c=(5, 2), r=0.35)
+    plain = Edge('circle', c=(7, 2), r=0.215)
+    top = Face('plane', 100.0, 0.0, _rect(0, 0, 10, 10, 0.0) + [sunk, plain])
+    under = Face('plane', 99.0, -0.3, _rect(0, 0, 10, 10, -0.3))
+    cone = Face('cone', 0.1, 0.0, [Edge('circle', c=(5, 2), r=0.215, z=-0.135)], [sunk])
+    b.faces = _coll([top, under, cone])
+    for f, z in ((top, 0.0), (under, -0.3)):
+        f.geometry.origin, f.geometry.normal = P3(0, 0, z), P3(0, 0, 1)
+    b.volume = 100.0 * 0.297
+    plate_ = dx.read_plate(b)
+    assert sorted(round(r, 4) for _c2, r in plate_['circles']) == [2.15, 2.15], plate_['circles']
+    assert abs(plate_['t'] - 3.0) < 1e-9, plate_['t']
 
 
 def test_export_3d():

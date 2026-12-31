@@ -40,6 +40,7 @@ it imports.
 | Offset Robotics | `HEXH-HEX-007-05` |
 | Plex Robotics | `PLX-07-0002-0300` |
 | McMaster-Carr | `91290A115` |
+| MISUMI (TSARA screws) | `TSARA4-10` |
 
 * **Quantities:** every time a part is used counts once. Six copies of
   `1120-0001-0048` are 6 U-channels.

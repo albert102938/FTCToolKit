@@ -14,6 +14,7 @@ Each add-in's code, kept once. To install the tools, use the ZIPs in
 | [`FTCChains`](FTCChains) | Roller chain generator |
 | [`FTCSpacers`](FTCSpacers) | Spacer generator |
 | [`FTCStandoffs`](FTCStandoffs) | Standoff generator |
+| [`FTCScrews`](FTCScrews) | Screw Tool |
 | [`FTCExport`](FTCExport) | Export: plates to DXF files, parts to STL or 3MF files |
 | [`FTCPartImport`](FTCPartImport) | Part Import: a maker's part from its link or SKU; `partfetch.py` finds and downloads it (no Fusion needed) |
 | [`FTCBuyList`](FTCBuyList) | Buy List: the parts to order, grouped by maker; `buylist.py` counts them and writes the file (no Fusion needed) |

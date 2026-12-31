@@ -228,12 +228,12 @@ def test_toolkit():
     spawned.pop()()
     assert checks and not APP.queue              # same version: nothing to say
     tools = sorted(ui.defs)
-    assert len(tools) == 11 and all(i.startswith('FTCToolkit_') for i in tools), tools
+    assert len(tools) == 12 and all(i.startswith('FTCToolkit_') for i in tools), tools
     keys = [k for k, _f in kit.TOOLS]
     names = [ui.defs[kit._cmd_id(k)].name for k in keys]
     assert names == ['Auto Pocket', 'Export', 'Part Import', 'Buy List', 'Gear Generator',
                      'Pulley Generator', 'Belt Generator', 'Sprocket Generator', 'Chain Generator',
-                     'Spacer Generator', 'Standoff Generator'], names
+                     'Spacer Generator', 'Standoff Generator', 'Screw Tool'], names
     for i in tools:
         assert os.path.isfile(os.path.join(ui.defs[i].resourceFolder, '32x32.png')), i
         assert os.path.isfile(ui.defs[i].toolClipFilename), i
@@ -319,7 +319,7 @@ def test_toolkit():
         assert new.AP is not kit.AP                  # the tools' new code too
         ftc = _ftc(ui)
         assert [c.id for c in ftc.ctrls] == [kit._cmd_id(k) for k in keys]
-        assert len(ui.defs) == 11
+        assert len(ui.defs) == 12
         # Fusion stops the module it started: that stops the new one
         kit.stop(None)
         assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
@@ -334,7 +334,7 @@ def test_toolkit():
             raise AssertionError('restarted')
         except ImportError:
             pass
-        assert sys.modules['FTCToolkit.FTCToolkit'] is kit and len(ui.defs) == 11
+        assert sys.modules['FTCToolkit.FTCToolkit'] is kit and len(ui.defs) == 12
         kit.stop(None)
         assert ui.defs == {}
     finally:
@@ -597,14 +597,14 @@ def test_restart_with_fusions_names():
         kit.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), 'toolkit_settings.json')
         try:
             kit.run(None)
-            assert len(ui.defs) == 11
+            assert len(ui.defs) == 12
             with open(main, 'w') as f:
                 f.write(code.replace("VERSION = '%s'" % kit.VERSION, "VERSION = '9.9'"))
             assert kit._restart() is True
             new = kit._successor
             assert new is not kit and new.VERSION == '9.9' and new.AP is not kit.AP
             assert sys.modules['__main__'] is real_main
-            assert len(ui.defs) == 11 and len(_ftc(ui).ctrls) == 11
+            assert len(ui.defs) == 12 and len(_ftc(ui).ctrls) == 12
             kit.stop(None)
             assert ui.defs == {} and 'FTCToolkitPanel' not in ui.panels
         finally:

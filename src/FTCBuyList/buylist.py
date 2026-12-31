@@ -48,7 +48,8 @@ class Node(object):
 
 
 MCMASTER = PF.Vendor('mcmaster', 'McMaster-Carr', ('mcmaster.com',), '')
-MAKER_ORDER = ['gobilda', 'rev', 'andymark', 'offset', 'plex', 'studica', 'mcmaster']
+MISUMI = PF.Vendor('misumi', 'MISUMI', ('misumi-ec.com',), '')
+MAKER_ORDER = ['gobilda', 'rev', 'andymark', 'offset', 'plex', 'studica', 'misumi', 'mcmaster']
 OTHER, MADE = 'other', 'made'
 
 # a SKU anywhere in a name ("1120-0001-0048 U-Channel", "REV-41-1300:1")
@@ -58,6 +59,8 @@ _SKU_PATTERNS = [
     (r'(?<![\w-])(am-\d{3,5}[a-z]?)(?![\w-]*\d{3})', 'andymark'),
     (r'(?<![\w-])(PLE?X-\d{2}-[A-Z0-9]{4}-[A-Z0-9]{3,4})(?![\w-])', 'plex'),
     (r'(?<![\w-])([A-Z0-9]{4}-[A-Z0-9]{3}-[A-Z0-9]{2,3}-[A-Z0-9]{2})(?![\w-])', 'offset'),
+    # MISUMI's low countersunk screws, steel and stainless: TSARA4-10, TSARAS4-10
+    (r'(?<![\w-])(TSARAS?\d-\d{1,2})(?![\w-])', 'misumi'),
     # McMaster-Carr: Fusion's McMaster parts are named "91290A115_Alloy Steel ..."
     (r'^\s*(\d{4,5}[A-Z]\d{2,4})(?![A-Za-z0-9-])', 'mcmaster'),
 ]
@@ -66,6 +69,8 @@ _SKU_PATTERNS = [
 def vendor(key):
     if key == 'mcmaster':
         return MCMASTER
+    if key == 'misumi':
+        return MISUMI
     return PF.BY_KEY.get(key)
 
 
@@ -75,7 +80,7 @@ def find_sku(text):
     text = text or ''
     best = None
     for pat, key in _SKU_PATTERNS:
-        flags = 0 if key in ('offset', 'plex', 'mcmaster') else re.I
+        flags = 0 if key in ('offset', 'plex', 'misumi', 'mcmaster') else re.I
         m = re.search(pat, text, flags)
         if m and (best is None or m.start() < best[0]):
             best = (m.start(), m.group(1), key)
@@ -194,6 +199,7 @@ def search_link(maker, sku):
         'andymark': 'https://www.andymark.com/search?q=%s' % q,
         'offset': 'https://offsetrobotics.com/',          # its search is no page
         'plex': 'https://plexrobotics.com/search?q=%s&type=product' % q,
+        'misumi': 'https://us.misumi-ec.com/vona2/detail/110302281240/?HissuCode=%s' % q,
         'mcmaster': 'https://www.mcmaster.com/%s/' % q,
     }.get(maker, '')
 

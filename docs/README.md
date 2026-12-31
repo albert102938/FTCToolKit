@@ -9,6 +9,7 @@
 * [Chains](chains.md)
 * [Spacers](spacers.md): a spacer between two faces, on a shaft
 * [Standoffs](standoffs.md): goBILDA standoffs on the holes you pick
+* [Screws](screws.md): screws in a plate's matching holes, with countersinks and nuts
 * Export: [DXF files](export-dxf.md) of plates for the CNC, [3D print files](export-3d.md) (STL, 3MF) of parts for the slicer
 * [Part Import](part-import.md): goBILDA, REV, AndyMark, Offset Robotics, Plex and Studica parts from a link or SKU
 * [Buy List](buy-list.md): every part to order, with SKU, quantity and link, grouped by maker

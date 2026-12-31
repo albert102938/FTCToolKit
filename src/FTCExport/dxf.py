@@ -327,11 +327,46 @@ def plate_edges(faces):
 
 def thickness_mm(body):
     """Plate thickness: volume over the area of the plate's side (exact for
-    a plate whose holes and pockets go right through)."""
-    area = sum(f.area for f in plate_faces(body))
+    a plate whose holes and pockets go right through); when a face parallel
+    to it is just a bit further than that (countersinks and chamfers took a
+    little volume), the distance to that face."""
+    faces = plate_faces(body)
+    area = sum(f.area for f in faces)
     if area <= 0:
         return None
-    return body.volume / area * 10.0
+    f, t = faces[0], body.volume / area
+    try:
+        p0, n = f.geometry.origin, f.geometry.normal
+        for i in range(body.faces.count):
+            g = body.faces.item(i).geometry
+            if (g.surfaceType != adsk.core.SurfaceTypes.PlaneSurfaceType
+                    or abs(_dot(_v(g.normal), _v(n))) < 1 - 1e-6):
+                continue
+            far = abs(_dot(_sub(_v(g.origin), _v(p0)), _v(n)))
+            if t < far < 1.05 * t:
+                t = far
+                break
+    except Exception:
+        pass
+    return t * 10.0
+
+
+def through_radius(edge, r):
+    """The radius a hole has all the way through, from its round edge on the
+    plate's side (radius ``r``, cm): behind a countersink's cone it is the
+    cone's small end. That is what the CNC cuts; the countersink is made
+    after."""
+    for i in range(edge.faces.count):
+        f = edge.faces.item(i)
+        if f.geometry.surfaceType != getattr(adsk.core.SurfaceTypes, 'ConeSurfaceType', None):
+            continue
+        for k in range(f.loops.count):
+            es = f.loops.item(k).edges
+            for m in range(es.count):
+                g = es.item(m).geometry
+                if g.curveType == adsk.core.Curve3DTypes.Circle3DCurveType:
+                    r = min(r, g.radius)
+    return r
 
 
 def label(body):
@@ -669,7 +704,7 @@ def read_plate(body):
     for e in plate_edges(faces):
         piece = edge_piece(e, fr)
         if piece[0] == 'circle':
-            circles.append((piece[1], piece[2]))
+            circles.append((piece[1], through_radius(e, piece[2] / 10.0) * 10.0))
         else:
             paths.append(piece[1])
     return {'outlines': chain(paths), 'circles': circles, 't': thickness_mm(body),
